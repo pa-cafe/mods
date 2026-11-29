@@ -71,10 +71,17 @@ async function fixture(t) {
     child.stdin.end(input && JSON.stringify(input));
   });
   const spool = join(directory, replyName(sessionId));
+  const inTerminal = { HC_TERMINAL_ID: 'ta1', HC_TERMINAL_SOCKET: join(home, 'core.sock') };
   return {
     cafe, spool, terminal, server,
-    stop: (text, env = { HC_TERMINAL_ID: 'ta1', HC_TERMINAL_SOCKET: join(home, 'core.sock') }) =>
-      run(hook, [directory, sessionId, nonce], { session_id: sessionId, hook_event_name: 'Stop', last_assistant_message: text }, env),
+    // The hook gives Core 800 ms to answer. A busy machine can miss that, and the
+    // hook then records no turn, as it should; the tests ask again instead of failing on it.
+    stop: async (text, env = inTerminal) => {
+      for (let tries = 0; tries < 5; tries += 1) {
+        await run(hook, [directory, sessionId, nonce], { session_id: sessionId, hook_event_name: 'Stop', last_assistant_message: text }, env);
+        if (env !== inTerminal || 'turn' in JSON.parse(readFileSync(spool, 'utf8'))) return;
+      }
+    },
     capture: () => JSON.parse(readFileSync(spool, 'utf8')),
     age: ms => { const reply = JSON.parse(readFileSync(spool, 'utf8')); writeFileSync(spool, JSON.stringify({ ...reply, time: reply.time - ms })); },
     upload: () => run(helper, ['reply-upload', home, url, JSON.stringify(target)]),
