@@ -1,6 +1,6 @@
 import { View, div, image } from 'gpui-kit';
 import { Button, Checkbox, Input, InputState, h_flex, v_flex } from 'gpui-base';
-import { appHome, checking, closeOverlay, exec, focused, panes, pickFolder, props, run, spaces, theme, window as herdrWindow } from 'herdr';
+import { appHome, checking, closeOverlay, exec, focused, nextCommand, panes, pickFolder, props, run, spaces, theme, window as herdrWindow } from 'herdr';
 import { DispatchBridge } from './bridge.js';
 import { placeInMain, terminalFor, verifyWorkspace } from './core.js';
 import { liveBinding } from './session.js';
@@ -62,6 +62,15 @@ export default class PACafeDesktop extends View {
         while (activeBridge && !this.closed) await cx.sleep(2500);
         if (this.closed) return;
         this.ownedBridge = activeBridge = new DispatchBridge();
+        // For keys.json: Herdr delivers a mod's commands only while this copy is shown.
+        cx.spawn(async cx => {
+          while (!this.closed) {
+            const command = await nextCommand();
+            if (this.closed) return;
+            if (command === 'confirm-next') this.showConfirmation(cx);
+            else if (command === 'recheck') this.action(cx, bridge => bridge.recheck(null, true));
+          }
+        });
         await this.ownedBridge.run(cx);
       });
     }
@@ -197,6 +206,87 @@ export default class PACafeDesktop extends View {
           .child('套用權限'))));
   }
 
+  // Brings the terminal of a first-run check forward so the barista can answer it.
+  showConfirmation(cx, id = null) {
+    let placed;
+    const placing = new Promise(resolve => { placed = resolve; });
+    const queued = this.action(cx, async bridge => {
+      try {
+        const { profile, address } = await bridge.confirmTerminal(id);
+        placed({ address, shown: placeInMain(profile, address, true), name: `確認 ${profile.agent} · ${profile.workspace}` });
+      } catch (error) {
+        placed(null);
+        throw error;
+      }
+    });
+    if (!queued) return false;
+    // Herdr adds the tab in the background; focus it once its pane is there.
+    cx.spawn(async cx => {
+      const target = await placing;
+      const until = Date.now() + 5000;
+      while (target && !this.closed && Date.now() < until) {
+        const pane = panes().find(item => item.terminal === target.address);
+        if (pane) {
+          // Say what the tab is for, in place of the check's terminal name.
+          if (pane.tab) run('tab.rename', { id: pane.tab, name: target.name });
+          if (!target.shown) run('pane.focus', { pane: pane.pane });
+        }
+        if (target.shown || pane) {
+          if (this.overlay) closeOverlay(this.overlay);
+          return;
+        }
+        await cx.sleep(150);
+      }
+    });
+    return true;
+  }
+
+  // Choices that wait for the barista sit at the top of Settings, with the button.
+  firstRunAttention(bridge) {
+    const t = theme();
+    const rows = bridge.checkRows().filter(row => row.state === 'confirm' || row.state === 'failed');
+    if (!rows.length) return null;
+    const block = v_flex().gap(8).w_full().p(10).rounded(8).border_1().border_color(hex(t.blocked))
+      .child(div().font_semibold().child('第一次啟動，需要你在這台電腦處理'))
+      .child(div().w_full().whitespace_normal().text_color(hex(t.muted))
+        .child('Agent 第一次進一個資料夾時，會先停在它自己的確認畫面，例如信任資料夾或 Codex 的 hooks 檢查。這一步手機按不到；在這裡確認一次，之後手機派來的工作就不會卡在這裡。'));
+    for (const row of rows) {
+      block.child(h_flex().w_full().items_center().gap(8)
+        .child(v_flex().min_w(0).flex_1().gap(2)
+          .child(div().truncate().child(row.name))
+          .child(div().w_full().whitespace_normal().text_size(11).text_color(hex(t.blocked))
+            .child(row.state === 'confirm' ? '等你確認一次' : `沒試成：${row.note ?? '原因不明。'}`)))
+        .child(row.state === 'confirm'
+          ? button(`confirm-${row.id}`, '開啟確認畫面', cx => this.showConfirmation(cx, row.id))
+          : button(`retry-${row.id}`, '再試一次', cx => this.action(cx, bridge => bridge.recheck(row.id)))));
+    }
+    return block;
+  }
+
+  firstRunSection(bridge) {
+    const t = theme();
+    // Only the receiver runs checks; the pairing-only bridge has nothing to show or retry.
+    if (!bridge.dispatchEnabled) return null;
+    const rows = bridge.checkRows();
+    const checked = bridge.profiles.some(row => row.firstRun === 'ready');
+    if (!rows.length && !checked) return null;
+    const progress = rows.filter(row => row.state === 'trying' || row.state === 'queued');
+    const waiting = rows.length - progress.length;
+    const section = v_flex().gap(8).w_full()
+      .child(h_flex().items_center().child(div().font_semibold().text_size(15).flex_1().child('第一次啟動'))
+        .child(button('recheck-all', '全部重新試開', cx => this.action(cx, bridge => bridge.recheck(null, true)))))
+      .child(div().w_full().whitespace_normal().text_color(hex(t.muted))
+        .child('每個開放的組合會先在背景試開一次，不交代任何工作。能直接啟動的就記下來；停在 Agent 自己確認畫面的，會通知你並列在最上面。'));
+    for (const row of progress) {
+      section.child(h_flex().w_full().items_center().gap(8)
+        .child(div().min_w(0).flex_1().truncate().child(row.name))
+        .child(div().text_color(hex(t.muted)).child(row.state === 'trying' ? '正在試開…' : '等著試開')));
+    }
+    if (waiting) section.child(div().text_color(hex(t.blocked)).child(`有 ${waiting} 個組合等你處理，列在最上面。`));
+    else if (!progress.length) section.child(div().text_color(hex(t.done)).child('開放的組合都試開過了，手機可以直接派工。'));
+    return section;
+  }
+
   async requestedOpen(cx) {
     const home = appHome();
     const result = await exec('node', [`${home}/mods/pacafe-desktop/open-desktop.mjs`, 'consume', home], { timeout: 1500 }).catch(() => null);
@@ -295,6 +385,7 @@ export default class PACafeDesktop extends View {
     const t = theme();
     const bridge = activeBridge;
     const [status, color] = bridge?.pollError ? ['Connection issue', t.blocked]
+      : bridge?.needsBarista() ? ['Needs you', t.blocked]
       : bridge?.connection ? ['Paired', t.done]
       : bridge?.pairing ? ['Awaiting approval', t.working]
       : bridge?.ready ? ['Unpaired', t.dim] : ['Starting', t.dim];
@@ -371,6 +462,8 @@ export default class PACafeDesktop extends View {
     const message = this.openError || bridge.actionError || bridge.pollError;
     if (message) root.child(div().text_color(hex(t.blocked)).child(message));
     if (bridge.busy) root.child(div().text_color(hex(t.muted)).child('Updating PA Cafe…'));
+    const attention = bridge.connection && this.firstRunAttention(bridge);
+    if (attention) root.child(attention);
 
     if (bridge.connection && herdrWindow()?.platform === 'macos') root.child(h_flex().gap(8).items_center()
       .child(div().flex_1().child('接電時保持待命。螢幕可關閉，不會喚醒已休眠的 Mac。'))
@@ -390,6 +483,8 @@ export default class PACafeDesktop extends View {
         `歷史：${usageMessages[bridge.usageResult?.history] ?? usageMessages.unavailable}。額度：${usageMessages[bridge.usageResult?.quota] ?? usageMessages.unavailable}。${typeof bridge.usageResult?.days === 'number' ? `（本機：${bridge.usageResult.days} 天，${bridge.usageResult.accounts} 個額度帳號）` : ''}`))));
 
     root.child(this.permissionPicker(bridge));
+    const firstRun = bridge.connection && this.firstRunSection(bridge);
+    if (firstRun) root.child(firstRun);
 
     const visibleSessions = bridge.sessions.filter(session => session.prompt && bridge.usable(session.profile) && !['ended', 'unavailable', 'launch-failed'].includes(bridge.taskStatus.get(session.task)));
     if (visibleSessions.length) root.child(title('等待手動開始'));

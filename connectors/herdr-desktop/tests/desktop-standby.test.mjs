@@ -31,6 +31,7 @@ const sdk = `
   export const window = () => null;
   export const run = (command, args) => host.commands.push([command, args]);
   export const knownAgents = () => [];
+  export const notify = () => "n1";
   export const panes = () => host.panes;
   export const spaces = () => host.spaces;
 `;
@@ -152,6 +153,62 @@ test('HTTP retry hints back off and stop after three retries for one turn', asyn
   assert.equal(native.uploads, 4);
   bridge.activate(null);
   assert.equal(bridge.replyUploads.size, 0);
+});
+
+test('a reply the helper holds for the cafe is offered again every 30 seconds until it is taken', async t => {
+  const bridge = fixture();
+  native.uploadResult = { retry: true, held: true };
+  let now = 100_000;
+  t.mock.method(Date, 'now', () => now);
+  const upload = () => bridge.uploadReply(bridge.connection, { task: session.task, session: session.id, terminal: 'lease' }, { profile, session }, 'nonce', 1);
+  upload();
+  // Past the three quick tries and the 45-second window a missing capture gets.
+  for (const wait of [2000, 4000, 8000, 30_000, 30_000, 30_000]) {
+    await setImmediate();
+    assert.equal(bridge.replyRetryDue(now + wait - 1), false);
+    now += wait;
+    assert.equal(bridge.replyRetryDue(), true);
+    upload();
+  }
+  await setImmediate();
+  assert.equal(native.uploads, 7);
+  native.uploadResult = { retry: false };
+  now += 30_000;
+  upload();
+  await setImmediate();
+  assert.equal(native.uploads, 8);
+  assert.equal(bridge.replyTurns.get(session.id), 1);
+  assert.equal(bridge.replyRetryDue(Number.MAX_SAFE_INTEGER), false);
+});
+
+test('a held reply is still offered after the helper fails once the quick tries are used up', async t => {
+  const bridge = fixture();
+  native.uploadResult = { retry: true, held: true };
+  let now = 100_000;
+  t.mock.method(Date, 'now', () => now);
+  const upload = () => bridge.uploadReply(bridge.connection, { task: session.task, session: session.id, terminal: 'lease' }, { profile, session }, 'nonce', 1);
+  upload();
+  for (const wait of [2000, 4000, 8000]) {
+    await setImmediate();
+    now += wait;
+    upload();
+  }
+  await setImmediate();
+  now += 30_000;
+  native.reject = true;
+  upload();
+  await setImmediate();
+  assert.equal(native.uploads, 5);
+  assert.equal(bridge.replyRetryDue(now + 29_999), false);
+  now += 30_000;
+  assert.equal(bridge.replyRetryDue(), true);
+  native.reject = false;
+  native.uploadResult = { retry: false };
+  upload();
+  await setImmediate();
+  assert.equal(native.uploads, 6);
+  assert.equal(bridge.replyTurns.get(session.id), 1);
+  assert.equal(bridge.replyRetryDue(Number.MAX_SAFE_INTEGER), false);
 });
 
 test('idle receiver re-advertises a reconnecting approved machine before the first dispatch', async t => {

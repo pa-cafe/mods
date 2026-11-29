@@ -129,6 +129,8 @@ function sessionTarget(state, { task, session: id, terminal }) {
 async function withPrompts(device, reports) {
   const state = read('dispatch.json');
   return Promise.all(reports.map(async ({ prompt, ...report }) => {
+    // The agent's own error line is shown on the phone as it is.
+    if (typeof report.detail === 'string') report.detail = report.detail.replaceAll(device.secret, '[redacted]');
     if (prompt !== true) return report;
     const target = sessionTarget(state, report);
     const live = target && await liveTerminal(device, target).catch(() => null);
@@ -633,15 +635,31 @@ switch (action) {
     // capture. The bridge checks again with its bounded per-turn backoff.
     if (!reply) { emit({ retry: true }); break; }
     if (reply.nonce !== session.replyNonce || (reply.lifecycle === 'codex') !== codex || !replyId(reply.id) || typeof reply.text !== 'string') { emit(null); break; }
-    if (!Number.isSafeInteger(reply.time) || Date.now() - reply.time > 45_000) { erase(file); emit(null); break; }
+    // A fresh capture belongs to the turn that just ended. An older one is
+    // sent only if it names the turn Core still shows as the last one: Herdr
+    // Desktop was closed or the cafe was out of reach when the agent finished,
+    // and nothing has run in that terminal since.
+    const fresh = Number.isSafeInteger(reply.time) && Date.now() - reply.time <= 45_000;
+    const turned = Number.isSafeInteger(reply.time) && Number.isSafeInteger(reply.turn);
+    if (!fresh && !turned) { erase(file); emit(null); break; }
     const live = await liveTerminal(value, target);
     const agent = live?.report ?? live?.status;
     const status = typeof live?.status === 'string' ? live.status : agent?.state;
-    if (!live || !allowed() || !(codex ? agent?.app === 'codex' : ['claude-code', 'claude'].includes(agent?.app)) || status !== 'done') { emit({ retry: allowed() }); break; }
+    if (!live || !allowed() || !(codex ? agent?.app === 'codex' : ['claude-code', 'claude'].includes(agent?.app))) { emit({ retry: allowed() }); break; }
+    if (!fresh && live.turn !== reply.turn) {
+      // A later turn has ended since: this reply would read as the answer to another message.
+      if (Number.isSafeInteger(live.turn) && live.turn > reply.turn) { erase(file); emit(null); }
+      else emit({ retry: true });
+      break;
+    }
+    if (status !== 'done') { emit({ retry: true }); break; }
+    // From here the capture is this turn's reply and only the cafe is missing:
+    // `held` tells the bridge to keep offering it instead of giving up.
     const result = await post(value.url, { op: 'reply', task: session.task, session: session.id, terminal, id: reply.id,
-      text: reply.text.replaceAll(value.secret, '[redacted]') }, value.secret);
-    if (result.status === 200 && read(file)?.id === reply.id) erase(file);
-    emit({ retry: [408, 409, 425, 429].includes(result.status) || result.status >= 500 });
+      text: reply.text.replaceAll(value.secret, '[redacted]') }, value.secret).catch(() => null);
+    if (result?.status === 200 && read(file)?.id === reply.id) erase(file);
+    const retry = !result || [408, 409, 425, 429].includes(result.status) || result.status >= 500;
+    emit({ retry, ...(retry && { held: true }) });
     break;
   }
   case 'wake': {
