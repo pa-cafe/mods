@@ -14,7 +14,8 @@ type Props = Record<string, string>;
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   for (const [name, value] of Object.entries(props)) node.setAttribute(name, value);
-  node.append(...kids);
+  // `appendChild` rather than `append`: the cafe's worker typings give `append` a second meaning that these do not.
+  for (const kid of kids) node.appendChild(typeof kid === 'string' ? document.createTextNode(kid) : kid);
   return node;
 }
 const button = (className: string, ...kids: (Node | string)[]) => h('button', { type: 'button', class: className }, ...kids);
@@ -121,8 +122,8 @@ export function syncBench(ui: Ui, cup: Cup | null, atWindow: boolean, active: bo
 
 /** The line under the cup: what it is, how full, or what to do next. */
 export function cupNote(cup: Cup | null, locale: Locale) {
-  if (!cup) return t('Pick a drink to start a cup.');
-  if (spilled(cup)) return t('Spilled! Toss it and start again.');
+  if (!cup) return t('Pick a drink.');
+  if (spilled(cup)) return t('Spilled! Toss it.');
   return [drinks[cup.drink].name[locale], t(cup.temp === 'hot' ? 'Hot' : 'Iced'), `${Math.round(cup.fill)}%`].join(' · ');
 }
 
@@ -135,8 +136,7 @@ export type VerdictView = { stars: Stars; tip: number; hearts: number; marks: re
 /** The verdict at the window: stars, the tip, and which marks missed, in words. */
 export function showVerdict(ui: Ui, view: VerdictView | null) {
   if (!view) { ui.verdict.hidden = true; ui.verdict.replaceChildren(); return; }
-  const glyphs = h('div', { class: 'ctg-stars', role: 'img', 'aria-label': t('{stars} out of 3 stars', { stars: view.stars }) });
-  glyphs.append('★'.repeat(view.stars), h('i', {}, '★'.repeat(3 - view.stars)));
+  const glyphs = h('div', { class: 'ctg-stars', role: 'img', 'aria-label': t('{stars} out of 3 stars', { stars: view.stars }) }, '★'.repeat(view.stars), h('i', {}, '★'.repeat(3 - view.stars)));
   const pay = [view.tip ? t('+{coins} tip', { coins: view.tip }) : '', view.hearts ? `♥ ×${view.hearts}` : ''].filter(Boolean).join(' · ');
   ui.verdict.replaceChildren(glyphs,
     ...(view.marks.length ? view.marks.map(mark => h('div', { class: 'ctg-verdict-line' }, mark)) : [h('div', { class: 'ctg-verdict-line' }, t('Perfect cup!'))]),
