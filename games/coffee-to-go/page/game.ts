@@ -1,32 +1,42 @@
 // COFFEE TO GO in the browser. It owns one shift of the rules, turns real time into `tick` moves and the player's hands
-// into the other moves, and shows the result on the street and the bench. Nothing here decides who is right: `judge`
-// does. What this file keeps is the pace: when the clock runs, when a card waits for a tap, how long a verdict stays.
+// into the other moves, and tells the picture what the shift holds. Nothing here decides who is right: `judge` does.
+// What this file keeps is the pace: when the clock runs, when a card waits for a tap, how long a verdict stays.
 import { days } from '../days.ts';
-import { regularOf, regulars, type RegularId } from '../regulars/index.ts';
-import { servedOn, spilled, startTogo, stepTogo, stories, togoTuning as T, type Cup, type Move, type Shift } from '../rules.ts';
-import { drawCup, CUP_BOX } from './cup.ts';
+import { tools, type LiquidId, type ToolId } from '../drinks.ts';
+import { guests } from '../guests.ts';
+import { billOf, judge, matchOf, patienceOf, servedOn, spilled, startTogo, stepTogo, ticketsOf, togoTuning as T, wanting, type Art, type Cup, type Move, type Paying, type Shift } from '../rules.ts';
 import { togoHost } from './host.ts';
-import { t } from './i18n.ts';
-import { buildUi, cupNote, dayOf, hideScrim, markText, setHud, setLabels, showCard, showNotebook, showVerdict, syncBench, weatherGlyph, type Card, type Ui } from './ui.ts';
-import { loadSprites, clipMs } from './sprites.ts';
-import { Street, type Front } from './street.ts';
+import { t, type TextKey } from './i18n.ts';
+import { cupLook, type CupLook } from './look.ts';
+import type { Picture, Queued, Spot } from './picture.ts';
+import { chooseSound, openSound, soundOn, type Cue } from './sound.ts';
 import { installStyle } from './style.ts';
+import { ticketOf, type Step } from './ticket.ts';
+import { buildUi, setRail, type RailEntry, cupNote, dayOf, hideScrim, markText, orderSays, paySays, setHud, setLabels, setMeter, setSound, setTicket, setTill, showCard, showRecipes, showVerdict, syncBench, weatherGlyph, type Card, type Ui } from './ui.ts';
 
 const BEST = 'coffee-to-go-best';
 const STEP_MS = 1000 / T.hz;
-/** How much coffee a held pour adds a second, in hundredths of a cup. */
+/** How much a held pour adds a second, in hundredths of a cup. */
 const POUR_PER_SECOND = 40;
 /** The clock runs this many times faster while nobody is in the line and no cup is on the bench. */
 const LULL_RATE = 3;
 /** How long a verdict stays up, and how long the closing card waits so that the last verdict can be read. */
-const VERDICT_MS = 2600;
+const VERDICT_MS = 2600, ASIDE_MS = 1500;
 /** The longest a frame may count for, so a tab that comes back does not get the whole time it was away as one lump. */
 const FRAME_MAX = 250;
+/** The marker over the milk swings from side to side once in this long, and gives up after this long. */
+const SWING_MS = 1150, SWING_MAX = 7000;
+/** How near the middle the marker must stop for a heart, and for a blob. The middle is 0 and the ends are 1. */
+const HEART = 0.22, BLOB = 0.6;
 
 export type TogoResult = { total: number; record: boolean };
 export type TogoOptions = {
-  /** The three days are over. `record` is true when the total beats the best this browser has kept. */
+  /** The five days are over. `record` is true when the total beats the best this browser has kept. */
   ended?(result: TogoResult): void;
+  /** Opens the picture on the game's canvas. By default, the three.js scene, where the browser has WebGL; where it has none, or this returns nothing, the game goes on without a picture. */
+  picture?(canvas: HTMLCanvasElement): Picture | null | Promise<Picture | null>;
+  /** Who comes and what they ask for is drawn from this. By default, a new number for every game. */
+  seed?(): number;
 };
 export type TogoGame = {
   /** Holds the clock still while the page asks something, and lets it go on after. */
@@ -38,31 +48,69 @@ export type TogoGame = {
 function readBest() { try { return Number(localStorage.getItem(BEST)) || 0; } catch { return 0; } }
 function writeBest(total: number) { try { localStorage.setItem(BEST, String(total)); } catch { /* kept nowhere; the game goes on */ } }
 
-const guestKey = (day: number, regular: string, visit: number) => `${day}-${regular}-${visit}`;
+const guestKey = (day: number, index: number) => `${day}-${index}`;
+/** What a new tool is for, said on the card of the day it arrives. */
+const lessons: Record<ToolId, TextKey> = {
+  tap: 'Cold brew: an iced cup, and the tap up to the band. No espresso.',
+  caramel: 'Caramel latte: a latte with the caramel pump in place of syrup.',
+  dripper: 'Pour-over: set the dripper, then water in three pours. Let it rest in each band.',
+  chocolate: 'Mocha: a latte with the chocolate pump in place of syrup.',
+};
+
+const off = (): Spot => ({ x: 0, y: 0, on: false });
+/** The picture the game starts with, and keeps if none can be opened: it shows nothing and the game does not need it. */
+const blank: Picture = { resize() {}, start() {}, line() {}, bench() {}, served() {}, kept() {}, shelf() {}, calm: false, heads: { front: off(), leaving: off() }, draw() {}, dispose() {} };
+
+/** The three.js scene, loaded when it is wanted: a page without WebGL never downloads it. */
+async function openScene(canvas: HTMLCanvasElement): Promise<Picture | null> {
+  if (typeof WebGL2RenderingContext === 'undefined') return null;
+  try { return (await import('./scene3d.ts')).openScene(canvas); } catch { return null; }
+}
+
+/** A speech bubble over the picture: where it was last put, and how big it is. */
+type Pinned = { el: HTMLElement; w: number; h: number; mode: '' | 'above' | 'docked'; x: number; y: number; stale: boolean };
+const pinned = (el: HTMLElement): Pinned => ({ el, w: 0, h: 0, mode: '', x: NaN, y: NaN, stale: true });
+/** The longest a guest's first words wait for the guest to step up when the window is in view, before they are shown at the top anyway. */
+const SPEECH_WAIT = 1500;
 
 export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame {
   installStyle();
-  const ui: Ui = buildUi(root), street = new Street(ui.street), context = ui.cup.getContext('2d');
-  let shift: Shift = startTogo();
+  const ui: Ui = buildUi(root);
+  const seed = options.seed ?? (() => Math.floor(Math.random() * 0x100000000));
+  let picture: Picture = blank;
+  let shift: Shift = startTogo(seed());
   let best = readBest(), record = false;
-  let paused = false, notebook = false, pouring = false, pourOwed = 0, tickOwed = 0;
+  let paused = false, sheet = false, pouring: LiquidId | null = null, pourOwed = 0, tickOwed = 0;
+  /** When the marker over the milk began to swing, while a heart is being poured. */
+  let swing: number | null = null;
+  /** The order the barista has picked to make, when it is not the one the bench would turn to of itself. */
+  let picked: number | null = null;
+  /** The tool that came with this morning, to be said on the day's card. */
+  let arrived: ToolId | null = null;
   let last = 0, raf = 0, disposed = false;
   let verdictUntil = 0, closingAt = 0, overlay: (() => void) | null = null;
-  let quietSince = 0, greeted = '', announced = '';
   let locale = togoHost().locale();
-  const shown = { stage: '', day: 0, till: -1, cup: undefined as Cup | null | undefined, here: false, active: false, note: '', more: -1, quiet: false, hint: false };
+  let heard = soundOn();
+  const sound = openSound(() => heard);
+  const shown = { stage: '', day: 0, hud: '', cup: undefined as Cup | null | undefined, bench: '', ticket: '', paying: undefined as Paying | null | undefined, more: -1, quiet: false, hint: '', rail: '', hand: '', shelf: '', look: null as CupLook | null };
+  /** What the picture was last told, so it hears only what changed. */
+  const told = { cup: undefined as Cup | null | undefined, pouring: null as LiquidId | null, leaning: false, line: '' };
+  /** The guest whose words are up, when they began, and how much of their patience is left on the ring. */
+  const speech = { key: '', since: 0, ring: -1 };
+  const bubble = pinned(ui.bubble), thanks = pinned(ui.thanks);
+  let thanksFrom = 0, thanksUntil = 0, thanksText = '';
+  let viewWidth = 0;
 
   const reduce = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
-  const calm = () => { street.calm = reduce?.matches ?? false; };
-  calm();
+  const calm = () => { picture.calm = reduce?.matches ?? false; };
   reduce?.addEventListener?.('change', calm);
-  void loadSprites();
 
   const serving = () => shift.stage === 'serving' ? shift : null;
   const covered = () => ui.scrim.hidden === false;
-  const running = () => !paused && !notebook && !covered();
+  const running = () => !paused && !covered();
+  const salesToday = () => shift.stage === 'done' ? 0 : servedOn(shift.book, shift.day).reduce((sum, served) => sum + served.paid, 0);
 
-  // The overlay is a card or the notebook. Each is drawn by a closure so that a change of language can draw it again.
+  // The overlay is a card or the recipes. Each is drawn by a closure so that a change of language can draw it again.
   function show(draw: () => void) { overlay = draw; draw(); }
   function dismiss() { overlay = null; hideScrim(ui); }
 
@@ -72,29 +120,44 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
         const day = dayOf(shift.day);
         return {
           title: t('Day {day}', { day: shift.day }), sub: day.name[locale], glyph: weatherGlyph[day.weather],
-          notes: [`${t('Forecast')}: ${day.forecast[locale]}`, ...(shift.day === 1 ? [t('Pour up to the line for your ice. Let go to stop.')] : [])],
+          flash: t('Today’s goal: {coins} coins', { coins: shift.goal }),
+          notes: [
+            `${t('Forecast')}: ${day.forecast[locale]}`,
+            ...(arrived ? [`${t('New today: {tool}', { tool: tools.find(tool => tool.id === arrived)!.name[locale] })}. ${t(lessons[arrived])}`] : []),
+            ...(shift.day === T.multiFrom ? [t('From today a guest may ask for several cups. They wait in the carrier and go out together.')] : []),
+            ...(shift.day === T.onlineFrom ? [t('From today orders also come in online. Make them when you can, bag them, and give each rider the bag with their number.')] : []),
+            ...(shift.day === 1 ? [t('Americano: espresso, then hot water up to the band.'), t('Latte: espresso, then milk up to the band.'), t('A guest who waits too long walks off.')] : []),
+            ...(shift.book.tools < tools.length ? [t('Make the goal and a new tool arrives tomorrow.')] : []),
+          ],
           action: t('Open the window'),
         };
       }
       case 'closing': {
-        const today = servedOn(shift.book, shift.day), next = days[shift.day] as (typeof days)[number] | undefined;
+        const today = servedOn(shift.book, shift.day), { sales, goal, won } = shift, next = shift.day < days.length || sales >= goal ? dayOf(shift.day + 1) : null, late = shift.day >= days.length;
         return {
-          title: t('Closing time'), sub: t('Day {day}', { day: shift.day }), glyph: '🌙',
+          title: t('Closing time'), sub: t('Day {day}', { day: shift.day }), glyph: sales >= goal ? '🎯' : '🌙',
+          flash: sales >= goal ? t('Goal made!') : t('{coins} short of the goal.', { coins: goal - sales }),
+          bar: goal ? sales / goal : 0,
           rows: [
-            [t('Cups served'), String(today.length)],
+            [t('Cups served'), String(today.filter(served => served.cup).length)],
+            ...(today.some(served => !served.cup) ? [[t('Walked away'), String(today.filter(served => !served.cup).length)] as [string, string]] : []),
             [t('Tips'), String(today.reduce((sum, served) => sum + served.verdict.tip, 0))],
-            [t('Hearts'), `♥ ${today.reduce((sum, served) => sum + served.verdict.hearts, 0)}`],
-            [t('Till'), t('{coins} coins', { coins: shift.book.till })],
+            [t('Today’s takings'), `${sales} / ${goal}`],
           ],
-          notes: next ? [`${t('Tomorrow’s forecast')}: ${next.forecast[locale]}`] : [],
+          notes: [
+            ...(won && next ? [t('New tomorrow: {tool}', { tool: tools.find(tool => tool.id === won)!.name[locale] })] : []),
+            ...(late && next ? [t('The season is over, and the window stays open. It shuts on the first day that misses its goal.')] : []),
+            ...(next ? [`${t('Tomorrow’s forecast')}: ${next.forecast[locale]}`] : []),
+          ],
           action: next ? t('Next day') : t('See the total'),
         };
       }
       case 'done':
         return {
-          title: t('Three days done'), glyph: '☕', ...(record ? { flash: t('New best!') } : {}),
+          title: t('The window is shut'), glyph: '☕', ...(record ? { flash: t('New best!') } : {}),
           rows: [
-            ...regulars.map(regular => [regular.name[locale], `♥ ${shift.book.hearts[regular.id]}`] as [string, string]),
+            [t('Days open'), String(shift.day)],
+            [t('Days that made the goal'), t('{made} of {days}', { made: shift.book.met, days: shift.day })],
             [t('Total'), t('{coins} coins', { coins: shift.book.till })],
           ],
           notes: [t('Best total {coins}', { coins: best })],
@@ -106,21 +169,23 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
 
   function showStageCard() {
     const view = card();
-    if (view) show(() => showCard(ui, card() ?? view, advance));
+    if (!view) return;
+    if (shift.stage === 'closing' && shift.sales >= shift.goal) sound.play('goal');
+    show(() => showCard(ui, card() ?? view, advance));
   }
 
   function advance() {
     if (shift.stage === 'opening') {
       dispatch({ action: 'open' });
       dismiss();
-      ui.drinks.values().next().value?.focus({ preventScroll: true });
+      ui.cups.get('hot')?.focus({ preventScroll: true });
     } else if (shift.stage === 'closing') {
-      const finishing = shift.day >= days.length;
+      arrived = shift.won;
       dispatch({ action: 'next' });
-      if (finishing) finish();
+      if ((shift as Shift).stage === 'done') finish();
       showStageCard();
     } else if (shift.stage === 'done') {
-      shift = startTogo(); record = false;
+      shift = startTogo(seed()); record = false; arrived = null;
       enter();
       showStageCard();
     }
@@ -135,70 +200,172 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
 
   /** Called whenever a new day's opening card goes up: nobody is in the street, and the weather is the day's. */
   function enter() {
-    street.clear();
-    street.setWeather(dayOf(shift.stage === 'done' ? days.length : shift.day).weather);
-    showVerdict(ui, null); verdictUntil = 0; closingAt = 0; pouring = false; tickOwed = 0; quietSince = 0; greeted = ''; announced = '';
-    ui.pour.classList.remove('on');
+    picture.start(dayOf(shift.day).weather, shift.book.tools);
+    told.cup = undefined; told.line = '';
+    showVerdict(ui, null); verdictUntil = 0; closingAt = 0; tickOwed = 0; speech.key = ''; thanksText = '';
+    stopPour(); stopSwing(); picked = null;
   }
+
+  /** What the bench's own moves sound like. */
+  const benchCue: Partial<Record<Move['action'], Cue>> = { cup: 'cup', dripper: 'cup', shot: 'shot', pump: 'pump', lid: 'lid', toss: 'toss', coin: 'coin' };
 
   function dispatch(move: Move) {
     const before = shift, after = stepTogo(before, move);
     if (after === before) return;
+    // A cup is for the order the bench was on when it was taken: a guest who steps up while it is being made does not get it by mistake.
+    if (before.stage === 'serving' && move.action === 'cup' && picked === null) picked = targetOf(before);
+    if (move.action === 'hand' || move.action === 'bag' || move.action === 'toss') picked = null;
     shift = after;
-    if (before.stage === 'serving' && move.action === 'hand') handedOver(before, after);
+    const cue = benchCue[move.action];
+    if (cue) sound.play(cue);
+    if (move.action === 'cup' && move.temp === 'iced') sound.play('ice');
+    if (before.stage === 'serving') {
+      const gone = after.book.log.length > before.book.log.length;
+      const placed = move.action === 'hand' || move.action === 'bag' || move.action === 'give';
+      if (placed && (gone || (after.stage === 'serving' && after.paying))) handedOver(before, after);
+      else if (move.action === 'give') wrongBag();
+      else if (placed && after.stage === 'serving') setAside(before, after);
+      else if (move.action === 'tick' && gone) walkedOff();
+      else if (before.paying && gone) paid(before.paying);
+      if (after.stage === 'closing') { stopPour(); stopSwing(); closingAt = performance.now() + VERDICT_MS; }
+    }
     if (before.stage === 'closing' && move.action === 'next' && after.stage === 'opening') enter();
     sync();
+    tellLine();
   }
 
+  /** The guest at the window takes what was made for them: one verdict for it all, the worst of the cups. */
   function handedOver(before: Extract<Shift, { stage: 'serving' }>, after: Shift) {
-    const guest = before.line[0], cup = before.cup, served = after.book.log[after.book.log.length - 1];
-    if (!guest || !cup || !served) return;
-    const { verdict } = served, now = performance.now();
-    pouring = false; ui.pour.classList.remove('on');
-    street.served({ key: guestKey(before.day, guest.regular, guest.visit), stars: verdict.stars }, cup, now);
-    const marks = verdict.misses.map(mark => markText(mark, cup));
-    const note = verdict.stars === 3 && regularOf(guest.regular).visits[guest.visit].story !== undefined;
-    showVerdict(ui, { stars: verdict.stars, tip: verdict.tip, hearts: verdict.hearts, marks, story: note });
-    ui.status.textContent = [t('{stars} out of 3 stars', { stars: verdict.stars }), ...(marks.length ? marks : [t('Perfect cup!')])].join(' ');
+    const guest = before.line[0], served = after.stage === 'serving' && after.paying ? after.paying.served : after.book.log.slice(before.book.log.length), cup = served[served.length - 1]?.cup;
+    if (!guest || !cup) return;
+    const now = performance.now(), stars = Math.min(...served.map(each => each.verdict.stars)) as 0 | 1 | 2 | 3;
+    const marks = [...new Set(served.flatMap(each => each.verdict.misses))].map(markText), perfect = served.filter(each => each.verdict.stars === 3).length;
+    stopPour(); stopSwing();
+    picture.served(guestKey(before.day, guest.index), stars, cup);
+    showVerdict(ui, {
+      stars, tip: served.reduce((sum, each) => sum + each.verdict.tip, 0), marks, art: served.some(each => each.verdict.art),
+      streak: served[served.length - 1].verdict.stars === 3 ? before.book.streak + perfect : 0,
+      ...(before.plan[guest.index].number ? { note: t('Paid online.') } : {}),
+    });
+    ui.status.textContent = [t('{stars} out of 3 stars', { stars }), ...(marks.length ? marks : [t('Perfect cup!')])].join(' ');
+    sound.play(stars === 3 ? 'good' : stars === 0 ? 'bad' : 'fine');
+    if (before.plan[guest.index].number) { sound.play('paid'); thanksText = stars === 3 ? guests[before.plan[guest.index].guest].thanks[locale] : ''; thanksFrom = now + 250; thanksUntil = now + 2400; }
     verdictUntil = now + VERDICT_MS;
-    if (after.stage === 'closing') closingAt = now + VERDICT_MS;
+  }
+
+  /** A cup went into a carrier or a bag, to wait for the rest of its order or for its rider. It is judged as it stands. */
+  function setAside(before: Extract<Shift, { stage: 'serving' }>, after: Extract<Shift, { stage: 'serving' }>) {
+    const index = Object.keys(after.trays).map(Number).find(at => (after.trays[at]?.length ?? 0) > (before.trays[at]?.length ?? 0));
+    if (index === undefined) return;
+    const tray = after.trays[index], { order, cup } = tray[tray.length - 1], arrival = after.plan[index], verdict = judge(order, cup, 1, 0);
+    const marks = verdict.misses.map(markText);
+    stopPour(); stopSwing();
+    picture.kept(cup);
+    showVerdict(ui, {
+      stars: verdict.stars, tip: 0, marks, art: verdict.art, streak: 0,
+      note: arrival.number ? t('Bagged for #{number}. {made} of {want}.', { number: arrival.number, made: tray.length, want: arrival.orders.length }) : t('In the carrier. {made} of {want}.', { made: tray.length, want: arrival.orders.length }),
+    });
+    sound.play(verdict.stars === 3 ? 'good' : verdict.stars === 0 ? 'bad' : 'fine');
+    verdictUntil = performance.now() + ASIDE_MS;
+  }
+
+  /** The rider was handed somebody else's bag. */
+  function wrongBag() {
+    const wrong = t('Wrong bag! That is not their number.');
+    showVerdict(ui, { stars: 0, tip: 0, marks: [wrong], art: false, streak: 0 });
+    ui.status.textContent = wrong;
+    sound.play('bad');
+    verdictUntil = performance.now() + ASIDE_MS;
+  }
+
+  /** The guest has paid, and goes: with a word of thanks when every cup was perfect. */
+  function paid(paying: Paying) {
+    const now = performance.now();
+    sound.play('paid');
+    thanksText = paying.served.every(cup => cup.verdict.stars === 3) ? guests[paying.served[0].guest].thanks[locale] : ''; thanksFrom = now + 250; thanksUntil = now + 2400;
+  }
+
+  /** A guest gave up and left with nothing: the window says so, as it says a verdict. */
+  function walkedOff() {
+    const gone = t('Walked off without a cup.');
+    if (sheet) closeRecipes();
+    showVerdict(ui, { stars: 0, tip: 0, marks: [gone], art: false, streak: 0 });
+    ui.status.textContent = gone;
+    sound.play('bad');
+    verdictUntil = performance.now() + VERDICT_MS;
   }
 
   // The bench.
   const press = (node: HTMLElement, move: () => Move | null) => node.addEventListener('click', () => { const next = move(); if (next) dispatch(next); });
-  for (const [drink, node] of ui.drinks) press(node, () => ({ action: 'pick', drink }));
-  for (const [temp, node] of ui.temps) press(node, () => ({ action: 'temp', temp }));
-  ui.sweets.forEach((node, level) => press(node, () => ({ action: 'sweet', level: level as 0 | 1 | 2 })));
-  ui.ices.forEach((node, level) => press(node, () => ({ action: 'ice', level: level as 0 | 1 | 2 })));
-  press(ui.lid, () => ({ action: 'lid' }));
-  press(ui.sleeve, () => ({ action: 'sleeve' }));
-  for (const [sticker, node] of ui.stickers) press(node, () => ({ action: 'sticker', sticker: serving()?.cup?.sticker === sticker ? null : sticker }));
-  press(ui.toss, () => ({ action: 'toss' }));
-  press(ui.hand, () => ({ action: 'hand' }));
+  for (const [temp, node] of ui.cups) press(node, () => ({ action: 'cup', temp }));
+  press(ui.dripper, () => ({ action: 'dripper' }));
+  press(ui.shot, () => ({ action: 'shot' }));
+  for (const [syrup, node] of ui.pumps) press(node, () => ({ action: 'pump', syrup }));
+  press(ui.lid, () => { stopSwing(); return { action: 'lid' }; });
+  press(ui.toss, () => { stopSwing(); return { action: 'toss' }; });
+  press(ui.hand, () => {
+    const live = serving(), target = live ? targetOf(live) : null;
+    if (!live || target === null) return null;
+    return atWindow(live, target) ? { action: 'hand' } : { action: 'bag', index: target };
+  });
+  // The orders in hand: a tap picks the one to make, and a tap on a full bag gives it to the rider at the window.
+  ui.rail.addEventListener('click', event => {
+    const node = (event.target as HTMLElement).closest<HTMLElement>('[data-index]'), live = serving();
+    if (!node || !live || live.paying || !running()) return;
+    const index = Number(node.dataset.index), front = live.line[0];
+    if ((live.trays[index]?.length ?? 0) >= live.plan[index].orders.length) { if (front && front.waited >= 0 && live.plan[front.index].number) dispatch({ action: 'give', index }); return; }
+    picked = index; shown.rail = ''; sync();
+  });
+  // The till.
+  for (const [value, node] of ui.till.coins) press(node, () => ({ action: 'coin', value }));
+  press(ui.till.clear, () => ({ action: 'clear' }));
+  press(ui.till.take, () => ({ action: 'take' }));
 
-  // The pour is the one thing held down: by pointer, or by Space or Enter on the button.
-  function startPour() {
+  // A pour is the one thing held down: by pointer, or by Space or Enter on the button. When the hand comes off, the drink rests.
+  function startPour(liquid: LiquidId, node: HTMLElement) {
     const cup = serving()?.cup;
-    if (!cup || cup.lid || spilled(cup) || !running()) return;
-    pouring = true; pourOwed = 0; ui.pour.classList.add('on');
+    if (!cup || cup.lid || spilled(cup) || !running() || swing !== null || serving()?.paying) return;
+    stopPour();
+    pouring = liquid; pourOwed = 0; node.classList.add('on'); sound.pour(true);
   }
-  function stopPour() { pouring = false; ui.pour.classList.remove('on'); }
-  ui.pour.addEventListener('pointerdown', event => { if (event.button > 0) return; try { ui.pour.setPointerCapture(event.pointerId); } catch { /* no capture: the up still ends it */ } startPour(); });
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur'] as const) ui.pour.addEventListener(type, stopPour);
-  ui.pour.addEventListener('contextmenu', event => event.preventDefault());
-  ui.pour.addEventListener('keydown', event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); if (!event.repeat) startPour(); } });
-  ui.pour.addEventListener('keyup', event => { if (event.key === ' ' || event.key === 'Enter') stopPour(); });
+  function stopPour() {
+    if (pouring === null) return;
+    ui.pours.get(pouring)?.classList.remove('on'); pouring = null; sound.pour(false);
+    dispatch({ action: 'rest' });
+  }
+  for (const [liquid, node] of ui.pours) {
+    const mine = () => { if (pouring === liquid) stopPour(); };
+    node.addEventListener('pointerdown', event => { if (event.button > 0) return; try { node.setPointerCapture(event.pointerId); } catch { /* no capture: the up still ends it */ } startPour(liquid, node); });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur'] as const) node.addEventListener(type, mine);
+    node.addEventListener('contextmenu', event => event.preventDefault());
+    node.addEventListener('keydown', event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); if (!event.repeat) startPour(liquid, node); } });
+    node.addEventListener('keyup', event => { if (event.key === ' ' || event.key === 'Enter') mine(); });
+  }
 
-  // The notebook stops the clock and puts the game under a sheet; Escape and its own button put it away.
-  function closeNotebook() { notebook = false; dismiss(); ui.notebook.focus({ preventScroll: true }); }
-  function openNotebook() {
+  // Latte art: one press sets the marker swinging over the milk, and the next stops it. The nearer the middle, the better the heart.
+  const swingAt = (now: number) => swing === null ? 0 : Math.sin((now - swing) / SWING_MS * Math.PI * 2);
+  function stopSwing() { if (swing === null) return; swing = null; ui.swing.hidden = true; shown.bench = ''; }
+  ui.art.addEventListener('click', () => {
+    const now = performance.now();
+    if (swing === null) { if (!running()) return; stopPour(); swing = now; ui.swing.hidden = false; shown.bench = ''; sync(); return; }
+    const miss = Math.abs(swingAt(now)), quality: Art = miss <= HEART ? 2 : miss <= BLOB ? 1 : 0;
+    stopSwing();
+    sound.play(quality === 2 ? 'art' : 'fine');
+    dispatch({ action: 'art', quality });
+  });
+
+  ui.sound.addEventListener('click', () => { heard = !heard; chooseSound(heard); setSound(ui, heard); if (!heard) sound.pour(false); else sound.play('coin'); });
+
+  // The recipes go over the game, and the clock waits while they are read. Escape and their own button put them away.
+  function closeRecipes() { sheet = false; dismiss(); ui.recipes.focus({ preventScroll: true }); }
+  function openRecipes() {
     if (covered() || shift.stage === 'closing' && closingAt) return;
-    stopPour(); notebook = true;
-    show(() => showNotebook(ui, shift.book, locale, closeNotebook, stories(shift.book).map(entry => ({ regular: entry.regular, story: entry.story[locale] }))));
+    stopPour(); stopSwing(); sheet = true;
+    show(() => showRecipes(ui, shift.book.tools, locale, closeRecipes));
   }
-  ui.notebook.addEventListener('click', openNotebook);
+  ui.recipes.addEventListener('click', openRecipes);
   ui.frame.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && notebook) { event.preventDefault(); closeNotebook(); return; }
+    if (event.key === 'Escape' && sheet) { event.preventDefault(); closeRecipes(); return; }
     if (event.key !== 'Tab' || !covered()) return;
     // Focus stays on the sheet: Tab goes round its buttons.
     const stops = [...ui.scrim.querySelectorAll<HTMLElement>('button:not(:disabled)')];
@@ -208,66 +375,152 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     else if (!event.shiftKey && (at === end || !ui.scrim.contains(at))) { event.preventDefault(); first.focus(); }
   });
 
-  // What the street is told each frame, from the shift.
-  function tellStreet(now: number) {
-    const shiftNow = shift;
-    if (shiftNow.stage !== 'serving') { street.line([], null, now); return; }
-    const queued = shiftNow.line.map(guest => ({ key: guestKey(shiftNow.day, guest.regular, guest.visit), look: regularOf(guest.regular).look, thanks: regularOf(guest.regular).visits[guest.visit].thanks[locale] }));
-    const guest = shiftNow.line[0];
-    let front: Front | null = null;
-    if (guest) {
-      const regular = regularOf(guest.regular), visit = regular.visits[guest.visit];
-      front = { key: guestKey(shiftNow.day, guest.regular, guest.visit), says: visit.says[locale], ratio: Math.max(0, Math.min(1, 1 - guest.waited / (regular.patience * T.hz))), here: guest.waited >= 0 };
-    }
-    street.line(queued, front, now);
-    if (front && front.here && greeted !== front.key) { greeted = front.key; street.act('greet', now); }
-    if (front && front.key !== announced && front.here) { announced = front.key; ui.status.textContent = saysOf(shiftNow.line[0])[locale]; }
-
-    // The barista: brewing while the pour is held, back to standing when a clip has run out, a wipe of the counter in a lull.
-    const current = street.barista();
-    if (pouring) street.act('brew', now);
-    else if (current === 'brew' || (current !== 'idle' && street.clipAge(now) >= clipMs(current))) street.act('idle', now);
-    if (shiftNow.line.length) quietSince = 0;
-    else if (!quietSince) quietSince = now;
-    else if (now - quietSince > 2600 && street.barista() === 'idle') { street.act('wipe', now); quietSince = now; }
+  /** Tells the picture who is in the line, when that has changed. */
+  function tellLine() {
+    const live = serving(), queued: Queued[] = live ? live.line.map((guest, place) => {
+      const arrival = live.plan[guest.index];
+      return { key: guestKey(live.day, guest.index), look: guests[arrival.guest].look, rider: arrival.number, late: place === 0 && !live.paying && guest.waited > patienceOf(arrival) * T.hz };
+    }) : [];
+    const sig = queued.map(guest => `${guest.key}${guest.late ? '!' : ''}`).join();
+    if (sig === told.line) return;
+    told.line = sig; picture.line(queued);
   }
-  const saysOf = (guest: { regular: RegularId; visit: number }) => regularOf(guest.regular).visits[guest.visit].says;
 
-  // The cup on the bench, in the cup's own canvas.
-  function paintCup(now: number) {
-    if (!context) return;
+  /** Puts a bubble where it belongs: over a head the picture can see (`above`), or at the top of the picture (`docked`), or away. */
+  function pin(at: Pinned, mode: Pinned['mode'], spot: Spot) {
+    if (!mode) { if (at.mode) { at.el.hidden = true; at.mode = ''; } return; }
+    if (at.mode !== mode) { if (!at.mode) at.el.hidden = false; at.el.classList.toggle('docked', mode === 'docked'); at.mode = mode; at.stale = true; at.x = NaN; }
+    if (at.stale) { at.w = at.el.offsetWidth; at.h = at.el.offsetHeight; at.stale = false; }
+    const left = Math.min(Math.max(spot.x, at.w / 2 + 8), viewWidth - at.w / 2 - 8), x = Math.round(mode === 'docked' ? viewWidth / 2 : left), y = Math.round(mode === 'docked' ? at.h + 8 : spot.y - 12);
+    if (x === at.x && y === at.y) return;
+    at.x = x; at.y = y;
+    at.el.style.setProperty('--x', `${x}px`); at.el.style.setProperty('--y', `${y}px`);
+    at.el.style.setProperty('--tail', `${Math.round(Math.min(Math.max(spot.x - (left - at.w / 2), 16), Math.max(16, at.w - 16)))}px`);
+  }
+
+  /** The words of the guest at the window, with their patience on the corner; and the thanks of the one who has just left. */
+  function tellBubbles(now: number) {
+    const live = serving(), guest = live?.line[0];
+    if (live && guest && guest.waited >= 0) {
+      const arrival = live.plan[guest.index], tray = live.trays[guest.index] ?? [], busy = !!live.cup && arrival.orders.length > 1 && targetOf(live) === guest.index, key = `${guestKey(live.day, guest.index)}${live.paying ? '-pays' : `-${tray.length}${busy ? '-busy' : ''}`}`;
+      if (speech.key !== key) {
+        speech.key = key; speech.since = now; speech.ring = -1;
+        const left = wanting(arrival, tray);
+        // Several cups are said one to a line, with a tick on the ones already in the carrier.
+        const cups = arrival.orders.length === 1 ? orderSays(arrival.orders[0], locale) : [t('{count} cups, please.', { count: arrival.orders.length }), ...arrival.orders.map(order => `${left.includes(order) ? '・' : '✓'} ${orderSays(order, locale)}`)].join('\n');
+        // While one of several cups is on the bench the words must not cover it: only how far the order is, and the cup being made.
+        const one = busy && live.cup ? `✓ ${tray.length}/${arrival.orders.length}\n・ ${orderSays(left[matchOf(left, live.cup)], locale)}` : null;
+        const says = live.paying ? paySays(live.paying) : one ? (arrival.number ? `#${arrival.number}  ${one}` : one) : arrival.number ? `${t('Pickup for number {number}.', { number: arrival.number })}${left.length ? `\n${cups}` : ''}` : cups;
+        ui.says.textContent = says; bubble.stale = true; ui.status.textContent = says;
+      }
+      // The ring runs down once for their patience, and then once more in red for how long they will still stand there. A guest with their cup waits for nothing.
+      const patience = patienceOf(arrival) * T.hz, late = !live.paying && guest.waited > patience;
+      const ratio = live.paying ? 1 : Math.max(0, Math.min(1, late ? 1 - (guest.waited - patience) / (patience * (T.leave - 1)) : 1 - guest.waited / patience)), step = Math.round(ratio * 50) + (late ? 100 : 0);
+      if (step !== speech.ring) {
+        speech.ring = step;
+        ui.ring.style.setProperty('--ratio', String(Math.round(ratio * 50) / 50));
+        ui.ring.style.setProperty('--tone', late || ratio <= 0.25 ? '#E0572F' : ratio > 0.5 ? '#2FA36B' : '#FFC83D');
+        ui.bubble.classList.toggle('late', late);
+      }
+      const spot = picture.heads.front, waiting = !spot.on && !live.cup && now - speech.since < SPEECH_WAIT;
+      pin(bubble, waiting ? '' : spot.on ? 'above' : 'docked', spot);
+    } else { pin(bubble, '', picture.heads.front); speech.key = ''; }
+    const gone = picture.heads.leaving;
+    if (thanksText && now >= thanksFrom && now < thanksUntil && gone.on) {
+      if (ui.thanks.textContent !== thanksText) { ui.thanks.textContent = thanksText; thanks.stale = true; }
+      pin(thanks, 'above', gone);
+    } else pin(thanks, '', gone);
+  }
+
+  /** Tells the picture what is on the bench, when that has changed. */
+  function tellBench() {
     const cup = serving()?.cup ?? null;
-    context.setTransform(2, 0, 0, 2, 0, 0);
-    context.clearRect(0, 0, CUP_BOX.width, CUP_BOX.height);
-    if (cup) { drawCup(context, cup, 0, 0, 1, { guide: true, pouring, now, calm: reduce?.matches }); return; }
-    // An empty bench shows where the cup will stand, and the lines it will carry.
-    context.globalAlpha = 0.3;
-    drawCup(context, { drink: 'americano', temp: 'iced', sweet: 0, ice: 1, fill: 0, lid: false, sleeve: false, sticker: null }, 0, 0, 1, { guide: true });
-    context.globalAlpha = 1;
+    const leaning = swing !== null;
+    if (cup === told.cup && pouring === told.pouring && leaning === told.leaning) return;
+    told.cup = cup; told.pouring = pouring; told.leaning = leaning;
+    picture.bench(cup, pouring, leaning);
+  }
+
+  const atWindow = (live: Extract<Shift, { stage: 'serving' }>, index: number) => live.line[0]?.index === index && live.line[0].waited >= 0;
+  /** Which of the day's arrivals the cup on the bench is for: the one the barista picked, else the guest at the window, else the oldest online order. */
+  function targetOf(live: Extract<Shift, { stage: 'serving' }>): number | null {
+    const open = (index: number) => wanting(live.plan[index], live.trays[index] ?? []).length > 0;
+    const tickets = ticketsOf(live).filter(open), front = live.line[0], here = front !== undefined && front.waited >= 0 && open(front.index);
+    if (picked !== null && (tickets.includes(picked) || (here && front.index === picked))) return picked;
+    return here ? front.index : tickets[0] ?? null;
+  }
+
+  /** What the barista should do next, in words, and how it should look: a plain nudge, a mistake, or the last step. */
+  function nextStep(steps: readonly Step[] | null, cup: Cup | null, ready: number, last: string): [string, 'do' | 'bad' | 'go'] {
+    if (swing !== null) return [t('Stop the marker in the middle to pour a heart.'), 'do'];
+    if (cup && spilled(cup)) return [t('It spilled. Toss it and start again.'), 'bad'];
+    if (!steps) return [ready ? t('Give them the bag with number {number}.', { number: ready }) : '', 'go'];
+    if (steps.some(step => step.state === 'wrong')) return [t('That is not what they asked for. Toss it and start again.'), 'bad'];
+    const next = cup?.lid ? undefined : steps.find(step => step.state === 'todo');
+    if (!next) return [last, 'go'];
+    switch (next.kind) {
+      case 'cup': return [t(next.temp === 'hot' ? 'Take a hot cup.' : 'Take an iced cup.'), 'do'];
+      case 'dripper': return [t('Put the dripper on the cup.'), 'do'];
+      case 'shots': return [t('Tap Espresso once for each shot.'), 'do'];
+      case 'pumps': return [t('Tap the bottle once for each pump.'), 'do'];
+      case 'pour': return [t(next.want > 1 ? 'Pour to a band, let go, and let it rest. Three times.' : 'Hold a pour button until the drink is in the pink band, then let go.'), 'do'];
+      case 'lid': return [t('Put the lid on.'), 'do'];
+      default: return ['', 'do'];
+    }
   }
 
   /** Brings the page's words and states in step with the shift. Each part is touched only when it changed. */
   function sync() {
     const language = togoHost().locale();
     if (language !== locale) {
-      locale = language; setLabels(ui, locale); shown.till = -1; shown.note = ''; shown.cup = undefined; shown.more = -1; overlay?.();
+      locale = language; setLabels(ui, locale); shown.hud = ''; shown.ticket = '\n'; shown.bench = ''; shown.paying = undefined; shown.more = -1; shown.hint = '\n'; shown.rail = ''; shown.hand = ''; speech.key = ''; thanks.stale = bubble.stale = true; overlay?.();
     }
-    const day = shift.stage === 'done' ? days.length : shift.day;
-    if (shown.stage !== shift.stage || shown.day !== day || shown.till !== shift.book.till) {
-      shown.stage = shift.stage; shown.day = day; shown.till = shift.book.till;
+    const day = shift.day, sales = salesToday(), goal = shift.stage === 'done' ? 0 : shift.goal;
+    // The day's clock: how long until the last guest of the day sets out. After that it is last call, and the day ends with the line.
+    const span = shift.stage === 'serving' ? Math.ceil((shift.plan[shift.plan.length - 1]?.at ?? 0) / T.hz) : 0, untilLast = shift.stage === 'serving' ? Math.max(0, Math.ceil(((shift.plan[shift.plan.length - 1]?.at ?? 0) - shift.clock) / T.hz)) : null;
+    const hud = `${shift.stage}|${day}|${sales}|${goal}|${shift.book.streak}|${untilLast}`;
+    if (shown.hud !== hud) {
+      shown.hud = hud;
       ui.frame.dataset.stage = shift.stage;
-      setHud(ui, { day, weather: dayOf(day).weather, coins: shift.book.till, opened: shift.stage !== 'opening' });
+      setHud(ui, { day, weather: dayOf(day).weather, sales, goal, streak: shift.book.streak, left: untilLast, span });
     }
-    const now = serving(), cup = now?.cup ?? null, guest = now?.line[0], here = !!guest && guest.waited >= 0;
-    const active = shift.stage === 'serving';
-    if (shown.cup !== cup || shown.here !== here || shown.active !== active) {
-      shown.cup = cup; shown.here = here; shown.active = active;
-      syncBench(ui, cup, here, active);
+    const now = serving(), cup = now?.cup ?? null, guest = now?.line[0], here = !!guest && guest.waited >= 0, paying = now?.paying ?? null;
+    const target = now && !paying ? targetOf(now) : null, arrival = now && target !== null ? now.plan[target] : null;
+    const left = now && arrival && target !== null ? wanting(arrival, now.trays[target] ?? []) : [];
+    const bench = `${target !== null}|${shift.stage}|${shift.book.tools}|${swing !== null}`;
+    if (shown.cup !== cup || shown.bench !== bench) {
+      shown.cup = cup; shown.bench = bench;
+      syncBench(ui, { cup, atWindow: target !== null, active: shift.stage === 'serving', tools: shift.book.tools, swinging: swing !== null });
+      shown.look = cup ? cupLook(cup) : null;
+      setMeter(ui, shown.look);
     }
-    const note = shift.stage === 'serving' ? cupNote(cup, locale) : '';
-    if (note !== shown.note) { shown.note = note; ui.cupNote.textContent = note; }
-    const hint = !!cup && cup.fill === 0;
-    if (hint !== shown.hint) { shown.hint = hint; ui.hint.hidden = !hint; ui.hint.textContent = hint ? t('Pour up to the line for your ice. Let go to stop.') : ''; }
+    if (shown.paying !== paying) { shown.paying = paying; setTill(ui, paying); if (paying) (paying.cash && paying.cash !== billOf(paying.served) ? ui.till.coins.values().next().value : ui.till.take)?.focus({ preventScroll: true }); }
+    const steps = left.length ? ticketOf(left[cup ? matchOf(left, cup) : 0], cup) : null;
+    const note = shift.stage !== 'serving' ? '' : paying ? (paying.cash && paying.cash !== billOf(paying.served) ? t('Count out the change.') : '') : cupNote(cup, locale);
+    // What the big button does with this cup: out of the window, into the carrier to wait for the rest, or into an online order's bag.
+    const through = !!now && target !== null && atWindow(now, target);
+    const handing = !arrival ? t('Hand it over') : !through ? t('Bag it for #{number}', { number: arrival.number }) : left.length > 1 ? t('Into the carrier') : t('Hand it over');
+    if (handing !== shown.hand) { shown.hand = handing; ui.hand.textContent = handing; }
+    // The orders in hand, when there is more than one thing the bench could be making.
+    const entries: RailEntry[] = [];
+    if (now && !paying) {
+      const made = (index: number) => now.trays[index]?.length ?? 0;
+      if (guest && here && !now.plan[guest.index].number && (now.plan[guest.index].orders.length > 1 || ticketsOf(now).length)) entries.push({ index: guest.index, number: 0, name: guests[now.plan[guest.index].guest].name[locale], want: now.plan[guest.index].orders.length, made: made(guest.index), selected: target === guest.index, calling: true });
+      for (const index of ticketsOf(now)) entries.push({ index, number: now.plan[index].number, name: '', want: now.plan[index].orders.length, made: made(index), selected: target === index, calling: atWindow(now, index) });
+    }
+    // The picture shows the same: the cups in the carrier, and a bag for each online order with a cup in it.
+    const carried = now && guest && !paying && !now.plan[guest.index].number ? now.trays[guest.index]?.length ?? 0 : 0;
+    const bags = now ? ticketsOf(now).filter(index => now.trays[index]?.length).map(index => ({ number: now.plan[index].number, full: now.trays[index].length >= now.plan[index].orders.length })) : [];
+    const shelf = `${carried}|${JSON.stringify(bags)}`;
+    if (shelf !== shown.shelf) { shown.shelf = shelf; picture.shelf(carried, bags); }
+    const rail = JSON.stringify(entries);
+    if (rail !== shown.rail) { shown.rail = rail; setRail(ui, entries); }
+    const frontRider = now && guest && here && !paying ? now.plan[guest.index] : null;
+    const ready = frontRider && frontRider.number && (now!.trays[guest!.index]?.length ?? 0) >= frontRider.orders.length ? frontRider.number : 0;
+    const ticket = steps ? JSON.stringify(steps) : note;
+    if (ticket !== shown.ticket) { shown.ticket = ticket; setTicket(ui, steps, note, locale); }
+    const [hint, tone] = nextStep(steps, cup, ready, `${handing}!`);
+    if (hint !== shown.hint) { shown.hint = hint; ui.hint.hidden = !hint; ui.hint.textContent = hint; ui.hint.dataset.tone = tone; }
     const more = now ? Math.max(0, now.line.length - 3) : 0;
     if (more !== shown.more) { shown.more = more; ui.more.hidden = !more; ui.more.textContent = more ? t('{count} more waiting', { count: more }) : ''; }
     const quiet = !!now && now.line.length === 0;
@@ -277,19 +530,24 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   function update(dt: number, now: number) {
     const live = serving();
     if (live && running()) {
-      if (pouring) {
+      if (pouring !== null) {
         const cup = live.cup;
         if (!cup || cup.lid || spilled(cup)) stopPour();
         else {
           pourOwed += dt / 1000 * POUR_PER_SECOND;
           const whole = Math.min(T.full, Math.floor(pourOwed));
-          if (whole > 0) { pourOwed -= whole; dispatch({ action: 'pour', amount: whole }); }
+          if (whole > 0) { pourOwed -= whole; dispatch({ action: 'pour', liquid: pouring, amount: whole }); }
         }
       }
-      const idle = live.line.length === 0 && !live.cup;
+      // A lull runs fast, unless there is an online order to be getting on with.
+      const idle = live.line.length === 0 && !live.cup && targetOf(live) === null;
       tickOwed += dt * (idle ? LULL_RATE : 1);
       const steps = Math.min(T.tickMax, Math.floor(tickOwed / STEP_MS));
       if (steps > 0) { tickOwed -= steps * STEP_MS; dispatch({ action: 'tick', steps }); }
+    }
+    if (swing !== null) {
+      if (now - swing > SWING_MAX || !serving()?.cup) stopSwing();
+      else ui.swing.style.setProperty('--pos', String(Math.round((swingAt(now) * 0.5 + 0.5) * 1000) / 1000));
     }
     if (verdictUntil && now >= verdictUntil) { verdictUntil = 0; showVerdict(ui, null); }
     if (closingAt && now >= closingAt && running()) { closingAt = 0; showStageCard(); }
@@ -302,24 +560,42 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     last = stamp;
     update(paused ? 0 : dt, stamp);
     sync();
-    tellStreet(stamp);
-    street.draw(stamp, dt);
-    paintCup(stamp);
+    tellBench();
+    picture.draw(stamp, dt);
+    tellBubbles(stamp);
   }
 
-  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => street.resize()) : null;
-  observer?.observe(ui.street);
-  street.resize();
-  setLabels(ui, locale);
+  const measure = () => {
+    viewWidth = ui.view.clientWidth;
+    bubble.stale = thanks.stale = true; picture.resize();
+  };
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+  observer?.observe(ui.view);
+  measure();
+
+  /** Takes the picture the page opened and tells it all it has missed. */
+  function attach(next: Picture) {
+    if (disposed) { next.dispose(); return; }
+    picture = next; calm(); measure();
+    told.cup = undefined; told.line = '';
+    picture.start(dayOf(shift.day).weather, shift.book.tools);
+    tellLine(); tellBench();
+  }
+  void Promise.resolve((options.picture ?? openScene)(ui.view)).then(next => { if (next) attach(next); }, () => {});
+
+  calm();
+  setLabels(ui, locale); setSound(ui, heard);
   enter();
   showStageCard();
   sync();
+  tellLine();
   raf = requestAnimationFrame(frame);
 
   return {
-    pause(on) { paused = on; if (on) stopPour(); else last = 0; },
+    pause(on) { paused = on; if (on) { stopPour(); stopSwing(); } else last = 0; },
     dispose() {
       disposed = true; cancelAnimationFrame(raf); observer?.disconnect(); reduce?.removeEventListener?.('change', calm);
+      sound.dispose(); picture.dispose(); picture = blank;
       root.replaceChildren();
     },
   };

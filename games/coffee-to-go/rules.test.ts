@@ -1,260 +1,448 @@
 import { describe, expect, it } from 'vitest';
 import { days } from './days.ts';
-import { drinks, type Order } from './drinks.ts';
-import { regularOf, regulars } from './regulars/index.ts';
-import type { Regular } from './regulars/regular.ts';
-import { arrivalsOn, fillTarget, judge, servedOn, startTogo, stepTogo, stories, togoTuning as T, wanted, type Cup, type Move, type Shift } from './rules.ts';
+import { drinkOf, tools, type Order } from './drinks.ts';
+import { guests } from './guests.ts';
+import { fillOf, heading, judge, madeAs, matchOf, menuOf, owed, patienceOf, planDay, spilled, startTogo, stepTogo, ticketsOf, togoTuning as T, wanting, type Arrival, type Cup, type Move, type Shift } from './rules.ts';
 
-type Serving = Extract<Shift, { stage: 'serving' }>;
-const claude = regularOf('claude'), muse = regularOf('muse'), grok = regularOf('grok');
-const order = (more: Partial<Order> = {}): Order => ({ drink: 'latte', temp: 'iced', sweet: 1, ice: 2, ...more });
-/** A cup made exactly to an order: filled to its line, lidded, and sleeved when hot. */
-const exact = (of: Order, more: Partial<Cup> = {}): Cup => ({ ...of, fill: fillTarget(of.ice), lid: true, sleeve: of.temp === 'hot', sticker: null, ...more });
-/** A regular whose visits all say what the test needs, whatever the cafe's own regulars say. */
-const withAsks = (...asks: unknown[]) => ({ ...muse, visits: asks.map(ask => ({ ...muse.visits[0], ask })) }) as unknown as Regular;
+const run = (shift: Shift, ...moves: Move[]) => moves.reduce(stepTogo, shift);
+const serving = (shift: Shift) => { if (shift.stage !== 'serving') throw new Error(`The shift is ${shift.stage}`); return shift; };
+const times = (count: number, move: Move): Move[] => Array.from({ length: count }, () => move);
 
-describe('what a regular wants', () => {
-  it('is the whole order when they say it, and never asks for ice in a hot cup', () => {
-    expect(wanted(claude, 0)).toEqual({ drink: 'pour-over', temp: 'hot', sweet: 0, ice: 0 });
-    expect(wanted(withAsks({ kind: 'order', order: order({ temp: 'hot' }) }), 0).ice).toBe(0);
-  });
-
-  it('is last time\'s order for "same", and the usual plus the change for "usual"', () => {
-    expect(wanted(claude, 1)).toEqual(wanted(claude, 0));
-    expect(wanted(claude, 2)).toEqual({ drink: 'pour-over', temp: 'hot', sweet: 1, ice: 0 });
-    expect(wanted(grok, 1)).toEqual(grok.usual);
-    expect(wanted(grok, 2)).toEqual({ ...grok.usual, ice: 1 });
-  });
-
-  it('keeps "same" and "usual" apart: Muse\'s usual is the iced latte, not the hot cup she had last time', () => {
-    expect(wanted(muse, 1)).toEqual({ drink: 'americano', temp: 'iced', sweet: 0, ice: 1 });
-    expect(wanted(muse, 2)).toEqual({ drink: 'americano', temp: 'hot', sweet: 0, ice: 0 });
-    expect(wanted(muse, 3)).toEqual(muse.usual);
-    expect(wanted(muse, 3)).not.toEqual(wanted(muse, 2));
-  });
-
-  it('folds a chain of "same" through every change on the way, and a "same" with nothing before it is the usual', () => {
-    const chain = withAsks({ kind: 'order', order: order() }, { kind: 'same', change: { sweet: 2 } }, { kind: 'same', change: { temp: 'hot' } }, { kind: 'same' });
-    expect(wanted(chain, 1)).toEqual(order({ sweet: 2 }));
-    expect(wanted(chain, 3)).toEqual(order({ sweet: 2, temp: 'hot', ice: 0 }));
-    expect(wanted(withAsks({ kind: 'same' }), 0)).toEqual(muse.usual);
-  });
-});
-
-describe('judging a cup', () => {
-  const asked = wanted(claude, 0);
-  const judged = (more: Partial<Cup>, waited = 5) => judge(asked, { ...exact(asked), ...more }, claude, waited);
-
-  it('gives three stars and a tip to the cup that was asked for, handed over in good time', () => {
-    expect(judged({})).toEqual({ misses: [], stars: 3, tip: Math.round(drinks['pour-over'].price * T.tip[3]), hearts: 1 });
-  });
-
-  it.each([
-    ['temp', { temp: 'iced', ice: 2, sleeve: false, fill: fillTarget(2) }],
-    ['sweet', { sweet: 2 }],
-    ['fill', { fill: fillTarget(0) - T.band - 1 }],
-    ['lid', { lid: false }],
-    ['sleeve', { sleeve: false }],
-  ] as const)('marks the %s that is wrong, and nothing else', (mark, more) => {
-    expect(judged(more)).toMatchObject({ misses: [mark], stars: 2 });
-  });
-
-  it('marks ice on an iced cup whose ice is wrong, and a wrong temperature only once', () => {
-    const iced = order({ drink: 'americano' });
-    expect(judge(iced, exact(iced, { ice: 1, fill: fillTarget(1) }), muse, 1).misses).toEqual(['ice']);
-    expect(judge(iced, exact({ ...iced, temp: 'hot', ice: 0 }), muse, 1).misses).toEqual(['temp']);
-  });
-
-  it('marks a sleeve on an iced cup, and waiting past patience', () => {
-    expect(judge(order(), exact(order(), { sleeve: true }), muse, 1).misses).toEqual(['sleeve']);
-    expect(judged({}, claude.patience).misses).toEqual([]);
-    expect(judged({}, claude.patience + 0.1).misses).toEqual(['wait']);
-  });
-
-  it('reads the fill off the cup\'s own ice, with a band either side of each line', () => {
-    expect(fillTarget(0) - fillTarget(1)).toBeGreaterThan(2 * T.band);
-    expect(fillTarget(1) - fillTarget(2)).toBeGreaterThan(2 * T.band);
-    const iced = order();
-    expect(judge(iced, exact(iced, { fill: fillTarget(2) + T.band }), muse, 1).misses).toEqual([]);
-    expect(judge(iced, exact(iced, { fill: fillTarget(2) - T.band - 1 }), muse, 1).misses).toEqual(['fill']);
-    // A cup filled to the light-ice line, with light ice in it, has its fill right and its ice wrong.
-    expect(judge(iced, exact(iced, { ice: 1, fill: fillTarget(1) }), muse, 1).misses).toEqual(['ice']);
-  });
-
-  it('takes a star off for every miss, never below one, and gives nothing for the wrong drink', () => {
-    expect(judged({ lid: false, sleeve: false })).toMatchObject({ misses: ['lid', 'sleeve'], stars: 1 });
-    const everything = judged({ lid: false, sleeve: false, sweet: 2, fill: 10 }, 99);
-    expect(everything.misses).toEqual(['sweet', 'fill', 'lid', 'sleeve', 'wait']);
-    expect(everything.stars).toBe(1);
-    expect(judged({ drink: 'americano' })).toEqual({ misses: ['drink'], stars: 0, tip: 0, hearts: 0 });
-  });
-
-  it('wins a heart for three stars, and another for the favourite sticker on two stars or more', () => {
-    expect(judged({}).hearts).toBe(1);
-    expect(judged({ sticker: claude.favourite }).hearts).toBe(2);
-    expect(judged({ sticker: 'smile' }).hearts).toBe(1);
-    expect(judged({ lid: false, sticker: claude.favourite })).toMatchObject({ stars: 2, hearts: 1 });
-    expect(judged({ lid: false, sleeve: false, sticker: claude.favourite })).toMatchObject({ stars: 1, hearts: 0 });
-  });
-
-  it('tips more for more stars, in proportion to the price', () => {
-    const tips = [{}, { lid: false }, { lid: false, sleeve: false }].map(more => judged(more).tip);
-    expect(tips).toEqual([40, 16, 4]);
-    const cheap = order({ drink: 'tea-latte' });
-    expect(judge(cheap, exact(cheap), muse, 1).tip).toBe(Math.round(drinks['tea-latte'].price * T.tip[3]));
-  });
-});
-
-const run = (moves: readonly Move[], from: Shift = startTogo()) => moves.reduce(stepTogo, from);
-const open = () => run([{ action: 'open' }]);
-const cupOf = (shift: Shift) => (shift as Serving).cup;
-const lineOf = (shift: Shift) => (shift as Serving).line;
-const pickLatte = (): Shift => run([{ action: 'open' }, { action: 'pick', drink: 'latte' }]);
-/** The moves that make a cup exactly to an order, with a sticker if one is given. */
-const makeCup = (of: Order, sticker: Cup['sticker'] = null): Move[] => [
-  { action: 'pick', drink: of.drink },
-  { action: 'temp', temp: of.temp },
-  { action: 'sweet', level: of.sweet },
-  ...(of.temp === 'iced' ? [{ action: 'ice', level: of.ice } as const] : []),
-  { action: 'pour', amount: fillTarget(of.ice) },
-  { action: 'lid' },
-  ...(of.temp === 'hot' ? [{ action: 'sleeve' } as const] : []),
-  ...(sticker ? [{ action: 'sticker', sticker } as const] : []),
-];
-/** A player who serves everyone as asked, or leaves every lid off when `sloppy`, and the moves that took them there. */
-function playThrough(sloppy = false) {
-  const moves: Move[] = [];
-  let shift = startTogo();
-  const go = (...made: Move[]) => { for (const move of made) { moves.push(move); shift = stepTogo(shift, move); } };
-  while (shift.stage !== 'done') {
-    if (shift.stage === 'opening') go({ action: 'open' });
-    else if (shift.stage === 'closing') go({ action: 'next' });
-    else if (shift.stage === 'serving') {
-      if (!shift.line.length || shift.line[0].waited < 0) { go({ action: 'tick', steps: 1 }); continue; }
-      const guest = shift.line[0], regular = regularOf(guest.regular);
-      go(...makeCup(wanted(regular, guest.visit), regular.favourite).filter(move => !(sloppy && move.action === 'lid')), { action: 'hand' });
-    }
-  }
-  return { shift, moves };
+/** The moves that make `order` exactly as asked. */
+function making(order: Order): Move[] {
+  const recipe = drinkOf(order.drink);
+  const pour: Move[] = recipe.dripper
+    ? T.stages.flatMap((line, index) => [{ action: 'pour', liquid: 'water', amount: line - (T.stages[index - 1] ?? 0) }, { action: 'rest' }] as Move[])
+    : [{ action: 'pour', liquid: recipe.liquid, amount: T.line - order.shots * T.shot }, { action: 'rest' }];
+  return [{ action: 'cup', temp: order.temp }, ...(recipe.dripper ? [{ action: 'dripper' } as Move] : []), ...times(order.shots, { action: 'shot' }), ...times(order.pumps, { action: 'pump', syrup: recipe.syrup }), ...pour, { action: 'lid' }];
 }
+/** Counts the change out, biggest coin first, or takes the card. */
+function settle(shift: Shift): Shift {
+  let now = shift;
+  for (let guard = 0; guard < 40 && now.stage === 'serving' && now.paying; guard++) {
+    const due = owed(now.paying), coin = T.coins.find(value => value <= due);
+    now = stepTogo(now, coin ? { action: 'coin', value: coin } : { action: 'take' });
+  }
+  return now;
+}
+/** Waits for the next guest to stand at the window. */
+function await_(shift: Shift): Shift {
+  let now = shift;
+  for (let guard = 0; guard < 4000 && now.stage === 'serving' && !(now.line[0]?.waited >= 0); guard++) now = stepTogo(now, { action: 'tick', steps: 1 });
+  return now;
+}
+/** Plays the day through with a perfect cup for everyone. */
+function perfectDay(opening: Shift): Shift {
+  let now = stepTogo(opening, { action: 'open' });
+  for (let guard = 0; guard < 40 && now.stage === 'serving'; guard++) {
+    now = await_(now);
+    if (now.stage !== 'serving') break;
+    for (const order of now.plan[now.line[0].index].orders) now = run(now, ...making(order), { action: 'hand' });
+    now = settle(now);
+  }
+  return now;
+}
+const open = (seed = 7) => serving(stepTogo(startTogo(seed), { action: 'open' }));
+const cupOf = (shift: Shift) => serving(shift).cup!;
+const bench = (tools_: number, ...moves: Move[]): Cup => {
+  const start = startTogo(1);
+  return cupOf(run({ stage: 'serving', day: 1, book: { ...start.book, tools: tools_ }, plan: [], goal: 0, clock: 0, arrived: 0, line: [], cup: null, trays: {}, paying: null }, ...moves));
+};
 
-describe('the shift', () => {
-  it('opens a day on a card and starts serving on `open`', () => {
-    const start = startTogo();
-    expect(start).toMatchObject({ stage: 'opening', day: 1, book: { hearts: { claude: 0, muse: 0, grok: 0 }, till: 0, log: [] } });
-    expect(open()).toMatchObject({ stage: 'serving', day: 1, clock: 0, arrived: 0, line: [], cup: null });
+describe('who comes to the window', () => {
+  it('is the same for the same seed, and not for another', () => {
+    expect(planDay(42, 3, 2)).toEqual(planDay(42, 3, 2));
+    expect(planDay(42, 3, 2)).not.toEqual(planDay(43, 3, 2));
+    expect(planDay(42, 3, 2)).not.toEqual(planDay(42, 4, 2));
   });
 
-  it('changes nothing for a move that cannot be made', () => {
-    const start = startTogo(), serving = open(), cup = pickLatte(), poured = stepTogo(cup, { action: 'pour', amount: 30 });
-    const same = (shift: Shift, move: Move) => expect(stepTogo(shift, move), JSON.stringify(move)).toBe(shift);
-    for (const move of [{ action: 'pick', drink: 'latte' }, { action: 'tick', steps: 1 }, { action: 'hand' }, { action: 'next' }, { action: 'toss' }] as const) same(start, move);
-    for (const move of [{ action: 'temp', temp: 'hot' }, { action: 'sweet', level: 1 }, { action: 'ice', level: 1 }, { action: 'pour', amount: 10 }, { action: 'lid' }, { action: 'sleeve' }, { action: 'sticker', sticker: 'star' }, { action: 'toss' }, { action: 'hand' }, { action: 'open' }, { action: 'next' }] as const) same(serving, move);
-    same(serving, { action: 'pick', drink: 'nonsense' as 'latte' });
-    // No coffee yet: nothing to lid. The same drink, temperature and sweetness are no change, ice has no place in a hot cup, and a pour is a whole number from 1 to 100.
-    for (const move of [{ action: 'lid' }, { action: 'pick', drink: 'latte' }, { action: 'temp', temp: 'hot' }, { action: 'sweet', level: 0 }, { action: 'ice', level: 1 }, { action: 'pour', amount: 0 }, { action: 'pour', amount: 1.5 }, { action: 'pour', amount: 101 }, { action: 'sweet', level: 3 as 2 }, { action: 'sticker', sticker: 'moon' as 'star' }, { action: 'hand' }] as const) same(cup, move);
-    // With coffee in the cup, what goes in before the pour is fixed, and a lid stops the pour.
-    for (const move of [{ action: 'pick', drink: 'americano' }, { action: 'temp', temp: 'iced' }, { action: 'sweet', level: 2 }] as const) same(poured, move);
-    const lidded = stepTogo(poured, { action: 'lid' });
-    expect(cupOf(lidded)?.lid).toBe(true);
-    same(lidded, { action: 'pour', amount: 5 });
-    expect(cupOf(stepTogo(lidded, { action: 'lid' }))?.lid).toBe(false);
-  });
-
-  it('keeps to the temperatures a drink comes in', () => {
-    const brew = run([{ action: 'pick', drink: 'cold-brew' }], open());
-    expect(cupOf(brew)).toMatchObject({ temp: 'iced', ice: 2 });
-    expect(stepTogo(brew, { action: 'temp', temp: 'hot' })).toBe(brew);
-    expect(cupOf(run([{ action: 'pick', drink: 'pour-over' }], pickLatte()))).toMatchObject({ drink: 'pour-over', temp: 'hot', ice: 0 });
-    const back = run([{ action: 'pick', drink: 'americano' }, { action: 'temp', temp: 'iced' }, { action: 'ice', level: 1 }, { action: 'pick', drink: 'latte' }], open());
-    expect(cupOf(back)).toMatchObject({ drink: 'latte', temp: 'iced', ice: 1 });
-    expect(cupOf(run([{ action: 'temp', temp: 'hot' }, { action: 'temp', temp: 'iced' }], pickLatte()))).toMatchObject({ temp: 'iced', ice: 2 });
-  });
-
-  it('spills past the top, and only a toss gets out of it', () => {
-    const spilt = run([{ action: 'pour', amount: 60 }, { action: 'pour', amount: 60 }], pickLatte());
-    expect(cupOf(spilt)!.fill).toBeGreaterThan(T.full);
-    for (const move of [{ action: 'pour', amount: 1 }, { action: 'lid' }, { action: 'sleeve' }, { action: 'sticker', sticker: 'heart' }, { action: 'sweet', level: 2 }, { action: 'pick', drink: 'americano' }, { action: 'hand' }] as const) expect(stepTogo(spilt, move)).toBe(spilt);
-    expect(cupOf(stepTogo(spilt, { action: 'toss' }))).toBeNull();
-    expect(cupOf(run(Array(10).fill({ action: 'pour', amount: 100 }), pickLatte()))!.fill).toBe(T.spillCap);
-  });
-
-  it('brings guests up the street by the clock, and starts their patience only when they reach the window', () => {
-    const [first, second] = arrivalsOn(1);
-    expect(lineOf(run([{ action: 'tick', steps: first.at - 1 }], open()))).toEqual([]);
-    const arrived = run([{ action: 'tick', steps: first.at }], open());
-    expect(lineOf(arrived)).toEqual([{ regular: first.regular, visit: first.visit, waited: -T.walk }]);
-    const walked = run([{ action: 'tick', steps: T.walk + 5 }], arrived);
-    expect(lineOf(walked)[0].waited).toBe(5);
-    const crowd = run([{ action: 'tick', steps: second.at - first.at - T.walk - 5 }], walked);
-    expect(lineOf(crowd).map(guest => guest.regular)).toEqual([first.regular, second.regular]);
-    expect(lineOf(crowd)[1].waited).toBe(-T.walk);
-    for (const steps of [0, 1.5, T.tickMax + 1]) expect(stepTogo(crowd, { action: 'tick', steps })).toBe(crowd);
-  });
-
-  it('will not hand out a cup before the guest is at the window, nor an empty one', () => {
-    const [first] = arrivalsOn(1);
-    const early = run([{ action: 'tick', steps: first.at }, { action: 'pick', drink: 'pour-over' }, { action: 'pour', amount: 50 }], open());
-    expect(stepTogo(early, { action: 'hand' })).toBe(early);
-    const there = run([{ action: 'tick', steps: T.walk }], early);
-    expect(stepTogo(there, { action: 'hand' })).not.toBe(there);
-    const empty = run([{ action: 'toss' }, { action: 'pick', drink: 'pour-over' }], there);
-    expect(stepTogo(empty, { action: 'hand' })).toBe(empty);
-  });
-
-  it('logs what was wanted next to what was served, pays for it and warms the regular', () => {
-    const first = arrivalsOn(1)[0], regular = regularOf(first.regular), asked = wanted(regular, first.visit);
-    const brewed = run(makeCup(asked, regular.favourite), run([{ action: 'tick', steps: first.at + T.walk + 20 }], open()));
-    const done = stepTogo(brewed, { action: 'hand' }) as Serving;
-    expect(done.stage).toBe('serving');
-    expect(done.book.log).toEqual([{ day: 1, regular: first.regular, visit: first.visit, wanted: asked, cup: cupOf(brewed), waited: 2, verdict: judge(asked, cupOf(brewed)!, regular, 2) }]);
-    expect(done.book.log[0].verdict).toMatchObject({ stars: 3, hearts: 2 });
-    expect(done.book.till).toBe(drinks[asked.drink].price + done.book.log[0].verdict.tip);
-    expect(done.book.hearts[first.regular]).toBe(2);
-    expect(done.cup).toBeNull();
-    expect(done.line).toEqual([]);
-  });
-
-  it('takes no money for the wrong drink, and the guest still leaves', () => {
-    const first = arrivalsOn(1)[0], asked = wanted(regularOf(first.regular), first.visit);
-    const wrong = asked.drink === 'americano' ? 'latte' : 'americano';
-    const brewed = run([{ action: 'pick', drink: wrong }, { action: 'pour', amount: 50 }], run([{ action: 'tick', steps: first.at + T.walk }], open()));
-    const done = stepTogo(brewed, { action: 'hand' }) as Serving;
-    expect(done.book.till).toBe(0);
-    expect(done.book.log[0].verdict.misses).toEqual(['drink']);
-    expect(done.line).toEqual([]);
-  });
-
-  it('closes the day when the last guest has been served, and not in a quiet spell before that', () => {
-    const day = arrivalsOn(1);
-    let shift = open();
-    for (const [index, arrival] of day.entries()) {
-      shift = run([{ action: 'tick', steps: Math.max(1, arrival.at - (shift as Serving).clock) }, { action: 'tick', steps: T.walk }], shift);
-      shift = run([...makeCup(wanted(regularOf(arrival.regular), arrival.visit)), { action: 'hand' }], shift);
-      expect(shift.stage).toBe(index === day.length - 1 ? 'closing' : 'serving');
+  it('asks only for what the kiosk can make, in ways the menu allows', () => {
+    for (let seed = 1; seed <= 60; seed++) for (const [index, day] of days.entries()) for (let count = 0; count <= tools.length; count++) {
+      const plan = planDay(seed, index + 1, count);
+      expect(plan).toHaveLength(day.guests);
+      plan.forEach((arrival, at) => {
+        for (const order of arrival.orders) {
+          const recipe = drinkOf(order.drink);
+          expect(menuOf(count)).toContain(order.drink);
+          expect(recipe.temps).toContain(order.temp);
+          expect(recipe.shots).toContain(order.shots);
+          expect(recipe.pumps).toContain(order.pumps);
+        }
+        const price = arrival.orders.reduce((sum, order) => sum + drinkOf(order.drink).price, 0), note = Math.ceil((price + 1) / 100) * 100;
+        expect(arrival.orders.length).toBeGreaterThanOrEqual(1);
+        expect(arrival.orders.length).toBeLessThanOrEqual(index + 1 >= 4 ? 3 : index + 1 >= T.multiFrom ? 2 : 1);
+        expect(arrival.number ? [0] : [0, price, note, note + 100]).toContain(arrival.cash);
+        if (index + 1 < T.onlineFrom || at === 0) expect(arrival.number).toBe(0);
+        if (arrival.number) { expect(arrival.printed).toBeLessThan(arrival.at); expect(plan.filter(other => other.number === arrival.number)).toHaveLength(1); }
+        if (at) { expect(arrival.at).toBeGreaterThanOrEqual(plan[at - 1].at + T.gap * T.hz); expect(arrival.guest).not.toBe(plan[at - 1].guest); }
+      });
     }
-    expect(servedOn(shift.book, 1)).toHaveLength(day.length);
-    expect(stepTogo(shift, { action: 'tick', steps: 1 })).toBe(shift);
-    expect(stepTogo(shift, { action: 'next' })).toMatchObject({ stage: 'opening', day: 2 });
   });
 
-  it('plays all three days to `done`, with every guest served and every story told', () => {
-    const { shift } = playThrough();
-    expect(shift.stage).toBe('done');
-    const visits = days.flatMap((_, day) => arrivalsOn(day + 1));
-    expect(shift.book.log).toHaveLength(visits.length);
-    expect(shift.book.log.every(served => served.verdict.stars === 3)).toBe(true);
-    expect(shift.book.till).toBe(shift.book.log.reduce((sum, served) => sum + drinks[served.wanted.drink].price + served.verdict.tip, 0));
-    expect(stories(shift.book)).toHaveLength(regulars.flatMap(regular => regular.visits).filter(visit => visit.story).length);
-    expect(stepTogo(shift, { action: 'next' })).toBe(shift);
-  });
-
-  it('plays out the same from the same moves', () => {
-    const { shift, moves } = playThrough();
-    expect(run(moves)).toEqual(shift);
-    expect(run(moves)).toEqual(run(moves));
-    const sloppy = playThrough(true);
-    expect(sloppy.shift.stage === 'done' && sloppy.shift.book.till).toBeLessThan(shift.stage === 'done' ? shift.book.till : 0);
-    expect(run(sloppy.moves)).toEqual(sloppy.shift);
+  it('starts the first day with the plainest cup, and later days with the newest thing on the menu', () => {
+    expect(planDay(5, 1, 0)[0]).toMatchObject({ orders: [{ drink: 'americano', temp: 'hot', shots: 1, pumps: 0 }], cash: 0, number: 0 });
+    expect(planDay(5, 2, 1)[0].orders[0].drink).toBe('cold-brew');
+    expect(planDay(5, 5, 4)[0].orders[0].drink).toBe('mocha');
+    expect(planDay(5, 3, 0)[0].orders[0].drink).toBe('latte');
   });
 });
+
+describe('the bench', () => {
+  it('takes one cup at a time, and nothing goes on the bench without one', () => {
+    const shift = open();
+    expect(run(shift, { action: 'shot' })).toBe(shift);
+    expect(run(shift, { action: 'pour', liquid: 'milk', amount: 10 })).toBe(shift);
+    const one = run(shift, { action: 'cup', temp: 'iced' });
+    expect(cupOf(one)).toMatchObject({ temp: 'iced', shots: 0, lid: false });
+    expect(run(one, { action: 'cup', temp: 'hot' })).toBe(one);
+    expect(serving(run(one, { action: 'toss' })).cup).toBeNull();
+  });
+
+  it('adds a shot, a pump and a pour, each up to its limit', () => {
+    expect(fillOf(bench(0, { action: 'cup', temp: 'hot' }, { action: 'shot' }, { action: 'shot' }))).toBe(2 * T.shot);
+    expect(bench(0, { action: 'cup', temp: 'hot' }, ...times(9, { action: 'shot' })).shots).toBe(T.shots);
+    expect(bench(0, { action: 'cup', temp: 'hot' }, ...times(9, { action: 'pump', syrup: 'sugar' })).pumps.sugar).toBe(T.pumps);
+    expect(fillOf(bench(0, { action: 'cup', temp: 'hot' }, { action: 'pour', liquid: 'water', amount: 40 }, { action: 'pour', liquid: 'water', amount: 5 }))).toBe(45);
+    expect(fillOf(bench(0, { action: 'cup', temp: 'hot' }, { action: 'pour', liquid: 'water', amount: 0 }, { action: 'pour', liquid: 'water', amount: 1.5 }))).toBe(0);
+  });
+
+  it('has only the tools it has earned', () => {
+    const cup: Move = { action: 'cup', temp: 'iced' };
+    expect(fillOf(bench(0, cup, { action: 'pour', liquid: 'brew', amount: 20 }))).toBe(0);
+    expect(fillOf(bench(1, cup, { action: 'pour', liquid: 'brew', amount: 20 }))).toBe(20);
+    expect(bench(1, cup, { action: 'pump', syrup: 'caramel' }).pumps.caramel).toBe(0);
+    expect(bench(2, cup, { action: 'pump', syrup: 'caramel' }).pumps.caramel).toBe(1);
+    expect(bench(2, cup, { action: 'dripper' }).dripper).toBe(false);
+    expect(bench(3, cup, { action: 'dripper' }).dripper).toBe(true);
+    expect(bench(3, cup, { action: 'pump', syrup: 'chocolate' }).pumps.chocolate).toBe(0);
+    expect(bench(4, cup, { action: 'pump', syrup: 'chocolate' }).pumps.chocolate).toBe(1);
+  });
+
+  it('sets the dripper only on an empty cup, and then takes water alone and no shots', () => {
+    const cup: Move = { action: 'cup', temp: 'hot' };
+    expect(bench(4, cup, { action: 'shot' }, { action: 'dripper' }).dripper).toBe(false);
+    expect(bench(4, cup, { action: 'dripper' }, { action: 'dripper' }).dripper).toBe(false);
+    const dripping = bench(4, cup, { action: 'dripper' }, { action: 'shot' }, { action: 'pour', liquid: 'milk', amount: 10 }, { action: 'pour', liquid: 'water', amount: 10 });
+    expect(dripping).toMatchObject({ shots: 0, poured: { milk: 0, water: 10 } });
+  });
+
+  it('closes with a lid, and a spilled cup can only be tossed', () => {
+    const lidded = bench(0, { action: 'cup', temp: 'hot' }, { action: 'lid' }, { action: 'shot' }, { action: 'lid' }, { action: 'shot' }, { action: 'pump', syrup: 'sugar' }, { action: 'pour', liquid: 'water', amount: 5 });
+    expect(lidded).toMatchObject({ lid: true, shots: 1, pumps: { sugar: 0 } });
+    const over = bench(0, { action: 'cup', temp: 'hot' }, { action: 'pour', liquid: 'water', amount: 100 }, { action: 'pour', liquid: 'water', amount: 100 }, { action: 'lid' }, { action: 'shot' });
+    expect(spilled(over)).toBe(true);
+    expect(fillOf(over)).toBe(T.spillCap);
+    expect(over).toMatchObject({ lid: false, shots: 0 });
+  });
+
+  it('pours a heart only on hot milk, and once', () => {
+    expect(bench(0, { action: 'cup', temp: 'iced' }, { action: 'pour', liquid: 'milk', amount: 50 }, { action: 'art', quality: 2 }).art).toBeNull();
+    expect(bench(0, { action: 'cup', temp: 'hot' }, { action: 'pour', liquid: 'water', amount: 50 }, { action: 'art', quality: 2 }).art).toBeNull();
+    expect(bench(0, { action: 'cup', temp: 'hot' }, { action: 'pour', liquid: 'milk', amount: 50 }, { action: 'art', quality: 1 }, { action: 'art', quality: 2 }).art).toBe(1);
+  });
+
+  it('knows a drink by what went into the cup', () => {
+    const made = (...moves: Move[]) => madeAs(bench(4, ...moves));
+    expect(made({ action: 'cup', temp: 'hot' })).toBeNull();
+    expect(made(...making({ drink: 'americano', temp: 'iced', shots: 2, pumps: 1 }))).toBe('americano');
+    expect(made(...making({ drink: 'latte', temp: 'hot', shots: 1, pumps: 0 }))).toBe('latte');
+    expect(made(...making({ drink: 'cold-brew', temp: 'iced', shots: 0, pumps: 0 }))).toBe('cold-brew');
+    expect(made(...making({ drink: 'caramel-latte', temp: 'hot', shots: 1, pumps: 2 }))).toBe('caramel-latte');
+    expect(made(...making({ drink: 'pour-over', temp: 'hot', shots: 0, pumps: 0 }))).toBe('pour-over');
+    expect(made(...making({ drink: 'mocha', temp: 'iced', shots: 2, pumps: 1 }))).toBe('mocha');
+    expect(made({ action: 'cup', temp: 'hot' }, { action: 'pour', liquid: 'water', amount: 80 })).toBeNull();
+    expect(made({ action: 'cup', temp: 'hot' }, { action: 'shot' }, { action: 'pour', liquid: 'water', amount: 40 }, { action: 'pour', liquid: 'milk', amount: 40 })).toBeNull();
+  });
+});
+
+describe('a pour through the dripper', () => {
+  const start: Move[] = [{ action: 'cup', temp: 'hot' }, { action: 'dripper' }];
+  const pour = (amount: number): Move[] => [{ action: 'pour', liquid: 'water', amount }, { action: 'rest' }];
+
+  it('heads for one band after another as the water rests in each', () => {
+    expect(heading(bench(4, ...start))).toBe(0);
+    const one = bench(4, ...start, ...pour(T.stages[0]));
+    expect(one).toMatchObject({ next: 1, landed: 1 });
+    expect(heading(one)).toBe(1);
+    const all = bench(4, ...start, ...pour(30), ...pour(28), ...pour(27));
+    expect(all).toMatchObject({ next: 3, landed: 2 });
+    expect(heading(all)).toBe(2);
+  });
+
+  it('does not count a band twice, nor one the water ran past', () => {
+    expect(bench(4, ...start, ...pour(26), ...pour(4))).toMatchObject({ next: 1, landed: 1 });
+    expect(bench(4, ...start, ...pour(10))).toMatchObject({ next: 0, landed: 0 });
+    // Straight to the second band: the first is behind it, and was never rested in.
+    expect(bench(4, ...start, ...pour(58))).toMatchObject({ next: 2, landed: 1 });
+    expect(bench(4, ...start, ...pour(45))).toMatchObject({ next: 1, landed: 0 });
+    expect(bench(4, ...start, ...pour(85))).toMatchObject({ next: 3, landed: 0 });
+  });
+});
+
+describe('the verdict', () => {
+  const order: Order = { drink: 'latte', temp: 'hot', shots: 2, pumps: 1 };
+  const cup = (...extra: Move[]) => bench(4, ...making(order).slice(0, -1), ...extra, { action: 'lid' });
+  const marks = (made: Cup, asked = order, waited = 0) => judge(asked, made, 20, waited);
+
+  it('gives three stars and half the price for a cup made as asked', () => {
+    expect(marks(cup())).toEqual({ misses: [], stars: 3, tip: Math.round(65 * 0.5), art: false, streak: 0 });
+  });
+
+  it('takes a star for each thing missed, and never the last', () => {
+    expect(marks(cup(), { ...order, temp: 'iced' }).misses).toEqual(['temp']);
+    expect(marks(cup(), { ...order, shots: 1 }).misses).toEqual(['shots']);
+    expect(marks(cup(), { ...order, pumps: 2 }).misses).toEqual(['pumps']);
+    expect(marks(cup({ action: 'pump', syrup: 'caramel' })).misses).toEqual(['flavour']);
+    expect(marks(cup({ action: 'pour', liquid: 'milk', amount: 9 })).misses).toEqual(['fill']);
+    expect(marks(bench(4, ...making(order).slice(0, -1))).misses).toEqual(['lid']);
+    expect(marks(cup(), order, 21).misses).toEqual(['wait']);
+    const poor = marks(cup({ action: 'pump', syrup: 'caramel' }, { action: 'pour', liquid: 'milk', amount: 9 }), { ...order, temp: 'iced' }, 30);
+    expect(poor).toMatchObject({ misses: ['temp', 'flavour', 'fill', 'wait'], stars: 1, tip: Math.round(65 * 0.05) });
+  });
+
+  it('gives nothing for another drink', () => {
+    expect(marks(cup(), { ...order, drink: 'americano' })).toEqual({ misses: ['drink'], stars: 0, tip: 0, art: false, streak: 0 });
+    expect(marks(bench(4, { action: 'cup', temp: 'hot' }, { action: 'dripper' }, { action: 'pour', liquid: 'water', amount: 85 }, { action: 'lid' }), { ...order, drink: 'americano' }).stars).toBe(0);
+  });
+
+  it('marks a pour-over that did not rest in every band', () => {
+    const asked: Order = { drink: 'pour-over', temp: 'hot', shots: 0, pumps: 0 };
+    expect(marks(bench(4, ...making(asked)), asked).misses).toEqual([]);
+    expect(marks(bench(4, { action: 'cup', temp: 'hot' }, { action: 'dripper' }, { action: 'pour', liquid: 'water', amount: 85 }, { action: 'rest' }, { action: 'lid' }), asked).misses).toEqual(['brew']);
+  });
+
+  it('tips more for a heart on a hot cup, and for perfect cups in a row', () => {
+    expect(marks(cup({ action: 'art', quality: 2 }))).toMatchObject({ art: true, tip: Math.round(65 * 0.5) + T.artTip });
+    expect(marks(cup({ action: 'art', quality: 1 }))).toMatchObject({ art: false, tip: Math.round(65 * 0.5) });
+    expect(judge(order, cup(), 20, 0, 3)).toMatchObject({ streak: 3 * T.streakTip, tip: Math.round(65 * 0.5) + 3 * T.streakTip });
+    expect(judge(order, cup(), 20, 0, 99).streak).toBe(T.streakMax * T.streakTip);
+    expect(judge(order, cup(), 20, 30, 3).streak).toBe(0);
+  });
+});
+
+describe('a shift', () => {
+  it('opens on a plan and a goal a little over the price of everything on it', () => {
+    const start = startTogo(11);
+    if (start.stage !== 'opening') throw new Error('not opening');
+    const prices = start.plan.reduce((sum, arrival) => sum + arrival.orders.reduce((cups, order) => cups + drinkOf(order.drink).price, 0), 0);
+    expect(start.plan).toEqual(planDay(11, 1, 0));
+    expect(start.goal).toBeGreaterThan(prices);
+    expect(start.goal).toBeLessThanOrEqual(prices * 1.2);
+    expect(start.goal % 5).toBe(0);
+  });
+
+  it('brings the first guest up the street, and hands them nothing before they are at the window', () => {
+    const made = run(open(), ...making({ drink: 'americano', temp: 'hot', shots: 1, pumps: 0 }));
+    expect(run(made, { action: 'hand' })).toBe(made);
+    const walking = serving(run(made, { action: 'tick', steps: 3 * T.hz }));
+    expect(walking.line).toEqual([{ index: 0, waited: -T.walk + 1 }]);
+    expect(run(walking, { action: 'hand' })).toBe(walking);
+    const there = serving(run(walking, { action: 'tick', steps: T.walk }));
+    expect(serving(run(there, { action: 'hand' })).paying).toMatchObject({ cash: 0, given: 0, served: [{ verdict: { stars: 3 }, paid: 55 + 28 }] });
+  });
+
+  it('takes a card with one press, and the guest goes', () => {
+    const paying = run(await_(open()), ...making({ drink: 'americano', temp: 'hot', shots: 1, pumps: 0 }), { action: 'hand' });
+    expect(serving(paying).cup).toBeNull();
+    expect(run(paying, { action: 'cup', temp: 'hot' })).toBe(paying);
+    expect(run(paying, { action: 'coin', value: 5 })).toBe(paying);
+    const done = serving(run(paying, { action: 'take' }));
+    expect(done).toMatchObject({ paying: null, line: [], book: { till: 83, streak: 1 } });
+    expect(done.book.log).toHaveLength(1);
+  });
+
+  it('counts change out in coins, and never more than is owed', () => {
+    const start = open(), arrival = { ...start.plan[0], cash: 100 };
+    const paying = serving(run(await_({ ...start, plan: [arrival, ...start.plan.slice(1)] }), ...making(arrival.orders[0]), { action: 'hand' }));
+    expect(owed(paying.paying!)).toBe(45);
+    expect(run(paying, { action: 'take' })).toBe(paying);
+    expect(run(paying, { action: 'coin', value: 100 })).toBe(paying);
+    expect(run(paying, { action: 'coin', value: 7 })).toBe(paying);
+    const some = serving(run(paying, ...times(4, { action: 'coin', value: 10 })));
+    expect(owed(some.paying!)).toBe(5);
+    expect(run(some, { action: 'coin', value: 10 })).toBe(some);
+    expect(owed(serving(run(some, { action: 'clear' })).paying!)).toBe(45);
+    expect(serving(run(some, { action: 'coin', value: 5 }))).toMatchObject({ paying: null, book: { till: 83 } });
+  });
+
+  it('takes no money for a cup nobody asked for, and breaks the run of perfect cups', () => {
+    const start = await_(open());
+    const wrong = serving(run({ ...start, book: { ...start.book, streak: 4 } }, { action: 'cup', temp: 'hot' }, { action: 'pour', liquid: 'milk', amount: 85 }, { action: 'lid' }, { action: 'hand' }));
+    expect(wrong).toMatchObject({ paying: null, cup: null, line: [], book: { till: 0, streak: 0 } });
+    expect(wrong.book.log[0]).toMatchObject({ paid: 0, verdict: { stars: 0, misses: ['drink'] } });
+  });
+
+  it('holds the guest who is paying, while the street goes on', () => {
+    const paying = serving(run(await_(open()), ...making({ drink: 'americano', temp: 'hot', shots: 1, pumps: 0 }), { action: 'hand' }));
+    const later = serving(run(paying, { action: 'tick', steps: 600 }, { action: 'tick', steps: 600 }));
+    expect(later.paying).not.toBeNull();
+    expect(later.line[0]).toEqual(paying.line[0]);
+    expect(later.line.length).toBeGreaterThan(1);
+    expect(later.book.log).toHaveLength(0);
+  });
+
+  it('loses a guest who waits twice their patience', () => {
+    const there = await_(open()), patience = guests[there.stage === 'serving' ? there.plan[0].guest : 'claude'].patience;
+    const nearly = serving(run(there, ...times(patience * T.leave, { action: 'tick', steps: T.hz })));
+    expect(nearly.book.log).toHaveLength(0);
+    const gone = serving(run(nearly, { action: 'tick', steps: 1 }));
+    expect(gone.book.log[0]).toMatchObject({ cup: null, paid: 0, verdict: { stars: 0, misses: ['wait'] } });
+    expect(gone.line.every(guest => guest.index !== 0)).toBe(true);
+  });
+
+  it('closes when the last guest has gone, and a day that makes its goal earns a tool', () => {
+    const closing = perfectDay(startTogo(3));
+    if (closing.stage !== 'closing') throw new Error(`The shift is ${closing.stage}`);
+    expect(closing.sales).toBeGreaterThanOrEqual(closing.goal);
+    expect(closing.won).toBe('tap');
+    const next = stepTogo(closing, { action: 'next' });
+    expect(next).toMatchObject({ stage: 'opening', day: 2, book: { tools: 1, met: 1 } });
+    if (next.stage === 'opening') expect(next.plan[0].orders[0].drink).toBe('cold-brew');
+  });
+
+  it('earns nothing on a day that falls short', () => {
+    let now: Shift = stepTogo(startTogo(3), { action: 'open' });
+    for (let guard = 0; guard < 400 && now.stage === 'serving'; guard++) now = stepTogo(now, { action: 'tick', steps: 600 });
+    expect(now).toMatchObject({ stage: 'closing', sales: 0, won: null });
+    expect(stepTogo(now, { action: 'next' })).toMatchObject({ stage: 'opening', day: 2, book: { tools: 0, met: 0 } });
+  });
+
+  it('plays five perfect days to the end, with every tool earned on the way', () => {
+    for (const seed of [1, 2, 3, 99, 2026]) {
+      let now = startTogo(seed);
+      for (let day = 1; day <= days.length; day++) {
+        expect(now).toMatchObject({ stage: 'opening', day, book: { tools: Math.min(day - 1, tools.length) } });
+        const closing = perfectDay(now);
+        expect(closing).toMatchObject({ stage: 'closing', day });
+        if (closing.stage === 'closing') expect(closing.sales).toBeGreaterThanOrEqual(closing.goal);
+        now = stepTogo(closing, { action: 'next' });
+      }
+      // A kiosk that made the last goal of the season stays open, and each day after asks a little more.
+      for (let day = days.length + 1; day <= days.length + 3; day++) {
+        expect(now).toMatchObject({ stage: 'opening', day, book: { tools: tools.length, met: day - 1 } });
+        const closing = perfectDay(now);
+        if (closing.stage === 'closing') expect(closing.sales).toBeGreaterThanOrEqual(closing.goal);
+        now = stepTogo(closing, { action: 'next' });
+      }
+      // The first day after the season that misses its goal is the last.
+      let idle = stepTogo(now, { action: 'open' });
+      for (let guard = 0; guard < 200 && idle.stage === 'serving'; guard++) idle = stepTogo(idle, { action: 'tick', steps: T.tickMax });
+      expect(idle).toMatchObject({ stage: 'closing', sales: 0 });
+      const shut = stepTogo(idle, { action: 'next' });
+      expect(shut).toMatchObject({ stage: 'done', day: days.length + 4, book: { tools: tools.length, met: days.length + 3 } });
+      expect(stepTogo(shut, { action: 'open' })).toBe(shut);
+    }
+  });
+
+  it('shuts after the season when the last day misses its goal, and never before', () => {
+    let now = startTogo(7);
+    for (let day = 1; day <= days.length; day++) {
+      expect(now).toMatchObject({ stage: 'opening', day });
+      let idle = stepTogo(now, { action: 'open' });
+      for (let guard = 0; guard < 200 && idle.stage === 'serving'; guard++) idle = stepTogo(idle, { action: 'tick', steps: T.tickMax });
+      now = stepTogo(idle, { action: 'next' });
+    }
+    expect(now).toMatchObject({ stage: 'done', day: days.length, book: { tools: 0, met: 0 } });
+  });
+
+  it('falls short of the goal when every cup is poor', () => {
+    let now = stepTogo(startTogo(8), { action: 'open' });
+    for (let guard = 0; guard < 40 && now.stage === 'serving'; guard++) {
+      now = await_(now);
+      if (now.stage !== 'serving') break;
+      for (const order of now.plan[now.line[0].index].orders) now = run(now, { action: 'cup', temp: order.temp === 'hot' ? 'iced' : 'hot' }, { action: 'pour', liquid: drinkOf(order.drink).liquid, amount: 40 }, { action: 'hand' });
+      now = settle(now);
+    }
+    if (now.stage !== 'closing') throw new Error(`The shift is ${now.stage}`);
+    expect(now.sales).toBeGreaterThan(0);
+    expect(now.sales).toBeLessThan(now.goal);
+    expect(now.won).toBeNull();
+  });
+});
+
+describe('more than one cup, and orders that come in online', () => {
+  const plain: Order = { drink: 'americano', temp: 'hot', shots: 1, pumps: 0 }, sweet: Order = { drink: 'latte', temp: 'iced', shots: 1, pumps: 1 };
+  const walkUp = (orders: readonly Order[], at: number, cash = 0): Arrival => ({ guest: 'claude', orders, at, cash, number: 0, printed: 0 });
+  const rider = (number: number, orders: readonly Order[], at: number): Arrival => ({ guest: 'grok', orders, at, cash: 0, number, printed: Math.max(0, at - T.lead) });
+  const shiftOf = (...plan: Arrival[]) => serving({ ...open(), plan });
+
+  it('keeps a guest’s first cup in the carrier until the last is made, then takes payment for them all', () => {
+    const two = walkUp([plain, sweet], 30, 200), there = serving(await_(shiftOf(two)));
+    expect(patienceOf(two)).toBeCloseTo(guests.claude.patience * (1 + T.more));
+    // Made in the other order: a cup goes to the order it is nearest to.
+    const one = serving(run(there, ...making(sweet), { action: 'hand' }));
+    expect(one).toMatchObject({ cup: null, paying: null, trays: { 0: [{ order: sweet }] } });
+    expect(one.line).toHaveLength(1);
+    expect(wanting(two, one.trays[0])).toEqual([plain]);
+    const paying = serving(run(one, ...making(plain), { action: 'hand' }));
+    expect(paying.paying).toMatchObject({ cash: 200, served: [{ order: sweet, verdict: { stars: 3 } }, { order: plain, verdict: { stars: 3 } }] });
+    expect(owed(paying.paying!)).toBe(200 - 65 - 55);
+    const closed = settle(paying);
+    expect(closed).toMatchObject({ stage: 'closing', book: { streak: 2 } });
+    expect(closed.book.log).toHaveLength(2);
+    expect(closed.book.till).toBeGreaterThan(120);
+  });
+
+  it('does not charge for the cup of a carrier that nobody asked for', () => {
+    const there = serving(await_(shiftOf(walkUp([plain, sweet], 30, 200))));
+    const paying = serving(run(there, ...making(plain), { action: 'hand' }, { action: 'cup', temp: 'iced' }, { action: 'pour', liquid: 'water', amount: 85 }, { action: 'hand' }));
+    expect(paying.paying!.served.map(cup => cup.verdict.stars)).toEqual([3, 0]);
+    expect(owed(paying.paying!)).toBe(200 - 55);
+  });
+
+  it('finds the order a cup is nearest to', () => {
+    const cup = cupOf(run(open(), ...making(sweet)));
+    expect(matchOf([plain, sweet], cup)).toBe(1);
+    expect(matchOf([sweet, plain], cup)).toBe(0);
+  });
+
+  it('prints an online ticket ahead of its rider, and lets the cup be bagged before they come', () => {
+    const start = shiftOf(walkUp([plain], 30), rider(27, [sweet], 400));
+    expect(ticketsOf(start)).toEqual([]);
+    const early = run(start, ...making(sweet));
+    expect(run(early, { action: 'bag', index: 1 })).toBe(early);
+    const printed = serving(run(start, { action: 'tick', steps: 200 }));
+    expect(ticketsOf(printed)).toEqual([1]);
+    const bagged = serving(run(printed, ...making(sweet), { action: 'bag', index: 1 }));
+    expect(bagged).toMatchObject({ cup: null, paying: null, trays: { 1: [{ order: sweet }] } });
+    // The guest at the window is still served, and not from somebody's bag.
+    expect(run(bagged, { action: 'give', index: 1 })).toBe(bagged);
+    const first = serving(settle(run(bagged, ...making(plain), { action: 'hand' })));
+    expect(first.book.log).toHaveLength(1);
+    const pickup = serving(await_(first));
+    expect(pickup.line[0].index).toBe(1);
+    const closed = run(pickup, { action: 'give', index: 1 });
+    expect(closed).toMatchObject({ stage: 'closing', book: { streak: 2 } });
+    expect(closed.book.log[1]).toMatchObject({ order: sweet, verdict: { stars: 3 }, paid: 65 + closed.book.log[1].verdict.tip });
+  });
+
+  it('costs the rider patience when they are handed the wrong bag', () => {
+    const start = serving(run(shiftOf(rider(27, [sweet], 250), rider(31, [plain], 300)), { action: 'tick', steps: 100 }));
+    expect(ticketsOf(start)).toEqual([0, 1]);
+    const both = serving(await_(run(start, ...making(sweet), { action: 'bag', index: 0 }, ...making(plain), { action: 'bag', index: 1 })));
+    const fumbled = serving(run(both, { action: 'give', index: 1 }));
+    expect(fumbled.line[0].waited).toBe(both.line[0].waited + T.fumble);
+    expect(fumbled.trays).toBe(both.trays);
+    const right = serving(run(fumbled, { action: 'give', index: 0 }));
+    expect(right.book.log).toHaveLength(1);
+    expect(right.trays).toEqual({ 1: both.trays[1] });
+    expect(ticketsOf(right)).toEqual([1]);
+  });
+
+  it('makes a rider’s order at the window when it was not ready, and takes no payment for it', () => {
+    const there = serving(await_(shiftOf(rider(27, [sweet, plain], 30))));
+    const half = serving(run(there, ...making(plain), { action: 'hand' }));
+    expect(run(half, { action: 'give', index: 0 })).toBe(half);
+    const closed = run(half, ...making(sweet), { action: 'hand' });
+    expect(closed).toMatchObject({ stage: 'closing' });
+    expect(closed.book.log).toHaveLength(2);
+  });
+
+  it('loses every cup of a guest who walks off', () => {
+    let now: Shift = shiftOf(walkUp([plain, sweet], 30, 200));
+    for (let guard = 0; guard < 50 && now.stage === 'serving'; guard++) now = stepTogo(now, { action: 'tick', steps: T.tickMax });
+    expect(now).toMatchObject({ stage: 'closing', sales: 0 });
+    expect(now.book.log.map(cup => cup.cup)).toEqual([null, null]);
+  });
+});
+

@@ -1,0 +1,240 @@
+// The inside of the kiosk as the barista sees it: the counter, the wall with the takeaway window in it, the awning and
+// the hanging sign outside, and the cafe's furniture standing on the counter. The counter is procedural, so a page that
+// brings no furniture still gets a working one. Metres; the counter top is y = 1, the window wall's outer face z = -0.8.
+import * as THREE from 'three';
+import { CREAM, houseFont, PINK } from '../../barista-blast/page/art.ts';
+import type { FurnitureModels } from '../../barista-blast/page/host.ts';
+import { tools, type ToolId } from '../drinks.ts';
+
+export const COUNTER = 1;
+export const WALL = -0.8;
+/** The opening of the window, from the sill up to the lintel. */
+const OPENING = { half: 1.05, top: 2.35 };
+const WOOD = '#C99560', PLASTER = '#F1E0C2', TRIM = '#7A4B3A', CARD = '#3B2418';
+
+/** What stands on the counter: the cafe's furniture by id, with where (across, back from the middle), how it is turned, its size, and the tool it comes with, if it is not there from the first day. */
+const furniture: readonly (readonly [id: string, x: number, z: number, turn: number, size: number, needs?: ToolId])[] = [
+  ['daybreak__espresso_machine_core_v1', -0.98, -0.2, 8, 1.15],
+  ['atelier__item_09_pourover_station', -0.66, -0.34, -14, 0.8, 'dripper'],
+  ['terra__counter_tissue_stirrer_caddy', -0.36, 0.26, 24, 1.1],
+  ['terra__counter_pitcher_tamper_mat', -0.9, 0.28, 0, 1],
+  ['terra__counter_classic_cash_register', 1.0, -0.22, -14, 1.1],
+  ['terra__counter_takeaway_carrier', 0.5, -0.3, 6, 1.1],
+  ['terra__counter_service_bell', 0.4, 0.24, 0, 1.3],
+  ['everyday__item_d03_takeaway_cup', 0.74, 0.16, 0, 1.3],
+  ['everyday__item_d03_takeaway_cup', 0.86, 0.04, 0, 1.3],
+  ['everyday__item_d03_takeaway_cup', 0.8, 0.28, 0, 1.3],
+];
+/** What stands on the pavement outside, in world metres. */
+const outside: readonly (readonly [id: string, x: number, z: number, turn: number, size: number])[] = [
+  ['atelier__item_21_cafe_sandwich_sign', 1.5, -1.5, -25, 1.2],
+];
+
+function grain() {
+  const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = WOOD; ctx.fillRect(0, 0, 256, 256);
+  for (let row = 0; row < 256; row += 2) { ctx.fillStyle = `rgba(90,50,20,${0.05 + (row * 7 % 11) / 120})`; ctx.fillRect(0, row, 256, 1 + (row * 5 % 3)); }
+  ctx.fillStyle = 'rgba(60,30,10,0.35)'; for (const row of [0, 64, 128, 192]) ctx.fillRect(0, row, 256, 2);
+  const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.anisotropy = 4;
+  return texture;
+}
+
+function board() {
+  const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 200;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = CARD; ctx.beginPath(); ctx.roundRect(4, 4, 504, 192, 26); ctx.fill();
+  ctx.strokeStyle = '#D9A877'; ctx.lineWidth = 8; ctx.stroke();
+  ctx.fillStyle = CREAM; ctx.font = `900 74px ${houseFont()}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('COFFEE', 256, 74); ctx.fillText('TO GO', 256, 144);
+  ctx.fillStyle = PINK; ctx.beginPath(); ctx.arc(60, 100, 16, 0, Math.PI * 2); ctx.arc(452, 100, 16, 0, Math.PI * 2); ctx.fill();
+  const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 4;
+  return texture;
+}
+
+export class Kiosk {
+  readonly group = new THREE.Group();
+  /** Lights the counter from above when the day is dim. */
+  readonly lantern = new THREE.PointLight('#FFD9A0', 0, 7, 1.6);
+  private readonly owned: { dispose(): void }[] = [];
+  private pool: FurnitureModels | null;
+  private alive = true;
+  /** What is on the counter only once the kiosk has earned it, by tool; and how many tools it has now. */
+  private readonly gear = new Map<ToolId, THREE.Object3D[]>(); private owned_ = 0;
+  /** A thing that has just arrived pops up: what, and when it began. */
+  private readonly pops: { part: THREE.Object3D; since: number }[] = []; private now = 0;
+  /** The carrier with the cups that wait for the rest of an order, and the bags of the online orders. */
+  private readonly carrier = new THREE.Group(); private readonly carried: THREE.Object3D[] = [];
+  private readonly bags: { group: THREE.Group; tag: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; fold: THREE.Object3D; number: number }[] = [];
+  private readonly tags = new Map<number, THREE.CanvasTexture>();
+  private readonly own: <Item extends { dispose(): void }>(item: Item) => Item;
+
+  constructor(pool: FurnitureModels) {
+    this.pool = pool;
+    const own = <Item extends { dispose(): void }>(item: Item) => { this.owned.push(item); return item; };
+    this.own = own;
+    const material = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => own(new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...extra }));
+    const block = (mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number, shadow = true) => {
+      const mesh = new THREE.Mesh(own(new THREE.BoxGeometry(w, h, d)), mat); mesh.position.set(x, y + h / 2, z); mesh.castShadow = shadow; mesh.receiveShadow = true; this.group.add(mesh); return mesh;
+    };
+    const { group } = this;
+
+    // The counter, with its wooden top.
+    const wood = grain(); own(wood); wood.repeat.set(1.6, 0.8);
+    const top = material('#FFFFFF', { map: wood, roughness: 0.5 });
+    block(top, 3.6, 0.06, 1.6, 0, COUNTER - 0.06, 0);
+    block(material('#5B3A29'), 3.6, 0.7, 0.05, 0, COUNTER - 0.76, 0.78);
+    // The pale mat the cup is made on: coffee is the colour of the wood, and has to be read against something lighter.
+    block(material('#F4EBDD', { roughness: 0.85, emissive: '#F4EBDD', emissiveIntensity: 0.3 }), 0.62, 0.006, 0.9, 0, COUNTER, -0.12, false);
+
+    // The wall: plaster either side of the window and above it, with a frame of dark wood round the opening.
+    const wall = material(PLASTER, { roughness: 0.9 }), frame = material(TRIM, { roughness: 0.6 });
+    const side = (6 - OPENING.half) / 2 + OPENING.half;
+    block(wall, 6 - OPENING.half, 3.2, 0.2, -side, COUNTER, WALL + 0.1); block(wall, 6 - OPENING.half, 3.2, 0.2, side, COUNTER, WALL + 0.1);
+    block(wall, OPENING.half * 2, 3.6 - OPENING.top, 0.2, 0, OPENING.top, WALL + 0.1);
+    // The frame stands a centimetre into the opening: flush with the plaster, the two fight for the same pixels and flicker.
+    for (const x of [-OPENING.half - 0.04, OPENING.half + 0.04]) block(frame, 0.1, OPENING.top - COUNTER + 0.1, 0.3, x, COUNTER, WALL + 0.07);
+    block(frame, OPENING.half * 2 + 0.2, 0.11, 0.3, 0, OPENING.top - 0.01, WALL + 0.07);
+    block(frame, OPENING.half * 2 + 0.2, 0.05, 0.14, 0, COUNTER, WALL + 0.02);
+    // Shelves along the wall inside, with a few jars, so the room has something on its walls.
+    block(frame, 1.4, 0.04, 0.2, -1.9, 1.8, WALL + 0.3, false); block(frame, 1.4, 0.04, 0.2, 1.9, 1.8, WALL + 0.3, false);
+
+    // The awning over the window, striped like BARISTA BLAST!!'s, with its scalloped edge, and the sign that hangs from it.
+    const stripes = [material(PINK, { roughness: 0.7 }), material(CREAM, { roughness: 0.7 })];
+    const slat = 0.2, count = 14, lean = 0.34;
+    for (let at = 0; at < count; at++) {
+      const x = (at - (count - 1) / 2) * slat, mat = stripes[at % 2];
+      const roof = new THREE.Mesh(own(new THREE.BoxGeometry(slat, 0.03, 0.82)), mat); roof.position.set(x, 2.58, WALL - 0.37); roof.rotation.x = -lean; roof.castShadow = true; roof.receiveShadow = true;
+      const hem = new THREE.Mesh(own(new THREE.BoxGeometry(slat, 0.2, 0.03)), mat); hem.position.set(x, 2.31, WALL - 0.76); hem.castShadow = true;
+      group.add(roof, hem);
+    }
+    const edge = material(CARD), face = own(new THREE.MeshBasicMaterial({ map: own(board()) }));
+    const sign = new THREE.Mesh(own(new THREE.BoxGeometry(0.8, 0.31, 0.05)), [edge, edge, edge, edge, face, face]);
+    sign.position.set(0.82, 1.95, WALL - 0.66); sign.rotation.y = 0.03; sign.castShadow = true;
+    for (const at of [-0.3, 0.3]) { const chain = new THREE.Mesh(own(new THREE.CylinderGeometry(0.008, 0.008, 0.42)), material('#2A2A2A')); chain.position.set(0.82 + at, 2.2, WALL - 0.66); group.add(chain); }
+    group.add(sign);
+
+    // What the kiosk earns: the bottles of caramel and chocolate beside the syrup, and the cold brew tower with its tap.
+    const part = (geometry: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => { const mesh = new THREE.Mesh(own(geometry), mat); mesh.position.set(x, y, z); mesh.castShadow = true; return mesh; };
+    const chrome = material('#C9CED3', { roughness: 0.2, metalness: 0.8 }), dark = material('#1E1B1A', { roughness: 0.6 });
+    const pumpBottle = (tone: string, x: number, z: number) => {
+      const bottle = new THREE.Group(), glass = material(tone, { roughness: 0.25 });
+      bottle.add(part(new THREE.CylinderGeometry(0.027, 0.03, 0.115, 20), glass, 0, 0.0575, 0), part(new THREE.CylinderGeometry(0.012, 0.022, 0.02, 16), glass, 0, 0.125, 0), part(new THREE.CylinderGeometry(0.014, 0.014, 0.012, 16), dark, 0, 0.14, 0),
+        part(new THREE.CylinderGeometry(0.0035, 0.0035, 0.034, 8), chrome, 0, 0.158, 0), part(new THREE.BoxGeometry(0.04, 0.008, 0.012), dark, -0.014, 0.177, 0));
+      bottle.position.set(x, COUNTER, z); bottle.rotation.y = -0.5; group.add(bottle);
+      return bottle;
+    };
+    const rack = part(new THREE.BoxGeometry(0.24, 0.012, 0.085), material('#8A5A3C'), 0.26, COUNTER + 0.006, -0.3); rack.receiveShadow = true; group.add(rack);
+    pumpBottle('#F2D08A', 0.19, -0.3);
+    this.gear.set('caramel', [pumpBottle('#C97B2A', 0.26, -0.3)]);
+    this.gear.set('chocolate', [pumpBottle('#4A2A1A', 0.33, -0.3)]);
+    const tower = new THREE.Group();
+    tower.add(part(new THREE.CylinderGeometry(0.05, 0.06, 0.02, 24), dark, 0, 0.01, 0), part(new THREE.CylinderGeometry(0.022, 0.026, 0.3, 20), chrome, 0, 0.17, 0), part(new THREE.SphereGeometry(0.03, 20, 14), chrome, 0, 0.33, 0),
+      part(new THREE.BoxGeometry(0.11, 0.014, 0.09), dark, 0, 0.007, 0.06));
+    for (const side of [-1, 1]) {
+      const spout = part(new THREE.CylinderGeometry(0.008, 0.008, 0.07, 12), chrome, side * 0.022, 0.26, 0.035); spout.rotation.x = Math.PI / 2 - 0.5;
+      tower.add(spout, part(new THREE.BoxGeometry(0.012, 0.06, 0.012), dark, side * 0.022, 0.31, 0.05), part(new THREE.SphereGeometry(0.011, 12, 10), dark, side * 0.022, 0.345, 0.05));
+    }
+    tower.position.set(-0.4, COUNTER, -0.38); tower.rotation.y = 0.3; tower.scale.setScalar(0.78); tower.userData.size = 0.78; group.add(tower);
+    this.gear.set('tap', [tower]);
+
+    // The carrier, in card, with room for three cups; and three paper bags, each with the number of its order on a tag.
+    const card = material('#B98655', { roughness: 0.9 }), paper = material('#D9B98C', { roughness: 0.95 });
+    this.carrier.add(part(new THREE.BoxGeometry(0.26, 0.03, 0.1), card, 0, 0.015, 0), part(new THREE.BoxGeometry(0.012, 0.13, 0.012), card, -0.05, 0.085, 0), part(new THREE.BoxGeometry(0.012, 0.13, 0.012), card, 0.05, 0.085, 0), part(new THREE.BoxGeometry(0.115, 0.014, 0.014), card, 0, 0.15, 0));
+    for (let slot = 0; slot < 3; slot++) {
+      const cup = new THREE.Group();
+      cup.add(part(new THREE.CylinderGeometry(0.03, 0.022, 0.09, 18), material('#FBF7EE', { roughness: 0.6 }), 0, 0.07, 0), part(new THREE.CylinderGeometry(0.032, 0.032, 0.012, 18), material('#F6F1E6', { roughness: 0.4 }), 0, 0.12, 0));
+      cup.position.set((slot - 1) * 0.085, 0, slot === 1 ? 0.012 : 0); cup.visible = false; this.carried.push(cup); this.carrier.add(cup);
+    }
+    this.carrier.position.set(0.2, COUNTER, -0.13); this.carrier.rotation.y = -0.15; this.carrier.visible = false; group.add(this.carrier);
+    for (let slot = 0; slot < 3; slot++) {
+      const bag = new THREE.Group();
+      const fold = part(new THREE.BoxGeometry(0.105, 0.03, 0.012), paper, 0, 0.165, 0.004);
+      const tag = new THREE.Mesh(own(new THREE.PlaneGeometry(0.075, 0.075)), own(new THREE.MeshBasicMaterial({ transparent: true })));
+      tag.position.set(0, 0.085, 0.036);
+      bag.add(part(new THREE.BoxGeometry(0.1, 0.15, 0.065), paper, 0, 0.075, 0), fold, tag);
+      bag.position.set(-0.19 + slot * 0.1, COUNTER, -0.17 + slot * 0.012); bag.rotation.y = 0.18; bag.userData.size = 0.85; bag.scale.setScalar(0.85); bag.visible = false; group.add(bag);
+      this.bags.push({ group: bag, tag, fold, number: -1 });
+    }
+    this.equip(0, 0);
+
+    this.lantern.position.set(0, 2.5, 0.2); group.add(this.lantern);
+    void this.dress();
+  }
+
+  /** Brings in the cafe's furniture. Each piece arrives when it is loaded; one that does not simply is not there. */
+  private async dress() {
+    const pool = this.pool;
+    if (!pool) return;
+    const stand = (id: string, x: number, y: number, z: number, turn: number, size: number, needs?: ToolId) => pool.load(id).then(model => {
+      if (!this.alive) return;
+      model.position.set(x, y, z); model.rotation.y = turn * Math.PI / 180; model.scale.setScalar(size); model.userData.size = size;
+      model.traverse(node => { if (node instanceof THREE.Mesh) { node.castShadow = true; node.receiveShadow = true; } });
+      this.group.add(model);
+      if (needs) { this.gear.set(needs, [...this.gear.get(needs) ?? [], model]); model.visible = this.has(needs); }
+    }, () => {});
+    for (const [id] of [...furniture, ...outside]) pool.warm?.(id);
+    await Promise.all([
+      ...furniture.map(([id, x, z, turn, size, needs]) => stand(id, x, COUNTER, z, turn, size, needs)),
+      ...outside.map(([id, x, z, turn, size]) => stand(id, x, 0, z, turn, size)),
+    ]);
+  }
+
+  private has(tool: ToolId) { return tools.findIndex(entry => entry.id === tool) < this.owned_; }
+  private pop(part: THREE.Object3D) { if (!this.pops.some(pop => pop.part === part)) this.pops.push({ part, since: this.now }); }
+
+  /** The kiosk has `count` tools: what came with each stands on the counter, and what has just come pops up. */
+  equip(count: number, now: number) {
+    const before = this.owned_;
+    this.owned_ = count; this.now = now;
+    for (const [tool, parts] of this.gear) {
+      const at = tools.findIndex(entry => entry.id === tool), on = at < count;
+      for (const part of parts) { part.visible = on; if (on && at >= before && before < count && now > 0) this.pop(part); }
+    }
+  }
+
+  /** How many cups wait in the carrier, and the bags of the online orders in hand: each with its number, open while it wants a cup. */
+  shelf(carried: number, bags: readonly { number: number; full: boolean }[]) {
+    if (carried > 0 && !this.carrier.visible) this.pop(this.carrier);
+    this.carrier.visible = carried > 0;
+    this.carried.forEach((cup, slot) => { if (slot < carried && !cup.visible) this.pop(cup); cup.visible = slot < carried; });
+    this.bags.forEach((bag, slot) => {
+      const entry = bags[slot];
+      if (entry && (!bag.group.visible || bag.number !== entry.number)) this.pop(bag.group);
+      bag.group.visible = entry !== undefined;
+      if (!entry) { bag.number = -1; return; }
+      bag.fold.visible = entry.full;
+      if (bag.number !== entry.number) { bag.number = entry.number; bag.tag.material.map = this.tagOf(entry.number); bag.tag.material.needsUpdate = true; }
+    });
+  }
+
+  private tagOf(number: number) {
+    let texture = this.tags.get(number);
+    if (!texture) {
+      const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.roundRect(6, 6, 116, 116, 18); ctx.fill();
+      ctx.lineWidth = 8; ctx.strokeStyle = '#263F35'; ctx.stroke();
+      ctx.fillStyle = '#263F35'; ctx.font = `900 72px ${houseFont()}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(number), 64, 70);
+      texture = this.own(new THREE.CanvasTexture(canvas)); texture.colorSpace = THREE.SRGBColorSpace;
+      this.tags.set(number, texture);
+    }
+    return texture;
+  }
+
+  /** Plays the pop of what has just arrived. */
+  update(now: number) {
+    this.now = now;
+    for (let at = this.pops.length - 1; at >= 0; at--) {
+      const { part, since } = this.pops[at], k = Math.min(1, (now - since) / 380), over = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
+      part.scale.setScalar(Math.max(0.001, k >= 1 ? 1 : over) * (part.userData.size as number | undefined ?? 1));
+      if (k >= 1) this.pops.splice(at, 1);
+    }
+  }
+
+  dispose() {
+    this.alive = false;
+    for (const item of this.owned) item.dispose();
+    this.pool?.dispose(); this.pool = null;
+  }
+}

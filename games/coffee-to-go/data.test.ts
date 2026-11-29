@@ -1,79 +1,81 @@
 import { describe, expect, it } from 'vitest';
 import { locales } from '../../locales.ts';
 import { days } from './days.ts';
-import { drinks } from './drinks.ts';
-import { regulars } from './regulars/index.ts';
-import { arrivalsOn, orderIsLegal, wanted } from './rules.ts';
-import { stickers, type Localized } from './types.ts';
+import { drinkIds, drinkOf, liquids, syrups, tools } from './drinks.ts';
+import { guests } from './guests.ts';
+import { menuOf, togoTuning as T } from './rules.ts';
+import type { Localized } from './types.ts';
 
 const lines: [string, Localized][] = [
-  ...Object.entries(drinks).map(([id, drink]) => [`drink ${id}`, drink.name] as [string, Localized]),
+  ...drinkIds.map(id => [`drink ${id}`, drinkOf(id).name] as [string, Localized]),
+  ...Object.entries(liquids).map(([id, liquid]) => [`liquid ${id}`, liquid.name] as [string, Localized]),
+  ...Object.entries(syrups).map(([id, syrup]) => [`syrup ${id}`, syrup.name] as [string, Localized]),
+  ...tools.map(tool => [`tool ${tool.id}`, tool.name] as [string, Localized]),
   ...days.flatMap((day, index) => [[`day ${index + 1} name`, day.name], [`day ${index + 1} forecast`, day.forecast]] as [string, Localized][]),
-  ...regulars.flatMap(regular => [
-    [`${regular.id} name`, regular.name] as [string, Localized],
-    ...regular.visits.flatMap((visit, index) => [[`${regular.id} ${index} says`, visit.says], [`${regular.id} ${index} thanks`, visit.thanks], ...(visit.story ? [[`${regular.id} ${index} story`, visit.story]] : [])] as [string, Localized][]),
-  ]),
+  ...Object.entries(guests).flatMap(([id, guest]) => [[`${id} name`, guest.name], [`${id} thanks`, guest.thanks]] as [string, Localized][]),
 ];
 
 describe('the menu', () => {
-  it('serves every drink some way, and hot only without ice', () => {
-    for (const drink of Object.values(drinks)) {
-      expect(drink.temps.length).toBeGreaterThan(0);
-      expect(drink.layers.length).toBeGreaterThan(0);
-      expect(drink.price).toBeGreaterThan(0);
+  it('prices every drink in coins that change can be counted in', () => {
+    const coin = Math.min(...T.coins);
+    for (const id of drinkIds) {
+      const drink = drinkOf(id);
+      expect(drink.price % coin, id).toBe(0);
+      expect(drink.price, id).toBeLessThan(100);
+      expect(drink.temps.length, id).toBeGreaterThan(0);
     }
-    expect(Object.keys(drinks)).toHaveLength(5);
+  });
+
+  it('asks for shots and pumps a cup can hold, and leaves room to pour', () => {
+    for (const id of drinkIds) {
+      const drink = drinkOf(id);
+      expect(Math.max(...drink.shots), id).toBeLessThanOrEqual(T.shots);
+      expect(Math.max(...drink.pumps), id).toBeLessThanOrEqual(T.pumps);
+      expect(Math.max(...drink.shots) * T.shot, id).toBeLessThan(T.line - T.band);
+      // A drink without espresso never has some, and a flavoured one always has its flavour: that is how a cup is told from another.
+      expect(drink.shots.every(count => count > 0) || drink.shots.every(count => count === 0), id).toBe(true);
+      if (drink.syrup !== 'sugar') expect(Math.min(...drink.pumps), id).toBeGreaterThan(0);
+      if (drink.dripper) { expect(drink.temps, id).toEqual(['hot']); expect(drink.liquid, id).toBe('water'); }
+    }
+  });
+
+  it('tells every drink from every other by what goes into the cup', () => {
+    const made = drinkIds.map(id => { const drink = drinkOf(id); return [drink.liquid, !!drink.dripper, drink.syrup, drink.shots[0] > 0].join(); });
+    expect(new Set(made).size).toBe(drinkIds.length);
+  });
+
+  it('grows by one drink with each tool, in the order of the table', () => {
+    expect(menuOf(0)).toEqual(['americano', 'latte']);
+    tools.forEach((tool, index) => {
+      const fresh = menuOf(index + 1).filter(id => !menuOf(index).includes(id));
+      expect(fresh, tool.id).toHaveLength(1);
+      expect(drinkOf(fresh[0]).needs).toBe(tool.id);
+      expect(menuOf(index + 1).at(-1)).toBe(fresh[0]);
+    });
+    expect(menuOf(tools.length)).toEqual(drinkIds);
   });
 });
 
-describe('the regulars', () => {
-  it('are three, each with a look of their own and a different favourite sticker', () => {
-    expect(regulars.map(regular => regular.id)).toEqual(['claude', 'muse', 'grok']);
-    expect(new Set(regulars.map(regular => regular.look)).size).toBe(regulars.length);
-    expect(new Set(regulars.map(regular => regular.favourite)).size).toBe(regulars.length);
-    for (const regular of regulars) { expect(stickers).toContain(regular.favourite); expect(regular.patience).toBeGreaterThan(0); }
-  });
-
-  it('ask for something the menu can make: every wanted order and every usual is legal', () => {
-    for (const regular of regulars) {
-      expect(orderIsLegal(regular.usual), `${regular.id} usual`).toBe(true);
-      regular.visits.forEach((_, index) => expect(orderIsLegal(wanted(regular, index)), `${regular.id} visit ${index}`).toBe(true));
-    }
-  });
-
-  it('never want ice in a hot cup', () => {
-    for (const regular of regulars) regular.visits.forEach((_, index) => { const order = wanted(regular, index); if (order.temp === 'hot') expect(order.ice).toBe(0); });
-  });
-
-  it('make a "same as last time" mean something: never the first visit, and a change really changes it', () => {
-    for (const regular of regulars) regular.visits.forEach((visit, index) => {
-      if (visit.ask.kind === 'same') expect(index, `${regular.id} ${index}`).toBeGreaterThan(0);
-      if (visit.ask.kind === 'order') return;
-      const before = visit.ask.kind === 'same' ? wanted(regular, index - 1) : regular.usual;
-      if (visit.ask.change) expect(wanted(regular, index), `${regular.id} ${index}`).not.toEqual(before);
+describe('the days', () => {
+  it('are as many as there are tools to earn and one more, each busier than the last', () => {
+    expect(days).toHaveLength(tools.length + 1);
+    days.forEach((day, index) => {
+      expect(day.hot).toBeGreaterThan(0); expect(day.hot).toBeLessThan(1);
+      if (index) expect(day.guests).toBeGreaterThan(days[index - 1].guests);
     });
   });
 
-  it('come in order across the days, and every day has someone at the window', () => {
-    for (const regular of regulars) {
-      const keys = regular.visits.map(visit => visit.day * 1000 + visit.at);
-      expect(keys).toEqual([...keys].sort((a, b) => a - b));
-      for (const visit of regular.visits) expect(visit.day).toBeGreaterThanOrEqual(1);
-    }
-    days.forEach((_, index) => expect(arrivalsOn(index + 1).length).toBeGreaterThan(0));
-    const total = days.reduce((sum, _, index) => sum + arrivalsOn(index + 1).length, 0);
-    expect(total).toBe(regulars.reduce((sum, regular) => sum + regular.visits.length, 0));
-    expect(total).toBeGreaterThanOrEqual(9);
-  });
-
-  it('give each one a story that unlocks', () => {
-    for (const regular of regulars) expect(regular.visits.some(visit => visit.story)).toBe(true);
+  it('give every guest time: nobody need walk off while the one before is served', () => {
+    for (const guest of Object.values(guests)) expect(guest.patience).toBeGreaterThanOrEqual(T.gap + T.spread);
   });
 });
 
-describe('every line the data says', () => {
-  it.each(lines)('%s is in all five languages', (_, text) => {
-    for (const locale of locales) expect(text[locale].trim().length, locale).toBeGreaterThan(0);
-    expect(Object.keys(text).sort()).toEqual([...locales].sort());
+describe('the words', () => {
+  it('are there in all five languages', () => {
+    for (const [name, line] of lines) for (const locale of locales) expect(line[locale]?.trim().length, `${name} ${locale}`).toBeGreaterThan(0);
+  });
+
+  it('never use the long dash', () => {
+    for (const [name, line] of lines) for (const locale of locales) expect(line[locale], `${name} ${locale}`).not.toMatch(/[—–]/);
   });
 });

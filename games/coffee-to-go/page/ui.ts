@@ -1,14 +1,14 @@
-// The game's DOM: the bar on top, the window, the bench, the cards and the notebook. Everything the player presses is a
-// real button. This file builds the nodes and keeps their words and states in step with the shift; it decides nothing.
+// The game's DOM: the bar on top, the window, the bench, the till, the cards and the recipes. Everything the player
+// presses is a real button. This file builds the nodes and keeps their words and states in step with the shift; it
+// decides nothing.
 import type { Locale } from '../../../locales.ts';
-import { drinkIds, drinks, type DrinkId, type Order } from '../drinks.ts';
-import { regulars } from '../regulars/index.ts';
-import { spilled, type Book, type Cup, type Stars } from '../rules.ts';
-import { days, type Weather } from '../days.ts';
-import { levels, stickers, type Mark, type Sticker, type Temp } from '../types.ts';
-import { CUP_BOX } from './cup.ts';
-import { portrait } from './sprites.ts';
+import { drinkOf, liquidIds, liquids, syrupIds, syrups, tools, type DrinkId, type LiquidId, type Order, type SyrupId } from '../drinks.ts';
+import { billOf, fillOf, hasTool, madeAs, menuOf, owed, spilled, togoTuning as T, type Cup, type Paying, type Stars } from '../rules.ts';
+import { dayAt, type Weather } from '../days.ts';
+import type { Mark, Temp } from '../types.ts';
 import { t, type TextKey } from './i18n.ts';
+import type { CupLook } from './look.ts';
+import type { Step } from './ticket.ts';
 
 type Props = Record<string, string>;
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -19,129 +19,256 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...
   return node;
 }
 const button = (className: string, ...kids: (Node | string)[]) => h('button', { type: 'button', class: className }, ...kids);
-
-const SVG = 'http://www.w3.org/2000/svg';
-const svgOf = (markup: string) => { const svg = document.createElementNS(SVG, 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.innerHTML = markup; return svg; };
-const stickerArt: Record<Sticker, string> = {
-  smile: '<circle cx="12" cy="12" r="9.5" fill="#FFC83D" stroke="#263F35" stroke-width="2"/><circle cx="8.8" cy="10" r="1.4" fill="#263F35"/><circle cx="15.2" cy="10" r="1.4" fill="#263F35"/><path d="M7.5 13.5q4.5 4.5 9 0" fill="none" stroke="#263F35" stroke-width="2" stroke-linecap="round"/>',
-  heart: '<path d="M12 21 4.2 12.6C1.6 9.6 3.4 5 7.2 5c2 0 3.4 1 4.8 2.8C13.4 6 14.800 5 16.800 5c3.800 0 5.600 4.600 3 7.600Z" fill="#FF5C8A" stroke="#263F35" stroke-width="2" stroke-linejoin="round"/>',
-  star: '<path d="m12 2.500 2.800 6 6.500.8-4.800 4.500 1.300 6.500L12 17l-5.800 3.300 1.300-6.500L2.700 9.300l6.500-.8Z" fill="#FFC83D" stroke="#263F35" stroke-width="2" stroke-linejoin="round"/>',
-};
+/** A bench button: a small picture of the thing, and its name under it. */
+const tool = (className: string, icon: string, ...kids: Node[]) => button(className, h('i', { class: `ctg-icon ctg-icon-${icon}`, 'aria-hidden': 'true' }), h('span'), ...kids);
+/** A bench button that also shows, on its corner, how many times it has been pressed for this cup. */
+const counter = (className: string, icon: string) => tool(className, icon, h('b', { class: 'ctg-count', hidden: '' }));
 
 export interface Ui {
   frame: HTMLElement;
-  day: HTMLElement; coins: HTMLElement; notebook: HTMLButtonElement;
-  street: HTMLCanvasElement; verdict: HTMLElement; quiet: HTMLElement; more: HTMLElement; status: HTMLElement;
-  drinks: Map<DrinkId, HTMLButtonElement>; temps: Map<Temp, HTMLButtonElement>; sweets: HTMLButtonElement[]; ices: HTMLButtonElement[];
-  pour: HTMLButtonElement; lid: HTMLButtonElement; sleeve: HTMLButtonElement; stickers: Map<Sticker, HTMLButtonElement>; toss: HTMLButtonElement; hand: HTMLButtonElement;
-  cup: HTMLCanvasElement; cupNote: HTMLElement; hint: HTMLElement;
+  day: HTMLElement; goal: HTMLElement; streak: HTMLElement; clock: HTMLElement; sound: HTMLButtonElement; recipes: HTMLButtonElement;
+  /** The canvas the picture is drawn on, and what lies over it: the guest's speech, the thanks of the guest who leaves, the ticket and the meter. */
+  view: HTMLCanvasElement; bubble: HTMLElement; says: HTMLElement; ring: HTMLElement; thanks: HTMLElement;
+  verdict: HTMLElement; quiet: HTMLElement; more: HTMLElement; status: HTMLElement;
+  cups: Map<Temp, HTMLButtonElement>; dripper: HTMLButtonElement; shot: HTMLButtonElement; pumps: Map<SyrupId, HTMLButtonElement>; pours: Map<LiquidId, HTMLButtonElement>;
+  art: HTMLButtonElement; lid: HTMLButtonElement; toss: HTMLButtonElement; hand: HTMLButtonElement;
+  /** Under the cup: the order as steps, or a line about the cup when nobody has ordered. */
+  ticket: HTMLElement; hint: HTMLElement; rail: HTMLElement;
+  /** Beside the cup: how full it is against the bands it should stop in. */
+  meter: HTMLElement; bands: HTMLElement[];
+  /** Over the cup while a heart is being poured: a marker that swings, to be stopped in the middle. */
+  swing: HTMLElement;
+  till: { panel: HTMLElement; bill: HTMLElement; coins: Map<number, HTMLButtonElement>; clear: HTMLButtonElement; take: HTMLButtonElement };
   scrim: HTMLElement;
 }
 
 /** Builds the game inside `root`, with no words in it yet: `setLabels` puts them in. */
 export function buildUi(root: HTMLElement): Ui {
-  const day = h('span', { class: 'ctg-chip' }), coins = h('span', { class: 'ctg-chip' });
-  const notebook = button('ctg-open-book');
-  const street = h('canvas', { class: 'ctg-street', 'aria-hidden': 'true' });
+  const day = h('span', { class: 'ctg-chip' }), goal = h('span', { class: 'ctg-chip ctg-goal' }), streak = h('span', { class: 'ctg-chip ctg-streak', hidden: '' }), clock = h('span', { class: 'ctg-chip ctg-clock', hidden: '' });
+  const sound = button('ctg-top ctg-sound'), recipes = button('ctg-top');
+  const view = h('canvas', { class: 'ctg-view', 'aria-hidden': 'true' });
+  const ring = h('span', { class: 'ctg-ring', 'aria-hidden': 'true' }), says = h('span', { class: 'ctg-says' });
+  const bubble = h('div', { class: 'ctg-bubble', hidden: '' }, ring, says), thanks = h('div', { class: 'ctg-bubble ctg-thanks', hidden: '' });
   const verdict = h('div', { class: 'ctg-verdict', hidden: '' }), quiet = h('span', { class: 'ctg-quiet', hidden: '' }), more = h('span', { class: 'ctg-more', hidden: '' });
   const status = h('div', { class: 'ctg-sr', role: 'status', 'aria-live': 'polite', style: 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)' });
 
-  const drinkButtons = new Map<DrinkId, HTMLButtonElement>(), tempButtons = new Map<Temp, HTMLButtonElement>(), stickerButtons = new Map<Sticker, HTMLButtonElement>();
-  for (const id of drinkIds) {
-    const swatch = h('span', { class: 'ctg-swatch', 'aria-hidden': 'true' }), layers = drinks[id].layers;
-    swatch.style.setProperty('--liquid', layers.length > 1 ? `linear-gradient(${layers.slice().reverse().join(',')})` : layers[0]);
-    drinkButtons.set(id, button('ctg-drink', swatch, h('span')));
-  }
-  for (const temp of ['hot', 'iced'] as const) tempButtons.set(temp, button('ctg-btn'));
-  const sweets = levels.map(() => button('ctg-btn')), ices = levels.map(() => button('ctg-btn'));
-  const pour = button('ctg-btn ctg-pour'), lid = button('ctg-btn'), sleeve = button('ctg-btn'), toss = button('ctg-btn'), hand = button('ctg-hand');
-  for (const sticker of stickers) { const stick = button('ctg-btn', svgOf(stickerArt[sticker])); stickerButtons.set(sticker, stick); }
-  const cup = h('canvas', { class: 'ctg-cup-canvas', 'aria-hidden': 'true' }), cupNote = h('p', { class: 'ctg-cup-note' });
-  cup.width = CUP_BOX.width * 2; cup.height = CUP_BOX.height * 2;
-  const hint = h('p', { class: 'ctg-hint' });
+  const cups = new Map<Temp, HTMLButtonElement>((['hot', 'iced'] as const).map(temp => [temp, tool(`ctg-btn ctg-cup-${temp}`, temp)]));
+  const dripper = tool('ctg-btn', 'dripper'), shot = counter('ctg-btn ctg-shot', 'shot');
+  const pumps = new Map<SyrupId, HTMLButtonElement>(syrupIds.map(syrup => [syrup, counter(`ctg-btn ctg-pump ctg-pump-${syrup}`, syrup)]));
+  const pours = new Map<LiquidId, HTMLButtonElement>(liquidIds.map(liquid => [liquid, tool(`ctg-btn ctg-pour ctg-pour-${liquid}`, liquid)]));
+  const art = tool('ctg-btn ctg-art-btn', 'art'), lid = tool('ctg-btn', 'lid'), toss = tool('ctg-btn', 'toss'), hand = button('ctg-hand');
+  const ticket = h('div', { class: 'ctg-ticket' });
+  const bands = T.stages.map(() => h('i', { class: 'ctg-meter-band' }));
+  const meter = h('div', { class: 'ctg-meter', 'aria-hidden': 'true', hidden: '' }, h('i', { class: 'ctg-meter-fill' }), ...bands);
+  const swing = h('div', { class: 'ctg-swing', 'aria-hidden': 'true', hidden: '' }, h('i', { class: 'ctg-swing-zone' }), h('i', { class: 'ctg-swing-mark' }));
+  const hint = h('p', { class: 'ctg-hint' }), rail = h('div', { class: 'ctg-rail', role: 'group', hidden: '' });
   const scrim = h('div', { class: 'ctg-scrim', hidden: '' });
 
-  const group = (className: string, label: TextKey | '', ...kids: HTMLElement[]) => h('div', { class: className, role: 'group', 'data-label': label }, ...kids);
+  const coins = new Map<number, HTMLButtonElement>(T.coins.map(value => [value, button('ctg-coin', String(value))]));
+  const bill = h('dl', { class: 'ctg-bill' }), clear = button('ctg-btn'), take = button('ctg-hand ctg-take');
+  const panel = h('div', { class: 'ctg-till' }, bill, h('div', { class: 'ctg-coins', role: 'group' }, ...coins.values(), clear), take);
+
+  const group = (className: string, label: TextKey, ...kids: HTMLElement[]) => h('div', { class: `ctg-row ${className}`, role: 'group', 'data-label': label }, ...kids);
   const frame = h('div', { class: 'ctg', 'data-stage': 'opening' },
-    h('div', { class: 'ctg-hud' }, h('div', { class: 'ctg-hud-left' }, day, coins), notebook),
-    h('section', { class: 'ctg-window' }, street, more, verdict, quiet, status),
+    h('div', { class: 'ctg-hud' }, h('div', { class: 'ctg-hud-left' }, day, clock, goal, streak), h('div', { class: 'ctg-hud-right' }, sound, recipes)),
+    h('section', { class: 'ctg-window' }, view, bubble, thanks, more, quiet, meter, swing, verdict, h('div', { class: 'ctg-foot' }, hint, ticket), status),
     h('section', { class: 'ctg-bench' },
-      group('ctg-drinks', 'Drink', ...drinkButtons.values()),
-      h('div', { class: 'ctg-mid' },
-        h('div', { class: 'ctg-cup' }, cup, cupNote),
-        h('div', { class: 'ctg-opts' }, group('ctg-seg', 'Temperature', ...tempButtons.values()), group('ctg-seg', 'Sugar', ...sweets), group('ctg-seg', 'Ice', ...ices))),
-      group('ctg-act', '', pour, lid, sleeve),
-      group('ctg-stick', 'Stickers', ...stickerButtons.values(), toss),
-      hand, hint),
+      h('div', { class: 'ctg-make' },
+        rail,
+        group('ctg-cups', 'Cups', ...cups.values(), dripper),
+        group('ctg-machine', 'Machine', shot, ...pumps.values()),
+        group('ctg-pours', 'Pour', ...pours.values()),
+        group('ctg-finish', 'Finish', art, lid, toss),
+        hand),
+      panel),
     scrim);
   root.replaceChildren(frame);
-  return { frame, day, coins, notebook, street, verdict, quiet, more, status, drinks: drinkButtons, temps: tempButtons, sweets, ices, pour, lid, sleeve, stickers: stickerButtons, toss, hand, cup, cupNote, hint, scrim };
+  return { frame, day, goal, streak, clock, sound, recipes, view, bubble, says, ring, thanks, verdict, quiet, more, status, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, rail, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim };
 }
 
 const weatherWord: Record<Weather, TextKey> = { sunny: 'Sunny', rain: 'Rain', dusk: 'Dusk' };
 export const weatherGlyph: Record<Weather, string> = { sunny: '☀️', rain: '🌧️', dusk: '🌇' };
-const sugarWord = ['No sugar', 'Half sugar', 'Full sugar'] as const, iceWord = ['No ice', 'Light ice', 'Regular ice'] as const;
-export const stars = (count: number) => '★'.repeat(count) + '☆'.repeat(3 - count);
 
 /** Puts every word on the buttons, in the page's language. */
 export function setLabels(ui: Ui, locale: Locale) {
-  const set = (node: HTMLElement, key: TextKey) => { node.textContent = t(key); };
-  const name = (button: HTMLButtonElement, key: TextKey, group?: TextKey) => { set(button, key); button.setAttribute('aria-label', group ? `${t(group)}: ${t(key)}` : t(key)); };
-  for (const [id, node] of ui.drinks) node.querySelector('span:last-child')!.textContent = drinks[id].name[locale];
-  for (const [id, node] of ui.drinks) node.setAttribute('aria-label', `${t('Drink')}: ${drinks[id].name[locale]}`);
-  for (const [temp, node] of ui.temps) name(node, temp === 'hot' ? 'Hot' : 'Iced', 'Temperature');
-  levels.forEach(level => { name(ui.sweets[level], sugarWord[level], 'Sugar'); name(ui.ices[level], iceWord[level], 'Ice'); });
-  name(ui.pour, 'Hold to pour'); name(ui.lid, 'Lid'); name(ui.sleeve, 'Sleeve'); name(ui.toss, 'Toss'); set(ui.hand, 'Hand it over');
-  const keys: Record<Sticker, TextKey> = { smile: 'Smile sticker', heart: 'Heart sticker', star: 'Star sticker' };
-  for (const [sticker, node] of ui.stickers) node.setAttribute('aria-label', t(keys[sticker]));
-  set(ui.notebook, 'Notebook');
-  ui.frame.querySelectorAll<HTMLElement>('[data-label]').forEach(node => { if (node.dataset.label) node.setAttribute('aria-label', t(node.dataset.label as TextKey)); });
+  const name = (node: HTMLButtonElement, text: string) => { (node.querySelector('span') ?? node).textContent = text; node.setAttribute('aria-label', text); };
+  name(ui.cups.get('hot')!, t('Hot cup')); name(ui.cups.get('iced')!, t('Iced cup')); name(ui.dripper, t('Dripper')); name(ui.shot, t('Espresso'));
+  for (const [syrup, node] of ui.pumps) name(node, syrups[syrup].name[locale]);
+  for (const [liquid, node] of ui.pours) name(node, liquids[liquid].name[locale]);
+  name(ui.art, t('Latte art')); name(ui.lid, t('Lid')); name(ui.toss, t('Toss')); ui.hand.textContent = t('Hand it over');
+  name(ui.till.clear, t('Take back')); ui.till.take.textContent = t('Take payment');
+  for (const [value, node] of ui.till.coins) node.setAttribute('aria-label', `${t('Change')}: ${value}`);
+  name(ui.recipes, t('Recipes')); ui.sound.setAttribute('aria-label', t('Sound'));
+  ui.frame.querySelectorAll<HTMLElement>('[data-label]').forEach(node => node.setAttribute('aria-label', t(node.dataset.label as TextKey)));
   ui.quiet.textContent = t('Quiet for now');
 }
 
-export type Hud = { day: number; weather: Weather; coins: number; opened: boolean };
+/** `left` is the seconds until the last guest of the day sets out, and `span` the whole of that time; null while the window is shut. */
+export type Hud = { day: number; weather: Weather; sales: number; goal: number; streak: number; left: number | null; span: number };
 export function setHud(ui: Ui, hud: Hud) {
+  ui.clock.hidden = hud.left === null;
+  if (hud.left !== null) {
+    const over = hud.left <= 0, time = `${Math.floor(hud.left / 60)}:${String(hud.left % 60).padStart(2, '0')}`;
+    ui.clock.replaceChildren(h('span', { 'aria-hidden': 'true' }, over ? '🔔' : '⏰'), over ? t('Last call') : time);
+    ui.clock.setAttribute('aria-label', over ? t('Last call') : `${t('Until last call')} ${time}`);
+    ui.clock.style.setProperty('--ratio', String(over || !hud.span ? 0 : Math.min(1, hud.left / hud.span)));
+    ui.clock.classList.toggle('low', !over && hud.left <= 15); ui.clock.classList.toggle('over', over);
+  }
   ui.day.replaceChildren(h('span', { 'aria-hidden': 'true' }, weatherGlyph[hud.weather]), h('b', {}, t('Day {day}', { day: hud.day })), ` · ${t(weatherWord[hud.weather])}`);
-  ui.coins.textContent = t('{coins} coins', { coins: hud.coins });
+  ui.goal.replaceChildren(h('span', { 'aria-hidden': 'true' }, hud.sales >= hud.goal ? '🎯' : '💰'), `${hud.sales} / ${hud.goal}`);
+  ui.goal.setAttribute('aria-label', `${t('Today’s takings')} ${hud.sales}, ${t('Goal')} ${hud.goal}`);
+  ui.goal.style.setProperty('--ratio', String(Math.min(1, hud.goal ? hud.sales / hud.goal : 0)));
+  ui.goal.classList.toggle('made', hud.sales >= hud.goal);
+  ui.streak.hidden = hud.streak < 2;
+  // Short on purpose: the full words are in the verdict, and a long chip pushes the window down a row on a phone.
+  ui.streak.textContent = hud.streak < 2 ? '' : `🔥 ${hud.streak}`;
+  ui.streak.setAttribute('aria-label', hud.streak < 2 ? '' : t('{count} in a row', { count: hud.streak }));
 }
+export function setSound(ui: Ui, on: boolean) { ui.sound.textContent = on ? '🔊' : '🔇'; ui.sound.setAttribute('aria-pressed', String(on)); }
 
-/** Which buttons can be pressed, and which are pressed in, for the cup on the bench. */
-export function syncBench(ui: Ui, cup: Cup | null, atWindow: boolean, active: boolean) {
-  const open = cup !== null && !spilled(cup), fresh = open && cup.fill === 0, can = (temp: Temp) => cup !== null && (drinks[cup.drink].temps as readonly Temp[]).includes(temp);
-  for (const [id, node] of ui.drinks) { node.disabled = !active || (cup !== null && cup.fill > 0); node.setAttribute('aria-pressed', String(cup?.drink === id)); }
-  for (const [temp, node] of ui.temps) { node.disabled = !fresh || !can(temp); node.setAttribute('aria-pressed', String(cup?.temp === temp)); }
-  ui.sweets.forEach((node, level) => { node.disabled = !fresh; node.setAttribute('aria-pressed', String(cup?.sweet === level)); });
-  ui.ices.forEach((node, level) => { node.disabled = !fresh || cup.temp !== 'iced'; node.setAttribute('aria-pressed', String(cup?.temp === 'iced' && cup.ice === level)); });
-  ui.pour.disabled = !open || cup.lid;
-  ui.lid.disabled = !open || cup.fill === 0; ui.lid.setAttribute('aria-pressed', String(cup?.lid ?? false));
-  ui.sleeve.disabled = !open; ui.sleeve.setAttribute('aria-pressed', String(cup?.sleeve ?? false));
-  for (const [sticker, node] of ui.stickers) { node.disabled = !open; node.setAttribute('aria-pressed', String(cup?.sticker === sticker)); }
+export type BenchState = { cup: Cup | null; atWindow: boolean; active: boolean; tools: number; swinging: boolean };
+/** Which buttons can be pressed, which are pressed in and which are not there yet, for the cup on the bench. */
+export function syncBench(ui: Ui, { cup, atWindow, active, tools: count, swinging }: BenchState) {
+  const open = cup !== null && !spilled(cup), fill = cup ? fillOf(cup) : 0, working = open && !cup.lid && !swinging;
+  const tally = (node: HTMLButtonElement, pressed: number) => { const badge = node.querySelector<HTMLElement>('.ctg-count')!; badge.hidden = pressed === 0; badge.textContent = pressed ? `×${pressed}` : ''; };
+  for (const [temp, node] of ui.cups) { node.disabled = !active || cup !== null; node.setAttribute('aria-pressed', String(cup?.temp === temp)); }
+  ui.dripper.hidden = !hasTool(count, 'dripper');
+  ui.dripper.disabled = !working || fill > 0 || syrupIds.some(syrup => cup.pumps[syrup] > 0); ui.dripper.setAttribute('aria-pressed', String(cup?.dripper ?? false));
+  ui.shot.disabled = !working || cup.dripper || cup.shots >= T.shots; tally(ui.shot, cup?.shots ?? 0);
+  for (const [syrup, node] of ui.pumps) {
+    node.hidden = syrup !== 'sugar' && !hasTool(count, syrup);
+    node.disabled = !working || cup.pumps[syrup] >= T.pumps; tally(node, cup?.pumps[syrup] ?? 0);
+  }
+  for (const [liquid, node] of ui.pours) {
+    node.hidden = liquid === 'brew' && !hasTool(count, 'tap');
+    node.disabled = !working || (cup.dripper && liquid !== 'water');
+  }
+  const milky = open && cup.temp === 'hot' && cup.poured.milk > 0 && cup.poured.water + cup.poured.brew === 0;
+  ui.art.disabled = !(swinging || (working && milky && cup.art === null)); ui.art.setAttribute('aria-pressed', String(swinging));
+  (ui.art.querySelector('span') ?? ui.art).textContent = t(swinging ? 'Stop!' : 'Latte art');
+  ui.lid.disabled = !open || fill === 0 || swinging; ui.lid.setAttribute('aria-pressed', String(cup?.lid ?? false));
   ui.toss.disabled = cup === null;
-  ui.hand.disabled = !open || cup.fill === 0 || !atWindow;
+  ui.hand.disabled = !open || fill === 0 || !atWindow || swinging;
 }
 
-/** The line under the cup: what it is, how full, or what to do next. */
-export function cupNote(cup: Cup | null, locale: Locale) {
-  if (!cup) return t('Pick a drink.');
-  if (spilled(cup)) return t('Spilled! Toss it.');
-  return [drinks[cup.drink].name[locale], t(cup.temp === 'hot' ? 'Hot' : 'Iced'), `${Math.round(cup.fill)}%`].join(' · ');
+const pips = (want: number, have: number) => h('span', { class: 'ctg-pips', 'aria-label': `${Math.min(have, 9)}/${want}` },
+  ...Array.from({ length: Math.max(want, have) }, (_, index) => h('i', { class: index >= want ? 'over' : index < have ? 'on' : '' })));
+const stepGlyph: Record<Step['state'], string> = { todo: '', done: '✓', wrong: '✗', bonus: '♥' };
+
+/** What a step of the ticket is called, and how far along it is. */
+function stepChip(step: Step, locale: Locale) {
+  const chip = (label: string, ...kids: Node[]) => h('span', { class: `ctg-step ${step.state}`, 'data-kind': step.kind }, label, ...kids, ...(stepGlyph[step.state] ? [h('b', { 'aria-hidden': 'true' }, stepGlyph[step.state])] : []));
+  switch (step.kind) {
+    case 'cup': return chip(t(step.temp === 'hot' ? 'Hot cup' : 'Iced cup'));
+    case 'dripper': return chip(t('Dripper'));
+    case 'shots': return chip(t('Espresso'), pips(step.want, step.have));
+    case 'pour': return chip(liquids[step.liquid].name[locale], ...(step.want > 1 ? [pips(step.want, step.have)] : []));
+    case 'pumps': return chip(syrups[step.syrup].name[locale], pips(step.want, step.have));
+    case 'art': return chip(t('Latte art'));
+    case 'lid': return chip(t('Lid'));
+    case 'extra': {
+      const thing = step.what === 'shots' ? t('Espresso') : step.what === 'dripper' ? t('Dripper') : step.what in liquids ? liquids[step.what as LiquidId].name[locale] : syrups[step.what as SyrupId].name[locale];
+      return chip(t('Not asked for: {thing}', { thing }));
+    }
+  }
 }
 
-const markWords: Record<Exclude<Mark, 'sleeve'>, TextKey> = {
-  drink: 'Wrong drink.', temp: 'Wrong temperature.', sweet: 'Wrong sweetness.', ice: 'Wrong ice.', fill: 'Not filled to the line.', lid: 'No lid.', wait: 'Kept waiting.',
+/** One order the bench can work on: the guest at the window, or an online order by its number. */
+export type RailEntry = { index: number; number: number; name: string; want: number; made: number; selected: boolean; calling: boolean };
+/** The orders in hand, above the bench: tap one to make its cups, and tap a full bag to give it to the rider at the window. */
+export function setRail(ui: Ui, entries: readonly RailEntry[]) {
+  ui.rail.hidden = entries.length === 0;
+  ui.rail.replaceChildren(...entries.map(entry => {
+    const full = entry.made >= entry.want, label = entry.number ? `#${entry.number}` : entry.name;
+    const node = button(`ctg-order${entry.number ? ' online' : ''}${full ? ' full' : ''}${entry.calling ? ' calling' : ''}`,
+      h('i', { class: `ctg-icon ctg-icon-${entry.number ? (full ? 'bag' : 'online') : 'guest'}`, 'aria-hidden': 'true' }), h('b', {}, label), pips(entry.want, entry.made));
+    node.dataset.index = String(entry.index);
+    node.setAttribute('aria-pressed', String(entry.selected));
+    node.setAttribute('aria-label', `${entry.number ? t('Online order {number}', { number: entry.number }) : label}, ${entry.made}/${entry.want}`);
+    return node;
+  }));
+}
+
+/** Under the cup: the order's steps, or one line when there is no order to show them for. */
+export function setTicket(ui: Ui, steps: readonly Step[] | null, note: string, locale: Locale) {
+  ui.ticket.replaceChildren(...(steps ? steps.map(step => stepChip(step, locale)) : note ? [h('span', { class: 'ctg-step note' }, note)] : []));
+}
+
+const drinkName = (drink: DrinkId, locale: Locale) => drinkOf(drink).name[locale];
+const shotWords = (count: number) => count === 1 ? t('1 shot') : t('{count} shots', { count });
+const pumpWords = (syrup: SyrupId, count: number, locale: Locale) => count === 0 ? t('no syrup') : count === 1 ? t('1 pump of {syrup}', { syrup: syrups[syrup].name[locale] }) : t('{count} pumps of {syrup}', { count, syrup: syrups[syrup].name[locale] });
+
+/** The order as the guest says it. */
+export function orderSays(order: Order, locale: Locale) {
+  const recipe = drinkOf(order.drink), name = recipe.name[locale];
+  const a = recipe.temps.length === 1 ? name : t(order.temp === 'hot' ? 'Hot {drink}' : 'Iced {drink}', { drink: name });
+  const c = pumpWords(recipe.syrup, order.pumps, locale);
+  return order.shots > 0 ? t('{a}, {b}, {c}.', { a, b: shotWords(order.shots), c }) : t('{a}, {b}.', { a, b: c });
+}
+/** What the guest says as they pay. */
+export const paySays = (paying: Paying) => {
+  const price = billOf(paying.served);
+  return paying.cash === 0 ? t('Card, please.') : paying.cash === price ? t('Exactly {cash}. No change.', { cash: paying.cash }) : t('Here is {cash}.', { cash: paying.cash });
 };
-export const markText = (mark: Mark, cup: Cup) => mark === 'sleeve' ? t(cup.temp === 'hot' ? 'A hot cup needs a sleeve.' : 'An iced cup needs no sleeve.') : t(markWords[mark]);
 
-export type VerdictView = { stars: Stars; tip: number; hearts: number; marks: readonly string[]; story: boolean };
+/** What the cup on the bench is, in a line, for when nobody has ordered it yet. */
+export function cupNote(cup: Cup | null, locale: Locale) {
+  if (!cup) return t('Take a cup.');
+  if (spilled(cup)) return t('Spilled! Toss it.');
+  const made = madeAs(cup), flavour = syrupIds.filter(syrup => cup.pumps[syrup] > 0);
+  return [t(cup.temp === 'hot' ? 'Hot cup' : 'Iced cup'), ...(fillOf(cup) > 0 ? [made ? drinkName(made, locale) : t('Not on the menu')] : []), ...(cup.shots ? [shotWords(cup.shots)] : []), ...flavour.map(syrup => pumpWords(syrup, cup.pumps[syrup], locale))].join(' · ');
+}
+
+/** The meter beside the cup: how full it is, the bands it should stop in, and whether it has. Away once the lid is on. */
+export function setMeter(ui: Ui, look: CupLook | null) {
+  const on = look !== null && !look.lid && look.spill === 0;
+  ui.meter.hidden = !on;
+  if (!on) return;
+  const percent = (share: number) => `${Math.round(share * 1000) / 10}%`;
+  ui.meter.style.setProperty('--fill', percent(look.level));
+  ui.bands.forEach((node, index) => {
+    const band = look.bands[index];
+    node.hidden = !band;
+    if (!band) return;
+    node.style.setProperty('--from', percent(band.from)); node.style.setProperty('--to', percent(band.to));
+    node.dataset.state = index < look.aim ? 'past' : index === look.aim ? look.reach : 'ahead';
+  });
+  ui.meter.dataset.reach = look.reach; ui.meter.dataset.fill = String(Math.round(look.level * 100));
+}
+
+/** The till, while the guest at the window pays: what the cup costs, what they handed over, and the change counted out so far. */
+export function setTill(ui: Ui, paying: Paying | null) {
+  ui.frame.toggleAttribute('data-paying', paying !== null);
+  if (!paying) return;
+  const price = billOf(paying.served), tip = paying.served.reduce((sum, cup) => sum + cup.verdict.tip, 0), due = paying.cash ? paying.cash - price : 0, left = owed(paying);
+  const row = (label: string, value: string, className = '') => h('div', { class: className }, h('dt', {}, label), h('dd', {}, value));
+  ui.till.bill.replaceChildren(
+    row(t('Price'), `${price}${tip ? `  (${t('+{coins} tip', { coins: tip })})` : ''}`),
+    row(t('Paid'), paying.cash ? String(paying.cash) : t('Card')),
+    ...(due ? [row(t('Change'), t('{given} of {due}', { given: paying.given, due }), 'ctg-change')] : []));
+  for (const [value, node] of ui.till.coins) { node.hidden = due === 0; node.disabled = value > left; }
+  ui.till.clear.hidden = due === 0; ui.till.clear.disabled = paying.given === 0;
+  ui.till.take.hidden = due !== 0;
+}
+
+const markWords: Record<Mark, TextKey> = {
+  drink: 'Not what they asked for.', temp: 'Wrong temperature.', shots: 'Wrong number of shots.', pumps: 'Wrong number of pumps.', flavour: 'A flavour nobody asked for.',
+  fill: 'Not filled to the band.', brew: 'The pour-over was rushed.', lid: 'No lid.', wait: 'Kept waiting.',
+};
+export const markText = (mark: Mark) => t(markWords[mark]);
+
+/** `note` is a line of its own under the marks: where the cup went, when it did not go out of the window. */
+export type VerdictView = { stars: Stars; tip: number; marks: readonly string[]; art: boolean; streak: number; note?: string };
 /** The verdict at the window: stars, the tip, and which marks missed, in words. */
 export function showVerdict(ui: Ui, view: VerdictView | null) {
   if (!view) { ui.verdict.hidden = true; ui.verdict.replaceChildren(); return; }
   const glyphs = h('div', { class: 'ctg-stars', role: 'img', 'aria-label': t('{stars} out of 3 stars', { stars: view.stars }) }, '★'.repeat(view.stars), h('i', {}, '★'.repeat(3 - view.stars)));
-  const pay = [view.tip ? t('+{coins} tip', { coins: view.tip }) : '', view.hearts ? `♥ ×${view.hearts}` : ''].filter(Boolean).join(' · ');
+  const pay = [view.tip ? t('+{coins} tip', { coins: view.tip }) : '', view.art ? `♥ ${t('A heart!')}` : '', view.streak > 1 ? `🔥 ${t('{count} in a row', { count: view.streak })}` : ''].filter(Boolean).join(' · ');
   ui.verdict.replaceChildren(glyphs,
     ...(view.marks.length ? view.marks.map(mark => h('div', { class: 'ctg-verdict-line' }, mark)) : [h('div', { class: 'ctg-verdict-line' }, t('Perfect cup!'))]),
-    ...(pay ? [h('div', { class: 'ctg-verdict-pay' }, pay)] : []),
-    ...(view.story ? [h('div', { class: 'ctg-verdict-note' }, t('New in the notebook'))] : []));
+    ...(view.note ? [h('div', { class: 'ctg-verdict-note' }, view.note)] : []),
+    ...(pay ? [h('div', { class: 'ctg-verdict-pay' }, pay)] : []));
+  ui.verdict.dataset.stars = String(view.stars);
   ui.verdict.hidden = false;
   // Replays the pop-in when a verdict follows another.
   ui.verdict.style.animation = 'none'; void ui.verdict.offsetWidth; ui.verdict.style.animation = '';
@@ -149,6 +276,8 @@ export function showVerdict(ui: Ui, view: VerdictView | null) {
 
 export type Card = {
   title: string; sub?: string; glyph?: string; rows?: readonly [string, string][]; notes?: readonly string[]; flash?: string; action: string;
+  /** How far the day's takings came toward its goal, 0 to 1 and beyond. */
+  bar?: number;
 };
 /** A card over the whole game. Its one button is the only way on, and it takes the keyboard's focus. */
 export function showCard(ui: Ui, card: Card, onAction: () => void) {
@@ -156,11 +285,14 @@ export function showCard(ui: Ui, card: Card, onAction: () => void) {
   go.addEventListener('click', onAction);
   const heading = h('h2', {}, card.title);
   heading.id = 'ctg-card-title';
+  const bar = h('div', { class: `ctg-card-bar${(card.bar ?? 0) >= 1 ? ' made' : ''}`, 'aria-hidden': 'true' }, h('i'));
+  bar.style.setProperty('--ratio', String(Math.min(1, card.bar ?? 0)));
   const panel = h('div', { class: 'ctg-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-card-title' },
     ...(card.glyph ? [h('div', { class: 'ctg-card-glyph', 'aria-hidden': 'true' }, card.glyph)] : []),
     heading,
     ...(card.sub ? [h('p', { class: 'ctg-card-sub' }, card.sub)] : []),
     ...(card.flash ? [h('p', { class: 'ctg-card-flash' }, card.flash)] : []),
+    ...(card.bar === undefined ? [] : [bar]),
     ...(card.rows ? [h('dl', { class: 'ctg-card-rows' }, ...card.rows.map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value))))] : []),
     ...(card.notes ?? []).map(note => h('p', { class: 'ctg-card-note' }, note)),
     go);
@@ -169,33 +301,33 @@ export function showCard(ui: Ui, card: Card, onAction: () => void) {
 }
 export function hideScrim(ui: Ui) { ui.scrim.hidden = true; ui.scrim.replaceChildren(); }
 
-const orderLine = (order: Order, locale: Locale) => [drinks[order.drink].name[locale], t(order.temp === 'hot' ? 'Hot' : 'Iced'), t(sugarWord[order.sweet]), ...(order.temp === 'iced' ? [t(iceWord[order.ice])] : [])].join(' · ');
-
-/** The notebook: each regular, what they wanted on every visit so far, and what a good cup has taught the player. */
-export function showNotebook(ui: Ui, book: Book, locale: Locale, close: () => void, stories: readonly { regular: string; story: string }[]) {
+/** The recipes: everything the kiosk can make now, and what each takes. */
+export function showRecipes(ui: Ui, count: number, locale: Locale, close: () => void) {
   const done = button('ctg-x', '✕');
   done.setAttribute('aria-label', t('Close'));
   done.addEventListener('click', close);
-  const heading = h('h2', {}, t('Notebook'));
+  const heading = h('h2', {}, t('Recipes'));
   heading.id = 'ctg-book-title';
-  const sections = regulars.map(regular => {
-    const served = book.log.filter(entry => entry.regular === regular.id);
-    const face = portrait(regular.look, 48), image = h('img', { src: face.src, alt: '', decoding: 'async' });
-    image.style.left = `${face.left}px`; image.style.top = `${face.top}px`; image.style.transform = `scale(${face.scale})`;
-    const ledger = served.length
-      ? h('ul', { class: 'ctg-ledger' },
-        h('li', { class: 'usual' }, h('span', { class: 'day' }, t('The usual')), orderLine(regular.usual, locale)),
-        ...served.map(entry => h('li', {}, h('span', { class: 'day' }, t('Day {day}', { day: entry.day })), orderLine(entry.wanted, locale), h('span', { class: 'got', 'aria-label': t('{stars} out of 3 stars', { stars: entry.verdict.stars }) }, stars(entry.verdict.stars)))))
-      : h('p', { class: 'ctg-empty' }, t('Not met yet'));
-    return h('section', { class: 'ctg-regular', 'aria-label': regular.name[locale] },
-      h('div', { class: 'ctg-regular-head' }, h('div', { class: 'ctg-face' }, image), h('span', { class: 'ctg-regular-name' }, regular.name[locale]), h('span', { class: 'ctg-hearts', 'aria-label': t('Hearts') }, `♥ ${book.hearts[regular.id]}`)),
-      ledger,
-      ...stories.filter(entry => entry.regular === regular.id).map(entry => h('p', { class: 'ctg-story' }, entry.story)));
+  const part = (text: string, className = '') => h('span', { class: `ctg-step ${className}` }, text);
+  const rows = menuOf(count).map(id => {
+    const recipe = drinkOf(id), both = recipe.temps.length > 1;
+    return h('section', { class: 'ctg-recipe', 'aria-label': recipe.name[locale] },
+      h('div', { class: 'ctg-recipe-head' }, h('b', {}, recipe.name[locale]), h('span', {}, t('{coins} coins', { coins: recipe.price }))),
+      h('div', { class: 'ctg-recipe-steps' },
+        part(t(both ? 'Hot or iced' : recipe.temps[0] === 'hot' ? 'Hot only' : 'Iced only'), 'note'),
+        ...(recipe.dripper ? [part(t('Dripper'))] : []),
+        ...(recipe.shots.some(shots => shots > 0) ? [part(t('Espresso'))] : []),
+        part(liquids[recipe.liquid].name[locale]),
+        part(syrups[recipe.syrup].name[locale]),
+        ...(recipe.art ? [part(`${t('Latte art')} ♥`, 'bonus')] : []),
+        part(t('Lid'))));
   });
-  const panel = h('div', { class: 'ctg-notebook', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-book-title' }, h('div', { class: 'ctg-notebook-head' }, heading, done), ...sections);
+  const next = tools[count];
+  const panel = h('div', { class: 'ctg-notebook', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-book-title' }, h('div', { class: 'ctg-notebook-head' }, heading, done), ...rows,
+    ...(next ? [h('p', { class: 'ctg-empty' }, `🔒 ${next.name[locale]} · ${t('Make the goal and a new tool arrives tomorrow.')}`)] : []));
   ui.scrim.replaceChildren(panel); ui.scrim.hidden = false;
   done.focus({ preventScroll: true });
 }
 
 /** Which day's name and weather a card shows: the day after the last has none. */
-export const dayOf = (day: number) => days[Math.min(day, days.length) - 1];
+export const dayOf = dayAt;
