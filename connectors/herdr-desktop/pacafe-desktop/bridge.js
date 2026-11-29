@@ -14,6 +14,8 @@ const helper = async (action, ...args) => {
 };
 const retryDelays = [2000, 4000, 8000];
 const captureLifetime = 45_000;
+// A reply the helper holds for this turn but could not hand to the cafe.
+const heldReplyDelay = 30_000;
 const discoveryInterval = 15_000;
 const placementDelays = [2500, 5000, 10_000];
 const watchesStandby = status => status === 'turn-finished' || status === 'unavailable';
@@ -212,20 +214,24 @@ export class DispatchBridge {
     }
     entry.pending = true;
     entry.nextAt = Infinity;
-    const retry = () => {
-      const delay = retryDelays[entry.tries++];
+    const retry = held => {
+      // The short window is for a Stop hook that has not written yet. A reply
+      // that is written and only waits for the cafe is offered again until it
+      // is taken or the session leaves this turn.
+      if (held) entry.until = Infinity;
+      const delay = retryDelays[entry.tries++] ?? (held ? heldReplyDelay : undefined);
       if (delay !== undefined && Date.now() + delay < entry.until) entry.nextAt = Date.now() + delay;
     };
     void helper('reply-upload', connection.url, JSON.stringify({ ...target, terminal: report.terminal, session: { ...target.session, replyNonce, ...(replyLifecycle && { replyLifecycle }) } }))
       .then(result => {
         if (this.closed || this.connection !== connection || this.replyUploads.get(report.session) !== entry) return;
-        if (result?.retry) retry();
+        if (result?.retry) retry(result.held === true);
         else {
           this.replyTurns.set(report.session, turn);
           this.replyUploads.delete(report.session);
         }
       })
-      .catch(retry)
+      .catch(() => retry(false))
       .finally(() => { entry.pending = false; });
   }
 
