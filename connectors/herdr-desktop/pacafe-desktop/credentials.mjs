@@ -129,6 +129,8 @@ function sessionTarget(state, { task, session: id, terminal }) {
 async function withPrompts(device, reports) {
   const state = read('dispatch.json');
   return Promise.all(reports.map(async ({ prompt, ...report }) => {
+    // The agent's own error line is shown on the phone as it is.
+    if (typeof report.detail === 'string') report.detail = report.detail.replaceAll(device.secret, '[redacted]');
     if (prompt !== true) return report;
     const target = sessionTarget(state, report);
     const live = target && await liveTerminal(device, target).catch(() => null);

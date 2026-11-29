@@ -31,6 +31,7 @@ const sdk = `
   export const window = () => null;
   export const run = (command, args) => host.commands.push([command, args]);
   export const knownAgents = () => [];
+  export const notify = () => "n1";
   export const panes = () => host.panes;
   export const spaces = () => host.spaces;
 `;

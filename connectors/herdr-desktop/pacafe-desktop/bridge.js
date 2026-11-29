@@ -1,6 +1,7 @@
-import { appHome, exec, hc, panes, terminals, window as herdrWindow } from 'herdr';
-import { adapter, allowed, codexHasProfiles, coreSocket, discovery, executable, label, launch, leadName, lifecycle, placeInMain, prepare, releaseShellRecovery, terminalBinding, terminalFor, uuid, verifyWorkspace } from './core.js';
-import { matches, sendStatus } from './session.js';
+import { appHome, exec, hc, notify, panes, terminals, window as herdrWindow } from 'herdr';
+import { adapter, allowed, codexHasProfiles, coreSocket, discovery, endCheck, executable, label, launch, leadName, lifecycle, placeInMain, prepare, releaseShellRecovery, startCheck, terminalBinding, terminalFor, uuid, verifyWorkspace } from './core.js';
+import { addressMatches, agentDetail, matches, sendStatus } from './session.js';
+import { checkLabel, checkRetryDelay, checkRow, checkTries, checkable, firstRunOutcome, launchGrace, openCheckLimit } from './first-run.js';
 import { automaticPermissionDiscoveries, dispatchProfileLimit, editablePermissions, permittedProfiles, planPermissions, readPermissions, spacePermissionKey } from './dispatch-permissions.js';
 import { isOwnedSpace } from './owned-space.js';
 import { historyRequest, historyCursor } from './history-protocol.js';
@@ -46,6 +47,12 @@ export class DispatchBridge {
   replyTurns = new Map();
   reportedTerminalSignatures = new Map();
   placementAttempts = new Map();
+  // First-run checks: when each one started, why the last one failed, and
+  // how often a launch was refused. Core's labels say which terminals are open.
+  checkStarts = new Map();
+  checkNotes = new Map();
+  checkAttempts = new Map();
+  checkAgain = null;
   revision = 0;
   wakeMode = 'check';
   wakeDelay = 500;
@@ -127,7 +134,10 @@ export class DispatchBridge {
       const watchLocal = idle && this.sessions.some(session => watchesStandby(this.taskStatus.get(session.task)));
       const localCheck = watchLocal ? cx.sleep(this.pollError ? 10_000 : 1_000).then(() => 'local')
         : idle && (this.profiles.length || this.permissions?.agents.length) ? cx.sleep(discoveryInterval).then(() => 'discovery') : new Promise(() => {});
-      const result = await Promise.race([wait, actionQueued, localCheck]);
+      // A first-run check moves on its own clock, without asking the cafe.
+      // While a task runs, the regular poll above already advances it.
+      const checkTick = this.checkAgain && idle ? cx.sleep(this.checkAgain).then(() => 'check') : new Promise(() => {});
+      const result = await Promise.race([wait, actionQueued, localCheck, checkTick]);
       const outcome = typeof result === 'string' ? result : result.outcome;
       this.wake = null;
       if (this.closed) return;
@@ -143,7 +153,7 @@ export class DispatchBridge {
         this.actionError = 'The cafe revoked this desktop. Pair again to reconnect.';
       }
       sync = ['wake', 'wake-settled', 'legacy', 'unsupported-settled', 'poll', 'action'].includes(outcome) ||
-        outcome === 'local' && (this.replyRetryDue() || this.placementRetryDue() || await this.standbyChanged());
+        (outcome === 'local' || outcome === 'check' && watchLocal) && (this.replyRetryDue() || this.placementRetryDue() || await this.standbyChanged());
     }
   }
 
@@ -286,7 +296,9 @@ export class DispatchBridge {
       }
     }
     if (!this.refreshed || Date.now() - this.refreshed >= discoveryInterval) await this.refresh();
-    if (!this.dispatchEnabled || !this.connection || this.closed || this.busy) return;
+    if (!this.dispatchEnabled || this.closed || this.busy) return;
+    await this.advanceChecks();
+    if (!this.connection || this.closed || this.busy) return;
     const profiles = this.availableProfiles();
     const offlineProfiles = this.offlineProfiles(profiles);
     // An approved machine reconnecting can make the first task dispatchable.
@@ -311,6 +323,13 @@ export class DispatchBridge {
     this.turnReports = false;
     this.approvals = false;
     this.teamReports = false;
+    this.detailReports = false;
+    this.replyCapture = undefined;
+    this.checkStarts.clear();
+    this.checkNotes.clear();
+    this.checkAttempts.clear();
+    this.checkAgain = null;
+    this.checkPause = 0;
     this.parents = new Map();
     this.lastAdvertisedProfiles = this.profileSignature([], []);
     this.permissions = readPermissions(state?.permissions);
@@ -393,9 +412,11 @@ export class DispatchBridge {
 
   async advertise(connection, profiles, reports, nativeTurns, teams = new Map()) {
     // An older cafe refuses the prompt field, so the plain body never has it.
+    // The same goes for the error's reason.
     const plain = reports.map(row => {
       const copy = { ...row };
       delete copy.prompt;
+      delete copy.detail;
       return copy;
     });
     const body = { op: 'sync', profiles, reports: plain, ...(this.fileRelay && { fileRelay: true }) };
@@ -404,7 +425,14 @@ export class DispatchBridge {
     const offline = extended ? this.offlineProfiles(profiles) : [];
     const turnReports = this.turnReports === true;
     const approvals = this.approvals === true;
-    const observedTurns = (approvals ? reports : plain).map(row => {
+    const details = this.detailReports === true;
+    const negotiated = reports.map(row => {
+      const copy = { ...row };
+      if (!approvals) delete copy.prompt;
+      if (!details) delete copy.detail;
+      return copy;
+    });
+    const observedTurns = negotiated.map(row => {
       if (!turnReports) return row;
       const turn = nativeTurns.get(row.session);
       return row.terminal && Number.isSafeInteger(turn) && turn > 0 ? { ...row, turn } : row;
@@ -417,11 +445,12 @@ export class DispatchBridge {
       result = await this.post({ ...body, reports: observed, ...(extended && { offlineProfiles: offline }),
         ...(history && { terminalHistory: true }) }, connection);
     } catch (error) {
-      if ((!extended && !history && !turnReports && !approvals && !teamReports) || error.status !== 400 || this.closed || this.connection !== connection) throw error;
+      if ((!extended && !history && !turnReports && !approvals && !teamReports && !details) || error.status !== 400 || this.closed || this.connection !== connection) throw error;
       this.profileAvailability = false;
       this.turnReports = false;
       this.approvals = false;
       this.teamReports = false;
+      this.detailReports = false;
       this.historySupported = false;
       this.stopHistory();
       result = await this.post(body, connection);
@@ -475,12 +504,21 @@ export class DispatchBridge {
         recovered = true;
       }
       this.taskStatus.set(session.task, status);
+      // A task whose agent reports is past every first-run screen.
+      if (checkable(profile) && profile.firstRun !== 'ready' && ['working', 'idle', 'turn-finished', 'blocked'].includes(status)) {
+        profile.firstRun = 'ready';
+        this.checkNotes.delete(profile.id);
+        recovered = true;
+      }
+      const detail = this.detailReports && status === 'agent-error' ? agentDetail(terminal) : null;
       reportTurns.set(session.id, terminal?.turn);
       if (watchesStandby(status)) terminalSignatures.set(session.id, terminalSignature(terminal));
       const binding = await terminalBinding(profile, session, terminal);
       return { task: session.task, session: session.id, status, terminal: binding, canSend: Boolean(binding && sendStatus(profile, terminal)), ...(this.fileRelay && profile.on === null && { fileRelay: true }),
         // The helper reads the request from Core and replaces this, or drops it.
-        ...(this.approvals && status === 'blocked' && binding && { prompt: true }) };
+        ...(this.approvals && status === 'blocked' && binding && { prompt: true }),
+        // Sent only after the cafe said `details: true`; an older cafe refuses the field.
+        ...(detail && { detail }) };
     }))).filter(Boolean);
     if (connection !== this.connection || this.closed) return;
     if (recovered || this.unsaved) await this.save();
@@ -498,6 +536,9 @@ export class DispatchBridge {
     // The cafe can switch phone answers off (HERDR_REMOTE_APPROVAL) without a new mod.
     this.approvals = !compatible && result.approvals === true;
     this.teamReports = !compatible && result.teammates === true;
+    this.detailReports = !compatible && result.details === true;
+    // A first-run check starts Codex with the reply hooks only where a task would.
+    this.replyCapture = result.replyCapture === true;
     // A finished terminal may go straight into standby after the capability
     // handshake. Make one local check carry its initial bound counter.
     this.lastSettledSignature = learnedTurnReports &&
@@ -717,6 +758,149 @@ export class DispatchBridge {
     }
     if (!result || result.status === 410) return;
     await this.response(Promise.resolve(result), connection);
+  }
+
+  // Check terminals as Core lists them now, by the choice they were started for.
+  openChecks() {
+    const open = new Map();
+    for (const terminal of terminals()) {
+      const id = terminal?.labels?.[checkLabel];
+      if (typeof id === 'string' && addressMatches({ on: null }, terminal.address) && !open.has(id)) open.set(id, terminal);
+    }
+    return open;
+  }
+
+  // One row per choice that is not known to start cleanly yet.
+  checkRows() {
+    if (!this.dispatchEnabled || !this.connection) return [];
+    const open = this.openChecks();
+    return this.profiles.filter(row => checkable(row) && row.firstRun !== 'ready').map(row => checkRow(row, {
+      open: open.get(row.id)?.state === 'live', starting: this.checkStarts.has(row.id), note: this.checkNotes.get(row.id) ?? null }));
+  }
+
+  needsBarista() {
+    return this.dispatchEnabled && Boolean(this.connection) && this.profiles.some(row => checkable(row) && row.firstRun === 'confirm');
+  }
+
+  async beginCheck(profile, connection = this.connection) {
+    const command = await prepare(profile);
+    let hooks = [];
+    if (profile.lifecycle === 'codex' && this.replyCapture) {
+      const id = await helper('id');
+      hooks = uuid(id) ? (await helper('reply-args', connection.url, id, 'codex').catch(() => null))?.args ?? [] : [];
+    }
+    if (this.closed || connection !== this.connection || !this.usable(profile.id)) throw new Error('The approved workspace changed.');
+    const address = await startCheck(profile, command, hooks);
+    this.checkStarts.set(profile.id, { address, at: Date.now() });
+    return address;
+  }
+
+  // Every approved Claude Code or Codex choice on this computer is started
+  // once with no task. The result stays on the choice: `ready` (it reported),
+  // `confirm` (it waits at a screen of its own, and its terminal stays open
+  // for the barista), or `failed`. After that only the barista tries again.
+  async advanceChecks() {
+    if (!this.dispatchEnabled || this.closed || !this.catalog) return;
+    const connection = this.connection;
+    const now = Date.now();
+    const open = this.openChecks();
+    let changed = false;
+    let waiting = false;
+    const settle = (profile, state, note = null) => {
+      profile.firstRun = state;
+      if (note) this.checkNotes.set(profile.id, note);
+      else this.checkNotes.delete(profile.id);
+      this.checkStarts.delete(profile.id);
+      this.checkAttempts.delete(profile.id);
+      changed = true;
+    };
+    for (const [id, terminal] of open) {
+      const profile = connection && this.profiles.find(row => row.id === id);
+      // The choice was removed, or already starts cleanly: nothing left to ask.
+      if (!profile || !checkable(profile) || terminal.cwd !== profile.folder || profile.firstRun === 'ready') {
+        await endCheck(terminal.address);
+        this.checkStarts.delete(id);
+        open.delete(id);
+        continue;
+      }
+      if (!this.checkStarts.has(id)) this.checkStarts.set(id, { address: terminal.address, at: Number.isSafeInteger(terminal.created_ms) ? terminal.created_ms : now });
+      const outcome = firstRunOutcome(lifecycle(profile, terminal), now - this.checkStarts.get(id).at);
+      if (outcome === 'waiting') { waiting = true; continue; }
+      if (outcome === 'confirm') {
+        if (profile.firstRun !== 'confirm') {
+          settle(profile, 'confirm');
+          this.checkStarts.set(id, { address: terminal.address, at: 0 });
+          // Settings is the mod's one copy that can always be shown; a mod's own
+          // command reaches only a copy that is on screen.
+          notify({ title: 'PA Cafe：需要你確認一次', level: 'warning', action: { name: 'mod.open', args: { name: 'pacafe-desktop' } },
+            body: `${profile.agent} 第一次在「${profile.workspace}」啟動，停在它自己的確認畫面。按這裡處理；確認後，手機派來的工作就不會卡在這一步。` });
+        }
+        continue;
+      }
+      const detail = outcome === 'failed' ? agentDetail(terminal) : null;
+      await endCheck(terminal.address);
+      open.delete(id);
+      this.checkStarts.delete(id);
+      if (outcome === 'ready') settle(profile, 'ready');
+      else if (outcome === 'failed') settle(profile, 'failed', detail ?? '代理程式回報錯誤。');
+      // The barista closed a confirmation screen without answering: still unconfirmed.
+      else if (profile.firstRun === undefined) settle(profile, 'failed', '代理程式一啟動就結束了。');
+    }
+    // A launch Core accepted whose terminal never showed up, or went away.
+    for (const [id, start] of this.checkStarts) {
+      if (open.has(id)) continue;
+      if (now - start.at < launchGrace) { waiting = true; continue; }
+      this.checkStarts.delete(id);
+      const profile = connection && this.profiles.find(row => row.id === id);
+      if (profile && profile.firstRun === undefined) settle(profile, 'failed', '試開的終端機不見了。');
+    }
+    const untried = connection ? this.profiles.filter(row => checkable(row) && row.firstRun === undefined && !open.has(row.id) && this.usable(row.id)) : [];
+    const ready = this.replyCapture !== undefined && now >= (this.checkPause ?? 0) && open.size < openCheckLimit;
+    if (untried.length && ready && !waiting) {
+      const profile = untried[0];
+      try {
+        await this.beginCheck(profile, connection);
+        waiting = true;
+      } catch (error) {
+        if (this.closed || connection !== this.connection) return;
+        const attempts = (this.checkAttempts.get(profile.id) ?? 0) + 1;
+        if (attempts >= checkTries) settle(profile, 'failed', error.message);
+        else {
+          this.checkAttempts.set(profile.id, attempts);
+          this.checkPause = now + checkRetryDelay;
+        }
+      }
+    }
+    if (this.closed || connection !== this.connection) return;
+    this.checkAgain = waiting ? 1000
+      : untried.length && open.size < openCheckLimit ? this.replyCapture === undefined ? 5000 : Math.max(1000, (this.checkPause ?? 0) - now)
+      : open.size ? 3000 : null;
+    if (changed) await this.save();
+  }
+
+  // The barista asks again: for one choice, or for every one not known ready
+  // (`all` also asks the ready ones again, after an agent or Node update).
+  async recheck(id = null, all = false) {
+    for (const row of this.profiles) {
+      if (!checkable(row) || (id ? row.id !== id : !all && row.firstRun === 'ready')) continue;
+      delete row.firstRun;
+      this.checkNotes.delete(row.id);
+      this.checkAttempts.delete(row.id);
+    }
+    this.checkPause = 0;
+    await this.save();
+    await this.advanceChecks();
+  }
+
+  // The terminal where the barista answers: the open one, or a fresh start.
+  async confirmTerminal(id = null) {
+    const open = this.openChecks();
+    const waiting = this.profiles.filter(row => checkable(row) && this.usable(row.id) && (id ? row.id === id : row.firstRun === 'confirm'));
+    const profile = waiting.find(row => open.get(row.id)?.state === 'live') ?? waiting[0];
+    if (!profile) throw new Error('沒有需要確認的組合。');
+    const terminal = open.get(profile.id);
+    if (terminal?.state === 'live') return { profile, address: terminal.address };
+    return { profile, address: await this.beginCheck(profile) };
   }
 
   permissionOptions() {
