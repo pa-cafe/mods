@@ -218,8 +218,11 @@ export class DispatchBridge {
       // The short window is for a Stop hook that has not written yet. A reply
       // that is written and only waits for the cafe is offered again until it
       // is taken or the session leaves this turn.
-      if (held) entry.until = Infinity;
-      const delay = retryDelays[entry.tries++] ?? (held ? heldReplyDelay : undefined);
+      // Once held it stays held: a helper that fails to run on a later try
+      // has not lost the written reply.
+      if (held) entry.held = true;
+      if (entry.held) entry.until = Infinity;
+      const delay = retryDelays[entry.tries++] ?? (entry.held ? heldReplyDelay : undefined);
       if (delay !== undefined && Date.now() + delay < entry.until) entry.nextAt = Date.now() + delay;
     };
     void helper('reply-upload', connection.url, JSON.stringify({ ...target, terminal: report.terminal, session: { ...target.session, replyNonce, ...(replyLifecycle && { replyLifecycle }) } }))

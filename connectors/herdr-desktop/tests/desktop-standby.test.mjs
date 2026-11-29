@@ -180,6 +180,36 @@ test('a reply the helper holds for the cafe is offered again every 30 seconds un
   assert.equal(bridge.replyRetryDue(Number.MAX_SAFE_INTEGER), false);
 });
 
+test('a held reply is still offered after the helper fails once the quick tries are used up', async t => {
+  const bridge = fixture();
+  native.uploadResult = { retry: true, held: true };
+  let now = 100_000;
+  t.mock.method(Date, 'now', () => now);
+  const upload = () => bridge.uploadReply(bridge.connection, { task: session.task, session: session.id, terminal: 'lease' }, { profile, session }, 'nonce', 1);
+  upload();
+  for (const wait of [2000, 4000, 8000]) {
+    await setImmediate();
+    now += wait;
+    upload();
+  }
+  await setImmediate();
+  now += 30_000;
+  native.reject = true;
+  upload();
+  await setImmediate();
+  assert.equal(native.uploads, 5);
+  assert.equal(bridge.replyRetryDue(now + 29_999), false);
+  now += 30_000;
+  assert.equal(bridge.replyRetryDue(), true);
+  native.reject = false;
+  native.uploadResult = { retry: false };
+  upload();
+  await setImmediate();
+  assert.equal(native.uploads, 6);
+  assert.equal(bridge.replyTurns.get(session.id), 1);
+  assert.equal(bridge.replyRetryDue(Number.MAX_SAFE_INTEGER), false);
+});
+
 test('idle receiver re-advertises a reconnecting approved machine before the first dispatch', async t => {
   const bridge = fixture();
   bridge.ready = true;
