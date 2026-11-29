@@ -34,6 +34,36 @@ export function finalReply(input, session, nonce) {
   return replyText(input.last_assistant_message, nonce);
 }
 
+// Core counts a turn when the agent reports done, and a Stop hook can run on
+// either side of that report. The capture names the turn it ends, so an upload
+// that happens long after (Herdr Desktop was closed, the cafe was unreachable)
+// can still tell this reply from an earlier turn's.
+export function endingTurn(terminal) {
+  if (!Number.isSafeInteger(terminal?.turn) || terminal.turn < 0) return null;
+  const state = typeof terminal.status === 'string' ? terminal.status : terminal.status?.state;
+  return state === 'done' ? terminal.turn : terminal.turn + 1;
+}
+
+// Core gives the foreground program these values: https://herdr.dev/core/
+function core() {
+  const address = process.env.HC_TERMINAL_ID;
+  const socket = process.env.HC_TERMINAL_SOCKET ?? process.env.HC_SOCKET;
+  if (!/^t[a-z0-9]+$/.test(address ?? '') || !socket || !isAbsolute(socket)) return null;
+  const options = { env: { ...process.env, HC_SOCKET: socket }, encoding: 'utf8', timeout: 800, maxBuffer: 262_144 };
+  return { address, get: (...args) => JSON.parse(execFileSync('hc', [...args, '--json'], options)) };
+}
+
+// Claude Code names its session in the hook's arguments, so Core is asked only
+// for the turn. No answer leaves the capture without one; it is then good only
+// while it is fresh.
+function claudeTurn(state, session) {
+  try {
+    const local = core();
+    const row = local && state.sessions.find(row => row.id === session);
+    return row?.address === local?.address ? endingTurn(local.get('get', local.address)) : null;
+  } catch { return null; }
+}
+
 function replyText(message, nonce) {
   // eslint-disable-next-line no-control-regex
   const text = message.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '').trim().slice(0, 8000);
@@ -41,22 +71,19 @@ function replyText(message, nonce) {
 }
 
 function codexSession(state) {
-  // Core gives the foreground program these values: https://herdr.dev/core/
   // Always recheck local Core and the approved task's terminal labels so
   // identical short addresses on two Cores cannot alias.
-  const address = process.env.HC_TERMINAL_ID;
-  const socket = process.env.HC_TERMINAL_SOCKET ?? process.env.HC_SOCKET;
-  if (!/^t[a-z0-9]+$/.test(address ?? '') || !socket || !isAbsolute(socket)) return null;
+  const local = core();
+  if (!local) return null;
+  const { address, get } = local;
   const row = state.sessions?.find(row => row.address === address && row.replyPolicy === 1 && row.replyLifecycle === 'codex');
   const profile = state.profiles?.find(profile => profile.id === row?.profile && profile.on === null && profile.lifecycle === 'codex');
   if (!profile || !replyId(row.id) || !replyId(row.replyNonce)) return null;
-  const options = { env: { ...process.env, HC_SOCKET: socket }, encoding: 'utf8', timeout: 800, maxBuffer: 262_144 };
-  const get = (...args) => JSON.parse(execFileSync('hc', [...args, '--json'], options));
   if (get('server', 'status').core?.id !== profile.core) return null;
   const terminal = get('get', address);
   const alias = localAliasCandidate(profile, terminal);
   const binding = liveBinding(profile, row, terminal) || (alias && realpathSync(profile.folder) === alias && liveBinding(profile, row, terminal, alias));
-  return binding ? { session: row.id, nonce: row.replyNonce, profile } : null;
+  return binding ? { session: row.id, nonce: row.replyNonce, profile, turn: endingTurn(terminal) } : null;
 }
 
 function codexReply(folder, input, session, nonce, profile) {
@@ -104,9 +131,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const input = size <= 1024 * 1024 && JSON.parse(Buffer.concat(chunks).toString('utf8'));
     const reply = input && (codex ? codexReply(folder, input, session, nonce, profile) : finalReply(input, session, nonce));
     if (reply) {
+      const turn = codex ? target.turn : claudeTurn(state, session);
       mkdirSync(folder, { recursive: true, mode: 0o700 });
       const temp = join(folder, randomUUID());
-      writeFileSync(temp, JSON.stringify({ ...reply, ...(codex && { lifecycle: 'codex' }) }), { flag: 'wx', mode: 0o600 });
+      writeFileSync(temp, JSON.stringify({ ...reply, ...(Number.isSafeInteger(turn) && { turn }), ...(codex && { lifecycle: 'codex' }) }), { flag: 'wx', mode: 0o600 });
       try { renameSync(temp, join(folder, replyName(session))); } finally { rmSync(temp, { force: true }); }
     }
   } catch { /* A capture failure must never block the agent. */ }
