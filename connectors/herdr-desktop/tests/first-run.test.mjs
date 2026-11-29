@@ -51,8 +51,13 @@ const argvOf = call => call.slice(call.indexOf('--') + 1);
 const runs = () => native.calls.filter(call => call[0] === 'run');
 const ended = () => native.calls.filter(call => call[0] === 'kill' || call[0] === 'rm').map(call => call.join(' '));
 
-function fixture(t, profiles, { replyCapture = true } = {}) {
+function fixture(t, profiles, options) {
   t.mock.timers.enable({ apis: ['Date'], now: start });
+  return started(profiles, options);
+}
+
+// A bridge as Herdr Desktop builds it at start, from the saved choices.
+function started(profiles, { replyCapture = true } = {}) {
   Object.assign(native, { calls: [], live: [], notes: [], run: null, helperCalls: [] });
   const bridge = new DispatchBridge();
   bridge.activate({ url: 'fixture' });
@@ -293,6 +298,26 @@ test('an agent that reports an error, or ends at once, is shown with the reason 
   assert.equal(bridge.profiles[0].firstRun, undefined);
 });
 
+test('the reason a check failed is saved with the result and still shown after a restart', async t => {
+  const bridge = fixture(t, [choice('p1', 'claude')]);
+  await bridge.advanceChecks();
+  native.live = [checkTerminal('t11', 'p1', reported('claude-code', 'error', 'Not logged in · run /login'))];
+  await bridge.advanceChecks();
+  const saved = JSON.parse(JSON.stringify(bridge.profiles));
+  assert.equal(saved[0].firstRunNote, 'Not logged in · run /login');
+
+  const restarted = started(saved);
+  assert.deepEqual(restarted.checkRows()[0], { id: 'p1', name: 'Claude Code · app', state: 'failed', open: false, note: 'Not logged in · run /login' });
+  await restarted.advanceChecks();
+  assert.equal(runs().length, 0, 'a failed choice is tried again only on request');
+
+  await restarted.recheck('p1');
+  assert.equal(restarted.profiles[0].firstRunNote, undefined, 'asking again clears the old reason');
+  native.live = [checkTerminal('t11', 'p1', reported('claude-code', 'idle'))];
+  await restarted.advanceChecks();
+  assert.deepEqual(restarted.profiles[0], choice('p1', 'claude', { firstRun: 'ready' }), 'a clean start leaves only the result');
+});
+
 test('a launch Core refuses is tried a few times, then shown as failed', async t => {
   const bridge = fixture(t, [choice('p1', 'claude')]);
   native.run = () => ({ code: 1, stdout: '' });
@@ -400,6 +425,24 @@ test('a task whose agent reports marks its choice ready and closes the open chec
   assert.deepEqual(bridge.saves.at(-1), ['ready']);
   await bridge.advanceChecks();
   assert.deepEqual(ended(), ['kill t9', 'rm t9']);
+});
+
+test('after the barista asks again, a task terminal that was already open does not answer for the new check', async t => {
+  const bridge = syncFixture(t, [{}, {}], taskTerminal(reported('claude-code', 'idle')), choice('p1', 'claude', { firstRun: 'ready' }));
+  await bridge.recheck(null, true);
+  assert.equal(runs().length, 1);
+  native.live.push(checkTerminal('t11', 'p1'));
+  await bridge.sync([]);
+  assert.equal(bridge.profiles[0].firstRun, undefined, 'the older terminal says nothing about a fresh start');
+  await bridge.advanceChecks();
+  assert.deepEqual(ended(), [], 'the new check stays open');
+
+  native.live[0] = taskTerminal({ ...reported('claude-code', 'working'), created_ms: start + 1 });
+  await bridge.sync([]);
+  assert.equal(bridge.profiles[0].firstRun, 'ready', 'a task started after the request does');
+  assert.equal(bridge.profiles[0].firstRunAsked, undefined);
+  await bridge.advanceChecks();
+  assert.deepEqual(ended(), ['kill t11', 'rm t11']);
 });
 
 test('a task that never reports leaves the choice as it was', async t => {

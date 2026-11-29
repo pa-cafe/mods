@@ -1,6 +1,6 @@
 import { appHome, exec, hc, notify, panes, terminals, window as herdrWindow } from 'herdr';
 import { adapter, allowed, codexHasProfiles, coreSocket, discovery, endCheck, executable, label, launch, leadName, lifecycle, placeInMain, prepare, releaseShellRecovery, startCheck, terminalBinding, terminalFor, uuid, verifyWorkspace } from './core.js';
-import { addressMatches, agentDetail, matches, sendStatus } from './session.js';
+import { addressMatches, agentDetail, detailLimit, matches, sendStatus } from './session.js';
 import { checkLabel, checkRetryDelay, checkRow, checkTries, checkable, firstRunOutcome, launchGrace, openCheckLimit } from './first-run.js';
 import { automaticPermissionDiscoveries, dispatchProfileLimit, editablePermissions, permittedProfiles, planPermissions, readPermissions, spacePermissionKey } from './dispatch-permissions.js';
 import { isOwnedSpace } from './owned-space.js';
@@ -50,7 +50,6 @@ export class DispatchBridge {
   // First-run checks: when each one started, why the last one failed, and
   // how often a launch was refused. Core's labels say which terminals are open.
   checkStarts = new Map();
-  checkNotes = new Map();
   checkAttempts = new Map();
   checkAgain = null;
   revision = 0;
@@ -329,7 +328,6 @@ export class DispatchBridge {
     this.detailReports = false;
     this.replyCapture = undefined;
     this.checkStarts.clear();
-    this.checkNotes.clear();
     this.checkAttempts.clear();
     this.checkAgain = null;
     this.checkPause = 0;
@@ -507,10 +505,14 @@ export class DispatchBridge {
         recovered = true;
       }
       this.taskStatus.set(session.task, status);
-      // A task whose agent reports is past every first-run screen.
-      if (checkable(profile) && profile.firstRun !== 'ready' && ['working', 'idle', 'turn-finished', 'blocked'].includes(status)) {
+      // A task whose agent reports is past every first-run screen. After the
+      // barista asked for a new check, only a terminal started since then
+      // counts: an older one says nothing about a fresh start.
+      if (checkable(profile) && profile.firstRun !== 'ready' && ['working', 'idle', 'turn-finished', 'blocked'].includes(status) &&
+          (profile.firstRunAsked === undefined || terminal?.created_ms > profile.firstRunAsked)) {
         profile.firstRun = 'ready';
-        this.checkNotes.delete(profile.id);
+        delete profile.firstRunNote;
+        delete profile.firstRunAsked;
         recovered = true;
       }
       const detail = this.detailReports && status === 'agent-error' ? agentDetail(terminal) : null;
@@ -778,7 +780,7 @@ export class DispatchBridge {
     if (!this.dispatchEnabled || !this.connection) return [];
     const open = this.openChecks();
     return this.profiles.filter(row => checkable(row) && row.firstRun !== 'ready').map(row => checkRow(row, {
-      open: open.get(row.id)?.state === 'live', starting: this.checkStarts.has(row.id), note: this.checkNotes.get(row.id) ?? null }));
+      open: open.get(row.id)?.state === 'live', starting: this.checkStarts.has(row.id), note: row.firstRunNote ?? null }));
   }
 
   needsBarista() {
@@ -811,8 +813,10 @@ export class DispatchBridge {
     let waiting = false;
     const settle = (profile, state, note = null) => {
       profile.firstRun = state;
-      if (note) this.checkNotes.set(profile.id, note);
-      else this.checkNotes.delete(profile.id);
+      // The reason is saved with the result, so Settings still says why after a restart.
+      if (note) profile.firstRunNote = String(note).slice(0, detailLimit);
+      else delete profile.firstRunNote;
+      if (state === 'ready') delete profile.firstRunAsked;
       this.checkStarts.delete(profile.id);
       this.checkAttempts.delete(profile.id);
       changed = true;
@@ -887,7 +891,8 @@ export class DispatchBridge {
     for (const row of this.profiles) {
       if (!checkable(row) || (id ? row.id !== id : !all && row.firstRun === 'ready')) continue;
       delete row.firstRun;
-      this.checkNotes.delete(row.id);
+      delete row.firstRunNote;
+      row.firstRunAsked = Date.now();
       this.checkAttempts.delete(row.id);
     }
     this.checkPause = 0;
