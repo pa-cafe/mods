@@ -55,6 +55,24 @@ Pairing credentials, approvals, and session metadata stay in private files tied 
 
 The mod starts a dedicated Core terminal in the approved workspace folder. Codex and Claude Code report completion through Core's root agent status and keep their regular approval prompts, except that a team lead may run Herdr's `hc` (below). Other supported agents, OpenCode included, open with their default local command and the prompt is displayed in settings for manual start.
 
+### First start in a folder
+
+An agent's first start in a folder often stops at a screen of its own before it reports anything: Claude Code asks whether to trust the folder, and Codex asks the same and wants the PA Cafe hooks reviewed. Those screens cannot be answered from the phone, so a task sent there would wait at the computer with nobody told.
+
+The receiver finds that out while the barista is still at the computer. Once the cafe has answered its first sync, it starts every approved Claude Code and Codex choice on this computer once, in the background, with the same command a task would use and no prompt, one at a time. Choices on another machine are not tried.
+
+- An agent that reports within 15 seconds is ready: its terminal is closed and removed, and the result is kept with the choice.
+- An agent that reports nothing in 15 seconds, or reports that it is waiting, needs the barista once. Its terminal stays open, Herdr shows one notification that opens PA Cafe Settings, and Settings lists the choice at the top with **開啟確認畫面**, which brings that terminal forward. When the agent reports after the barista answers, the terminal closes by itself and the choice is ready. At most four such terminals are open at a time; the rest wait their turn.
+- An agent that reports an error, or ends at once, is listed with the reason and **再試一次**.
+
+Each choice is tried by itself only once. **全部重新試開** tries them all again, for example after a Codex update asks for the hooks to be reviewed again. A task whose agent reports marks its choice ready as well. The result never blocks dispatch: a choice that still waits can be sent work from the phone, and that task then waits at the same screen.
+
+The mod never answers these screens. The check runs only while the receiver does, and a check terminal left over from a choice that was removed, or from a pairing that ended, is closed.
+
+For a key binding in `keys.json`, `pacafe-desktop.confirm-next` brings the next waiting terminal forward and `pacafe-desktop.recheck` tries every choice again. Herdr delivers a mod's commands only while the receiver tab is shown.
+
+When a dispatched agent reports an error, a compatible cafe (its sync answer says `details: true`) also gets the agent's own one-line reason, at most 200 characters with the pairing secret removed, and shows it with the task.
+
 ### Teams
 
 When the cafe stores helpers (its sync answer says `teammates: true`), a Claude Code or Codex agent leads the task and may start helpers with Herdr's own `hc run`, on the approved Claude Code, Codex and OpenCode profiles for the same machine, Space and folder. Older cafes get no team; the agent works alone, as before.

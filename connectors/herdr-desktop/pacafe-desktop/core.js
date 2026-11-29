@@ -2,6 +2,7 @@ import { exec, hc, knownAgents, panes, run, spaces } from 'herdr';
 import { isOwnedSpace, ownedPlacement, ownedSpaceLabels } from './owned-space.js';
 import { addressMatches, liveBinding, localAliasCandidate, matches, sameMachine } from './session.js';
 import { codexSocketArgs, validSocket } from './team.js';
+import { checkLabel, checkName, checkable } from './first-run.js';
 
 // These commands are shipped in Herdr's program table. Additional local flags
 // and custom launchers are left to Herdr's normal, local agent menu.
@@ -96,28 +97,54 @@ export async function codexHasProfiles(command, on) {
 
 // `team` (a lead with a brief) lets the lead reach Core: Claude may run hc,
 // and Codex may use Core's socket from inside its workspace sandbox.
+// Without a `prompt` the agent starts with no task, as a first-run check does.
+export function agentArgv(profile, command, replyArgs = [], team = null, prompt) {
+  const task = prompt === undefined ? [] : ['--', prompt];
+  // Codex runs its commands inside the terminal, where hc and the hooks find
+  // Herdr, only with --no-daemon.
+  const daemonless = (replyArgs.length || team) && !profile.run.includes('--no-daemon') ? ['--no-daemon'] : [];
+  const codexSandbox = team && validSocket(team.socket) ? codexSocketArgs(team.socket) : ['--sandbox', 'workspace-write'];
+  const argv = profile.lifecycle === 'codex'
+    ? [command, ...profile.run.slice(1), ...daemonless, ...codexSandbox, '--ask-for-approval', 'on-request', ...replyArgs, ...task]
+    : profile.lifecycle === 'claude' ? [command, '--permission-mode', 'default', ...(team ? ['--allowedTools', 'Bash(hc:*)'] : []), ...replyArgs, ...task]
+    : [command];
+  if (profile.lifecycle === 'generic' && /[\s;|&<>$`*?(){}~'"]/.test(command)) {
+    throw new Error('The generic agent needs a direct executable path.');
+  }
+  return argv;
+}
+
 export async function launch(profile, command, task, session, prompt, replyArgs = [], ownedSpace, team = null) {
   const args = ['run', '--json', '--bg', '--no-parent', '--no-notify', '--cwd', profile.folder,
     '--name', leadName(task),
     '--label', `pacafe.task=${task}`, '--label', `pacafe.session=${session}`, '--label', `pacafe.profile=${profile.id}`];
   for (const value of ownedSpaceLabels(ownedSpace, session)) args.push('--label', value);
   if (profile.on !== null) args.push('--on', profile.on);
-  // Codex runs its commands inside the terminal, where hc and the hooks find
-  // Herdr, only with --no-daemon.
-  const daemonless = (replyArgs.length || team) && !profile.run.includes('--no-daemon') ? ['--no-daemon'] : [];
-  const codexSandbox = team && validSocket(team.socket) ? codexSocketArgs(team.socket) : ['--sandbox', 'workspace-write'];
-  const argv = profile.lifecycle === 'codex'
-    ? [command, ...profile.run.slice(1), ...daemonless, ...codexSandbox, '--ask-for-approval', 'on-request', ...replyArgs, '--', prompt]
-    : profile.lifecycle === 'claude' ? [command, '--permission-mode', 'default', ...(team ? ['--allowedTools', 'Bash(hc:*)'] : []), ...replyArgs, '--', prompt]
-    : [command];
-  if (profile.lifecycle === 'generic' && /[\s;|&<>$`*?(){}~'"]/.test(command)) {
-    throw new Error('The generic agent needs a direct executable path.');
-  }
-  const result = await hc([...args, '--', ...argv]);
+  const result = await hc([...args, '--', ...agentArgv(profile, command, replyArgs, team, prompt)]);
   if (result.code !== 0) throw new Error('Herdr Core could not launch the agent.');
   const { address } = JSON.parse(result.stdout);
   if (!addressMatches(profile, address)) throw new Error('The terminal is not on the approved machine.');
   return address;
+}
+
+// A first-run check: the same agent, folder and flags as a task, with no task
+// and no pane. `hooks` are Codex's reply hooks, whose review screen a task
+// would meet too; Claude Code takes its hooks without a review.
+export async function startCheck(profile, command, hooks = []) {
+  if (!checkable(profile)) throw new Error('This choice has no first-run check.');
+  const args = ['run', '--json', '--bg', '--no-parent', '--no-notify', '--cwd', profile.folder,
+    '--name', checkName(profile.id), '--label', `${checkLabel}=${profile.id}`];
+  const result = await hc([...args, '--', ...agentArgv(profile, command, profile.lifecycle === 'codex' ? hooks : [])]);
+  if (result.code !== 0) throw new Error('Herdr Core could not launch the agent.');
+  const { address } = JSON.parse(result.stdout);
+  if (!addressMatches(profile, address)) throw new Error('The terminal is not on the approved machine.');
+  return address;
+}
+
+// Only ever a terminal this mod started for a check: the caller read the label.
+export async function endCheck(address) {
+  await hc(['kill', address]).catch(() => null);
+  await hc(['rm', address]).catch(() => null);
 }
 
 export function placeInMain(profile, address, focusExisting = false, ownedSpace) {

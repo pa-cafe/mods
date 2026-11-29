@@ -77,6 +77,22 @@ export function pendingPermission(profile, terminal) {
   return { turn: terminal.turn, at: terminal.status_ms, app: report.app, kind: report.kind, msg: report.msg, text };
 }
 
+// The agent's own one-line reason for an error report (a usage limit, a sign-in
+// that ran out). Sent as one line of plain text; the same characters are
+// refused as in a permission request.
+// Keep the boundary in sync with shared/herdr-desktop.ts in the cafe host.
+export const detailLimit = 200;
+export function agentDetail(terminal) {
+  const report = terminal?.report ?? terminal?.status;
+  if (!report || typeof report !== 'object' || typeof report.msg !== 'string') return null;
+  const text = report.msg.replace(/[\t\r\n]+/g, ' ').trim();
+  if (!text || promptControls.test(text)) return null;
+  if (text.length <= detailLimit) return text;
+  const cut = text.slice(0, detailLimit - 1);
+  // Never end on half of a surrogate pair.
+  return `${/[\ud800-\udbff]$/.test(cut) ? cut.slice(0, -1) : cut}…`;
+}
+
 // The agent's msg is its own one-line summary, not the dialog. Claude Code
 // falls back to a bare label ("permission prompt") when the summary would be
 // cut, and uses the same kind for dialogs whose first option approves more

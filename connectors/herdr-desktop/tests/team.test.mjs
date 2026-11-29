@@ -16,6 +16,7 @@ const sdk = `
   export const knownAgents = async () => [];
   export const exec = async (command, args, options) => { host.execs.push([command, args, options]); return host.exec ? host.exec(command, args, options) : { code: 1, stdout: '' }; };
   export const run = () => null;
+  export const notify = n => { (host.notes ??= []).push(n); return "n1"; };
   export const appHome = () => '/fixture/herdr';
   export const window = () => null;
 `;
@@ -30,7 +31,8 @@ delete globalThis.__herdrTeamTest;
 
 const task = '0f0e0d0c-0b0a-4908-8706-050403020100';
 const socket = '/private/tmp/hc/herdr-core/main.sock';
-const profile = (lifecycle, key = lifecycle) => ({ id: 'profile', on: null, core: 'core', space: 'space', folder: '/work/app', key, lifecycle, run: [key] });
+// `firstRun: 'ready'`: this choice has started cleanly before, so a sync has nothing to record about it.
+const profile = (lifecycle, key = lifecycle) => ({ id: 'profile', on: null, core: 'core', space: 'space', folder: '/work/app', key, lifecycle, run: [key], firstRun: 'ready' });
 const launched = () => ({ code: 0, stdout: JSON.stringify({ address: 't9' }) });
 const argvOf = call => call.slice(call.indexOf('--') + 1);
 const sessionId = '1a2b3c4d-0000-4000-8000-000000000001';
