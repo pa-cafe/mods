@@ -226,6 +226,7 @@ ${iconRules}
 .ctg-card-bar { height:14px; overflow:hidden; border:2.5px solid var(--ink); border-radius:999px; background:#fff; }
 .ctg-card-bar i { display:block; width:calc(var(--ratio,0) * 100%); height:100%; background:var(--gold); }
 .ctg-card-bar.made i { background:#2FBF71; }
+.ctg-aside { min-height:44px; border:3px solid var(--ink); border-radius:14px; background:var(--cream, #FFF8E7); font-size:16px; font-weight:800; }
 .ctg-go { min-height:52px; border:3px solid var(--ink); border-radius:14px; background:var(--pink); font-size:18px; font-weight:900; box-shadow:0 4px 0 var(--ink); }
 .ctg-go:active { transform:translateY(3px); box-shadow:0 1px 0 var(--ink); }
 

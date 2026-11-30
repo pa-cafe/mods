@@ -152,4 +152,8 @@ export const togoMessages = [
   ['{stars} out of 3 stars', '3 顆星裡的 {stars} 顆', '3 颗星里的 {stars} 颗', '星3つ中{stars}つ', '별 3개 중 {stars}개'],
   ['+{coins} tip', '小費 +{coins}', '小费 +{coins}', 'チップ +{coins}', '팁 +{coins}'],
   ['A heart!', '拉出愛心！', '拉出爱心！', 'ハートができた！', '하트 완성!'],
+  ['Cups handed out', '遞出的杯數', '递出的杯数', '手渡した杯数', '건넨 잔 수'],
+  ['Perfect cups', '完美杯', '完美杯', 'パーフェクト', '완벽한 잔'],
+  ['Best season', '最佳一季', '最佳一季', 'ベストシーズン', '최고 시즌'],
+  ['Share this season', '分享這一季', '分享这一季', 'このシーズンをシェア', '이번 시즌 공유하기'],
 ] as const;

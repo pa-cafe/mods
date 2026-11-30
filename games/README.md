@@ -46,6 +46,8 @@ The same file checks every card in `gameCards`: the folder brings the files abov
 
 Every game has a `GameCard` ([`kit/game.ts`](kit/game.ts)), table game or not, and [`index.ts`](index.ts) lists them all in `gameCards`. The cafe reads a game's name, table size, rules version and resident play from its card and keeps no copy of its own.
 
+A game whose card has `score.share` lets a player share a finished game. Its page hands the carrying page a [`Receipt`](kit/receipt.ts) when a game ends: the title, the score's name and the score as the game writes it, an optional ribbon such as a new best, up to four lines of what it counted, the faces at the side and the wash. `drawReceipt` draws every game's receipt the same way, as one 1600×900 picture, so a new game brings the facts and not a picture of its own. BARISTA BLAST!! keeps the bill it draws itself.
+
 `card.version` is the rules version a new match or run is played under. Raise it with any change that could make a recorded match play out differently. A game that keeps recorded runs keeps every older version too:
 
 1. Copy the live rules file to `v<old>.ts` and put the `FROZEN` header on it. A frozen file is never edited again, not even to fix a bug: a fix is a new version.
