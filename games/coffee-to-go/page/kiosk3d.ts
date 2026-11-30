@@ -125,7 +125,8 @@ export class Kiosk {
     for (let at = 0; at < count; at++) {
       const x = (at - (count - 1) / 2) * slat, mat = stripes[at % 2];
       const roof = new THREE.Mesh(own(new THREE.BoxGeometry(slat, 0.03, 0.82)), mat); roof.position.set(x, 2.58, WALL - 0.37); roof.rotation.x = -lean; roof.castShadow = true; roof.receiveShadow = true;
-      const hem = new THREE.Mesh(own(new THREE.BoxGeometry(slat, 0.2, 0.03)), mat); hem.position.set(x, 2.31, WALL - 0.76); hem.castShadow = true;
+      // The hem reaches up into the roof's outer edge (its underside is at about 2.43), so no sky shows between them.
+      const hem = new THREE.Mesh(own(new THREE.BoxGeometry(slat, 0.24, 0.03)), mat); hem.position.set(x, 2.33, WALL - 0.76); hem.castShadow = true;
       group.add(roof, hem);
     }
     const edge = material(CARD), face = own(new THREE.MeshBasicMaterial({ map: own(board()) }));

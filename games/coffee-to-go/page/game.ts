@@ -14,9 +14,10 @@ import { t, type TextKey } from './i18n.ts';
 import { cupLook, type CupLook } from './look.ts';
 import type { Picture, Queued, Spot } from './picture.ts';
 import { chooseSound, openSound, soundOn, type Cue } from './sound.ts';
+import { assistOn, chooseAssist } from './assist.ts';
 import { installStyle } from './style.ts';
 import { ticketOf, type Step } from './ticket.ts';
-import { buildUi, setRail, type RailEntry, cupNote, dayOf, flyCoins, hideBanner, hideScrim, markText, orderSays, paySays, setHud, setLabels, setMeter, setSound, setTicket, setTill, showBanner, showCard, showRecipes, showVerdict, syncBench, weatherGlyph, type Card, type Ui } from './ui.ts';
+import { buildUi, setRail, type RailEntry, cupNote, dayOf, flyCoins, hideBanner, hideScrim, markText, orderSays, paySays, setHud, setLabels, setAssist, setCue, setMeter, setSound, setTicket, setTill, showBanner, showCard, showRecipes, showVerdict, syncBench, weatherGlyph, type Card, type Ui } from './ui.ts';
 
 const BEST = 'coffee-to-go-best';
 const STEP_MS = 1000 / T.hz;
@@ -28,8 +29,12 @@ const VERDICT_MS = 2600, ASIDE_MS = 1500, BANNER_MS = 1800;
 const EVENING_AFTER = 12;
 /** The longest a frame may count for, so a tab that comes back does not get the whole time it was away as one lump. */
 const FRAME_MAX = 250;
-/** The marker over the milk swings from side to side once in this long, and gives up after this long. */
-const SWING_MS = 1150, SWING_MAX = 7000;
+/**
+ * The marker over the milk swings from side to side once in this long, at an even speed, and gives up after this long. Even,
+ * not a sine: a sine is fastest through the middle, just where the heart is, and left about 80 ms to stop it there.
+ */
+export const SWING_MS = 1600;
+const SWING_MAX = 9600;
 /** How near the middle the marker must stop for a heart, and for a blob. The middle is 0 and the ends are 1. */
 const HEART = 0.22, BLOB = 0.6;
 
@@ -101,7 +106,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   /** How far through the day the picture's light was last told, in hundredths. */
   let toldLight = -1;
   let locale = togoHost().locale();
-  let heard = soundOn();
+  let heard = soundOn(), assisted = assistOn();
   const sound = openSound(() => heard);
   const shown = { stage: '', day: 0, hud: '', cup: undefined as Cup | null | undefined, bench: '', ticket: '', paying: undefined as Paying | null | undefined, more: -1, quiet: false, hint: '', rail: '', hand: '', shelf: '', look: null as CupLook | null };
   /** What the picture was last told, so it hears only what changed. */
@@ -388,7 +393,12 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   }
 
   // Latte art: one press sets the marker swinging over the milk, and the next stops it. The nearer the middle, the better the heart.
-  const swingAt = (now: number) => swing === null ? 0 : Math.sin((now - swing) / SWING_MS * Math.PI * 2);
+  /** Where the marker is, from -1 to 1: it sets out from the middle to the right, as a triangle wave. */
+  const swingAt = (now: number) => {
+    if (swing === null) return 0;
+    const phase = ((now - swing) / SWING_MS) % 1;
+    return phase < 0.25 ? phase * 4 : phase < 0.75 ? 2 - phase * 4 : phase * 4 - 4;
+  };
   function stopSwing() { if (swing === null) return; swing = null; ui.swing.hidden = true; shown.bench = ''; }
   ui.art.addEventListener('click', () => {
     const now = performance.now();
@@ -399,6 +409,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     dispatch({ action: 'art', quality });
   });
 
+  ui.assist.addEventListener('click', () => { assisted = !assisted; chooseAssist(assisted); setAssist(ui, assisted); shown.hint = '\n'; sync(); });
   ui.sound.addEventListener('click', () => { heard = !heard; chooseSound(heard); setSound(ui, heard); if (!heard) sound.pour(false); else sound.play('coin'); });
 
   // The recipes go over the game, and the clock waits while they are read. Escape and their own button put them away.
@@ -498,21 +509,23 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   }
 
   /** What the barista should do next, in words, and how it should look: a plain nudge, a mistake, or the last step. */
-  function nextStep(steps: readonly Step[] | null, cup: Cup | null, ready: number, last: string): [string, 'do' | 'bad' | 'go'] {
-    if (swing !== null) return [t('Stop the marker in the middle to pour a heart.'), 'do'];
-    if (cup && spilled(cup)) return [t('It spilled. Toss it and start again.'), 'bad'];
-    if (!steps) return [ready ? t('Give them the bag with number {number}.', { number: ready }) : '', 'go'];
-    if (steps.some(step => step.state === 'wrong')) return [t('That is not what they asked for. Toss it and start again.'), 'bad'];
+  /** What the barista should do next: in words, how it should look (a plain nudge, a mistake, or the last step), and the button that does it. */
+  function nextStep(steps: readonly Step[] | null, cup: Cup | null, ready: number, last: string): [string, 'do' | 'bad' | 'go', HTMLButtonElement | null] {
+    if (swing !== null) return [t('Stop the marker in the middle to pour a heart.'), 'do', ui.art];
+    if (cup && spilled(cup)) return [t('It spilled. Toss it and start again.'), 'bad', ui.toss];
+    if (!steps) return [ready ? t('Give them the bag with number {number}.', { number: ready }) : '', 'go', ready ? ui.hand : null];
+    if (steps.some(step => step.state === 'wrong')) return [t('That is not what they asked for. Toss it and start again.'), 'bad', ui.toss];
     const next = cup?.lid ? undefined : steps.find(step => step.state === 'todo');
-    if (!next) return [last, 'go'];
+    if (!next) return [last, 'go', ui.hand];
     switch (next.kind) {
-      case 'cup': return [t(next.temp === 'hot' ? 'Take a hot cup.' : 'Take an iced cup.'), 'do'];
-      case 'dripper': return [t('Put the dripper on the cup.'), 'do'];
-      case 'shots': return [t('Tap Espresso once for each shot.'), 'do'];
-      case 'pumps': return [t('Tap the bottle once for each pump.'), 'do'];
-      case 'pour': return [t(next.want > 1 ? 'Pour to a band, let go, and let it rest. Three times.' : 'Hold a pour button until the drink is in the pink band, then let go.'), 'do'];
-      case 'lid': return [t('Put the lid on.'), 'do'];
-      default: return ['', 'do'];
+      case 'cup': return [t(next.temp === 'hot' ? 'Take a hot cup.' : 'Take an iced cup.'), 'do', ui.cups.get(next.temp) ?? null];
+      case 'dripper': return [t('Put the dripper on the cup.'), 'do', ui.dripper];
+      case 'shots': return [t('Tap Espresso once for each shot.'), 'do', ui.shot];
+      case 'pumps': return [t('Tap the bottle once for each pump.'), 'do', ui.pumps.get(next.syrup) ?? null];
+      case 'pour': return [t(next.want > 1 ? 'Pour to a band, let go, and let it rest. Three times.' : 'Hold a pour button until the drink is in the pink band, then let go.'), 'do', ui.pours.get(next.liquid) ?? null];
+      case 'lid': return [t('Put the lid on.'), 'do', ui.lid];
+      case 'art': return ['', 'do', ui.art];
+      default: return ['', 'do', null];
     }
   }
 
@@ -570,7 +583,10 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     const ready = frontRider && frontRider.number && (now!.trays[guest!.index]?.length ?? 0) >= frontRider.orders.length ? frontRider.number : 0;
     const ticket = steps ? JSON.stringify(steps) : note;
     if (ticket !== shown.ticket) { shown.ticket = ticket; setTicket(ui, steps, note, locale); }
-    const [hint, tone] = nextStep(steps, cup, ready, `${handing}!`);
+    // With assist off, nothing says or lights what comes next.
+    const [said, tone, cue] = assisted && shift.stage === 'serving' && !paying ? nextStep(steps, cup, ready, `${handing}!`) : ['', 'do' as const, null];
+    setCue(ui, cue, tone);
+    const hint = said;
     if (hint !== shown.hint) { shown.hint = hint; ui.hint.hidden = !hint; ui.hint.textContent = hint; ui.hint.dataset.tone = tone; }
     const more = now ? Math.max(0, now.line.length - 3) : 0;
     if (more !== shown.more) { shown.more = more; ui.more.hidden = !more; ui.more.textContent = more ? t('{count} more waiting', { count: more }) : ''; }
@@ -622,6 +638,9 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   };
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
   observer?.observe(ui.view);
+  // A bubble whose words grow to a second line is measured again, so it still clears the HUD and the head.
+  const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { bubble.stale = thanks.stale = true; bubble.x = thanks.x = NaN; }) : null;
+  sized?.observe(ui.bubble); sized?.observe(ui.thanks);
   measure();
 
   /** Takes the picture the page opened and tells it all it has missed. */
@@ -635,7 +654,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   void Promise.resolve((options.picture ?? openScene)(ui.view)).then(next => { if (next) attach(next); }, () => {});
 
   calm();
-  setLabels(ui, locale); setSound(ui, heard);
+  setLabels(ui, locale); setSound(ui, heard); setAssist(ui, assisted);
   enter();
   showStageCard();
   sync();
@@ -645,7 +664,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   return {
     pause(on) { paused = on; if (on) { stopPour(); stopSwing(); } else last = 0; },
     dispose() {
-      disposed = true; cancelAnimationFrame(raf); observer?.disconnect(); reduce?.removeEventListener?.('change', calm);
+      disposed = true; cancelAnimationFrame(raf); observer?.disconnect(); sized?.disconnect(); reduce?.removeEventListener?.('change', calm);
       sound.dispose(); picture.dispose(); picture = blank;
       root.replaceChildren();
     },

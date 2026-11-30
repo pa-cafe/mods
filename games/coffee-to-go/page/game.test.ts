@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { drinkOf, liquids, syrups, type LiquidId, type Order } from '../drinks.ts';
 import { planDay, togoTuning as T, type Cup } from '../rules.ts';
 import { installTogoHost } from './host.ts';
-import { playTogo, type TogoGame } from './game.ts';
+import { playTogo, SWING_MS, type TogoGame } from './game.ts';
 import type { Picture, Queued } from './picture.ts';
 
 let root: HTMLElement, game: TogoGame, seed = 7;
@@ -233,12 +233,25 @@ describe('COFFEE TO GO page', () => {
     expect(button('Latte art').textContent).toBe('Stop!');
     expect(button('Lid').disabled).toBe(true);
     // One whole swing brings the marker back to the middle.
-    vi.advanceTimersByTime(1150);
+    vi.advanceTimersByTime(SWING_MS);
     press(button('Latte art'));
     frame();
     expect($('.ctg-swing').hidden).toBe(true);
     expect(scene.told.bench.at(-1)?.cup?.art).toBe(2);
     expect(button('Latte art').disabled).toBe(true);
+  });
+
+  it('gives a heart to a stop that is a little late, as the marker moves at an even speed', async () => {
+    await settle();
+    press(button('Open the window'));
+    press(button('Hot cup'));
+    hold('milk', 1000);
+    press(button('Latte art'));
+    // 80 ms past the middle is still a heart: the heart spans 88 ms either side of it. The old sine was at 0.42 by then.
+    vi.advanceTimersByTime(SWING_MS / 2 + 80);
+    press(button('Latte art'));
+    frame();
+    expect(scene.told.bench.at(-1)?.cup?.art).toBe(2);
   });
 
   it('pours a blob when the marker is stopped at the side', async () => {
@@ -247,7 +260,7 @@ describe('COFFEE TO GO page', () => {
     press(button('Hot cup'));
     hold('milk', 1000);
     press(button('Latte art'));
-    vi.advanceTimersByTime(1150 / 4);
+    vi.advanceTimersByTime(SWING_MS / 4);
     press(button('Latte art'));
     frame();
     expect(scene.told.bench.at(-1)?.cup?.art).toBe(0);
@@ -321,6 +334,23 @@ describe('COFFEE TO GO page', () => {
     frame();
     expect(button('Hot cup').textContent).toBe('Hot cup');
     expect($('.ctg-says').textContent).toBe('Hot Americano, 1 shot, no syrup.');
+  });
+
+  it('lights the one button to press next while assist is on, and nothing when it is off', () => {
+    const lit = () => [...root.querySelectorAll<HTMLElement>('[data-cue]')].map(node => `${node.getAttribute('aria-label') ?? node.textContent}:${node.dataset.cue}`);
+    press(button('Open the window')); untilGuest();
+    const order = planDay(seed, 1, 0)[0].orders[0], recipe = drinkOf(order.drink);
+    expect(lit()).toEqual([`${order.temp === 'hot' ? 'Hot cup' : 'Iced cup'}:do`]);
+    press(button(order.temp === 'hot' ? 'Hot cup' : 'Iced cup')); frame();
+    expect(lit()).toEqual([order.shots ? 'Espresso:do' : order.pumps ? `${syrups[recipe.syrup].name.en}:do` : `${liquids[recipe.liquid].name.en}:do`]);
+    // A cup that is not what was asked lights the bin, in red.
+    for (let shot = 0; shot <= order.shots + 1; shot++) press(button('Espresso'));
+    frame();
+    expect(lit()).toEqual(['Toss:bad']);
+    press(button('Recipes')); press(button('Assist: light the next button'));
+    expect([button('Assist: light the next button').getAttribute('aria-pressed'), lit(), $('.ctg-hint').hidden]).toEqual(['false', [], true]);
+    game.dispose(); open();
+    expect(root.querySelector('.ctg')!.hasAttribute('data-assist')).toBe(false);
   });
 
   it('keeps the sound in the recipes, and remembers that it was turned off', () => {
