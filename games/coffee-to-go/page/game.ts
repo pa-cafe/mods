@@ -1,6 +1,8 @@
 // COFFEE TO GO in the browser. It owns one shift of the rules, turns real time into `tick` moves and the player's hands
 // into the other moves, and tells the picture what the shift holds. Nothing here decides who is right: `judge` does.
 // What this file keeps is the pace: when the clock runs, when a card waits for a tap, how long a verdict stays.
+import type { Receipt } from '../../kit/receipt.ts';
+import { togoReceipt } from './receipt.ts';
 import { days } from '../days.ts';
 import { tools, type LiquidId, type ToolId } from '../drinks.ts';
 import { guests } from '../guests.ts';
@@ -32,12 +34,14 @@ const SWING_MS = 1150, SWING_MAX = 7000;
 const HEART = 0.22, BLOB = 0.6;
 
 /** `seed` and `log` are the whole game: the cafe plays them again under rules `version` to score it, and reads nothing else. */
-export type TogoResult = { total: number; record: boolean; version: number; seed: number; log: string };
+export type TogoResult = { total: number; record: boolean; version: number; seed: number; log: string; receipt: Receipt };
 export type TogoOptions = {
   /** The five days are over. `record` is true when the total beats the best this browser has kept. */
   ended?(result: TogoResult): void;
   /** Opens the picture on the game's canvas. By default, the three.js scene, where the browser has WebGL; where it has none, or this returns nothing, the game goes on without a picture. */
   picture?(canvas: HTMLCanvasElement): Picture | null | Promise<Picture | null>;
+  /** The closing card offers to share the season when this is given: the carrying page decides where it goes. A phone opens its share sheet only on the press itself, so draw `ended`'s receipt before it comes. */
+  share?(receipt: Receipt): void;
   /** Who comes and what they ask for is drawn from this. By default, a new number for every game. */
   seed?(): number;
 };
@@ -175,6 +179,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
             ...(shift.book.spent ? [[t('Spent on the shop'), t('{coins} coins', { coins: shift.book.spent })] as [string, string]] : []),
           ],
           notes: [t('Best total {coins}', { coins: best })],
+          ...(options.share ? { aside: { label: t('Share this season'), run: () => options.share!(receiptOf()) } } : {}),
           action: t('Play again'),
         };
       default: return null;
@@ -212,11 +217,13 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     }
   }
 
+  const receiptOf = () => togoReceipt(shift, best, record);
+
   function finish() {
     const total = shift.book.till;
     record = total > best;
     if (record) { best = total; writeBest(total); }
-    options.ended?.({ total, record, version: TOGO_VERSION, seed: drawn, log: played.code() });
+    options.ended?.({ total, record, version: TOGO_VERSION, seed: drawn, log: played.code(), receipt: receiptOf() });
   }
 
   /** Called whenever a new day's opening card goes up: nobody is in the street, and the weather is the day's. */

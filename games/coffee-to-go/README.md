@@ -57,6 +57,10 @@ It has no pictures of its own. The guests and the street are BARISTA BLAST!!'s, 
 - **The till.** A guest pays by card, or hands over cash, and then the change is counted out in coins of 100, 10 and 5 and handed over. The till shows the price, the cash and what has been counted, not what the change comes to: that sum is the barista's. Change that comes short and the guest asks for the rest; change past what was owed is gone from the till. Either ends the run of perfect cups. Only the guest at the front of the line waits, and one who is paying has their cup, so nobody's patience runs at the till.
 - **The shop.** After closing, what is in the till can buy upgrades, once each: an awning (guests wait a quarter longer), marked cups (a wider band to pour to), a neon sign (tips a quarter bigger) and string lights (a fever one perfect cup sooner). The total at the end counts everything taken in, whatever was spent.
 
+## Sharing a season
+
+When a season ends, `ended` carries the season as a [`Receipt`](../kit/receipt.ts): the takings, days that made the goal, cups, perfect cups and the best season, with Muse and Claude at the side. The closing card offers "Share this season" when the carrying page passes `share`, and the page draws the picture with the kit's `drawReceipt`.
+
 ## The board
 
 The rules draw everything from the seed and change only through `stepTogo`, so a seed and the moves are the whole game. The page writes every move that changed the game into a tape, joining ticks in a row, and pours of one liquid in a row, where that plays the same. When the season is over, `ended` hands the page that carries the game the rules version, the seed and the log. A day of good play writes about a thousand characters (measured over six days in Chromium); a log may be 32,000.

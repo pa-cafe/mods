@@ -324,6 +324,8 @@ export type Card = {
   bar?: number;
   /** What the till can buy tonight. */
   shop?: { purse: number; items: readonly ShopItem[]; buy(upgrade: UpgradeId): void };
+  /** A second, quieter button beside the way on. */
+  aside?: { label: string; run(): void };
 };
 export type ShopItem = { id: UpgradeId; name: string; does: string; price: number; owned: boolean };
 /** A card over the whole game. Its one button is the only way on, and it takes the keyboard's focus. */
@@ -343,9 +345,15 @@ export function showCard(ui: Ui, card: Card, onAction: () => void) {
     ...(card.rows ? [h('dl', { class: 'ctg-card-rows' }, ...card.rows.map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value))))] : []),
     ...(card.shop ? [shopOf(card.shop)] : []),
     ...(card.notes ?? []).map(note => h('p', { class: 'ctg-card-note' }, note)),
+    ...(card.aside ? [asideOf(card.aside)] : []),
     go);
   ui.scrim.replaceChildren(panel); ui.scrim.hidden = false;
   go.focus({ preventScroll: true });
+}
+function asideOf(aside: NonNullable<Card['aside']>) {
+  const quiet = button('ctg-aside', aside.label);
+  quiet.addEventListener('click', aside.run);
+  return quiet;
 }
 function shopOf(shop: NonNullable<Card['shop']>) {
   const items = shop.items.map(item => {
