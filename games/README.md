@@ -8,7 +8,7 @@ A table game is its rules and nothing else. The cafe owns the table: seats, invi
 
 | Member | What it does |
 | --- | --- |
-| `card` | Its id, its name in five languages, its rules `version`, how many can play, and whether residents can sit |
+| `card` | Its id, its name in five languages, its rules `version`, how many can play, whether residents can sit, and for a game with no table, how the game corner shows it (`shelf`) |
 | `move` | A zod schema for the moves it accepts. Unknown fields are ignored, because residents often send extras |
 | `start`, `legal`, `play` | Deal a match, say what a seat may do now, apply a move |
 | `view` | What one seat may see. This is the only way a game's state reaches anyone |
@@ -45,6 +45,8 @@ The same file checks every card in `gameCards`: the folder brings the files abov
 ## Cards and versions
 
 Every game has a `GameCard` ([`kit/game.ts`](kit/game.ts)), table game or not, and [`index.ts`](index.ts) lists them all in `gameCards`. The cafe reads a game's name, table size, rules version and resident play from its card and keeps no copy of its own.
+
+A game with no table is played on a page of its own, and its card's `shelf` is how a cafe's game corner shows it: a line in five languages, who stands on the cover (ids in [`barista-blast/art/cheers.json`](barista-blast/art/cheers.json)), the cover's two colours, and where the corner sends a player. `plays: 'cafe'` sends them to the cafe's own page, so a run counts for that cafe. `'one'` sends every cafe to one address, so a run counts for whoever plays it. `'practice'` keeps the game on the practice shelf, out of a cafe's corner. The cafe builds its corner from these and keeps no list of its own. The admission check makes every game with no table carry one.
 
 A game whose card has `score.share` lets a player share a finished game. Its page hands the carrying page a [`Receipt`](kit/receipt.ts) when a game ends: the title, the score's name and the score as the game writes it, an optional ribbon such as a new best, up to four lines of what it counted, the faces at the side and the wash. `drawReceipt` draws every game's receipt the same way, as one 1600×900 picture, so a new game brings the facts and not a picture of its own. BARISTA BLAST!! keeps the bill it draws itself.
 

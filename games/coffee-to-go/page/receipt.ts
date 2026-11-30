@@ -4,8 +4,6 @@ import type { Shift } from '../rules.ts';
 import { togoHost } from './host.ts';
 import { t } from './i18n.ts';
 
-/** Who stands on the season's receipt, and its wash: the game corner's cover. */
-const FACES = ['muse', 'claude'], TINT = ['#c98b5a', '#3b2418'] as const;
 
 /** A season as the receipt every game shares: what the closing card counts, in the player's language. */
 export function togoReceipt(shift: Shift, best: number, record: boolean): Receipt {
@@ -21,6 +19,7 @@ export function togoReceipt(shift: Shift, best: number, record: boolean): Receip
       [t('Perfect cups'), String(handed.filter(served => served.verdict.stars === 3).length)],
       [t('Best season'), best.toLocaleString(locale)],
     ],
-    faces: FACES, tint: TINT,
+    // Who stands on the receipt, and its wash: the game corner's cover.
+    faces: togoCard.shelf.cover, tint: togoCard.shelf.tint,
   };
 }
