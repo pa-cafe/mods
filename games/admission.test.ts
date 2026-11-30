@@ -6,6 +6,8 @@ import { gameCards, tableGames } from './index.ts';
 import type { GameCard } from './kit/game.ts';
 import { playInput, playLimits, rescore } from './kit/play.ts';
 import { admit } from './kit/playout.ts';
+import cheers from './barista-blast/art/cheers.json';
+import { locales } from '../locales.ts';
 
 it.each(Object.values(tableGames))('$card.id passes the admission check at every table size it allows', (game) => {
   const { min, max } = game.card.players;
@@ -30,12 +32,26 @@ describe.each(cards)('$id brings what every game brings', (card) => {
     expect(parseSkillFrontmatter(files[`${folder}/skill.md`])?.name).toBe(card.id);
   });
 
+  it.runIf(Boolean(card.shelf))('stands on the game corner with a line in every language, a cover of known faces and a wash', () => {
+    const shelf = card.shelf!;
+    for (const locale of locales) expect(shelf.pitch[locale]?.trim(), locale).toBeTruthy();
+    expect(shelf.cover.length).toBeGreaterThanOrEqual(1);
+    expect(shelf.cover.length).toBeLessThanOrEqual(3);
+    for (const face of shelf.cover) expect(Object.keys(cheers), face).toContain(face);
+    for (const colour of shelf.tint) expect(colour).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+
   it.runIf(Boolean(card.play))('can be played as code: a sample bot, tools, and its own version among those it replays', () => {
     expect(has(`${folder}/examples/bot.js`)).toBe(true);
     expect(has(`${folder}/tools/verify.ts`)).toBe(true);
     expect(has(`${folder}/tools/replay.ts`)).toBe(true);
     expect(card.play!.versions[card.version]).toBeDefined();
   });
+});
+
+// A game with no table is played on a page of its own, and a page nobody can reach from a corner is a game nobody finds.
+it.each(cards.filter(card => !(card.id in tableGames)))('$id says how the game corner shows it', (card) => {
+  expect(card.shelf).toBeDefined();
 });
 
 const playable = cards.filter((card) => card.play);

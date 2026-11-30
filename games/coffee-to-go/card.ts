@@ -14,4 +14,10 @@ export const togoCard = {
     max: TOGO_SCORE_MAX,
     share: true,
   },
+  shelf: {
+    pitch: { 'zh-TW': '聽完點單、做好飲料，從窗口遞出去。', 'zh-CN': '听完点单、做好饮品，从窗口递出去。', ja: '注文を聞いて、ドリンクを作って、窓から手渡そう。', ko: '주문을 듣고 음료를 만들어 창문으로 건네세요.', en: 'Take the order, pour the drink, and hand it out of the window.' },
+    cover: ['muse', 'claude'],
+    tint: ['#c98b5a', '#3b2418'],
+    plays: 'one',
+  },
 } satisfies GameCard;
