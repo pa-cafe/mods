@@ -323,12 +323,14 @@ describe('COFFEE TO GO page', () => {
     expect($('.ctg-says').textContent).toBe('Hot Americano, 1 shot, no syrup.');
   });
 
-  it('remembers that the sound was turned off', () => {
-    expect(button('Sound').getAttribute('aria-pressed')).toBe('true');
+  it('keeps the sound in the recipes, and remembers that it was turned off', () => {
+    const sound = () => { press(button('Open the window')); press(button('Recipes')); return button('Sound'); };
+    expect($('.ctg-hud').querySelector('.ctg-sound')).toBeNull();
+    expect(sound().getAttribute('aria-pressed')).toBe('true');
     press(button('Sound'));
     expect(button('Sound').getAttribute('aria-pressed')).toBe('false');
     game.dispose(); open();
-    expect(button('Sound').getAttribute('aria-pressed')).toBe('false');
+    expect(sound().getAttribute('aria-pressed')).toBe('false');
   });
 
   it('puts the cups of one guest in the carrier, and hands them out together', async () => {
