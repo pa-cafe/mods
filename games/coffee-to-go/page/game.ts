@@ -436,7 +436,9 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     if (!mode) { if (at.mode) { at.el.hidden = true; at.mode = ''; } return; }
     if (at.mode !== mode) { if (!at.mode) at.el.hidden = false; at.el.classList.toggle('docked', mode === 'docked'); at.mode = mode; at.stale = true; at.x = NaN; }
     if (at.stale) { at.w = at.el.offsetWidth; at.h = at.el.offsetHeight; at.stale = false; }
-    const left = Math.min(Math.max(spot.x, at.w / 2 + 8), viewWidth - at.w / 2 - 8), x = Math.round(mode === 'docked' ? viewWidth / 2 : left), y = Math.round(mode === 'docked' ? at.h + 8 : spot.y - 12);
+    // The day and the clock sit over the top of the window: a bubble stays under them.
+    const top = ui.hud.offsetTop + ui.hud.offsetHeight;
+    const left = Math.min(Math.max(spot.x, at.w / 2 + 8), viewWidth - at.w / 2 - 8), x = Math.round(mode === 'docked' ? viewWidth / 2 : left), y = Math.round(mode === 'docked' ? top + at.h + 8 : Math.max(spot.y - 12, top + at.h + 4));
     if (x === at.x && y === at.y) return;
     at.x = x; at.y = y;
     at.el.style.setProperty('--x', `${x}px`); at.el.style.setProperty('--y', `${y}px`);

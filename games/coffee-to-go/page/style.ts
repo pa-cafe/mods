@@ -31,16 +31,19 @@ const iconRules = Object.entries(icons).map(([name, body]) => `.ctg-icon-${name}
 
 const css = `
 .ctg { --ink:#263F35; --cream:#FFF8E7; --pink:#FF5C8A; --mint:#6BFFD8; --gold:#FFC83D; --bean:#8A5A3C; --espresso:#3B2418; --red:#E0572F;
-  position:relative; box-sizing:border-box; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(150px,1fr) auto; gap:8px; width:100%; height:100%; min-height:0; overflow:auto;
+  position:relative; box-sizing:border-box; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(150px,1fr) auto; gap:8px; width:100%; height:100%; min-height:0; overflow:auto;
   padding:8px 10px calc(8px + env(safe-area-inset-bottom)); color:var(--ink); background:#2E2520; font:600 14px/1.25 var(--house-font, system-ui, sans-serif); }
 .ctg *, .ctg *::before, .ctg *::after { box-sizing:border-box; }
 .ctg button { word-break:auto-phrase; text-wrap:balance; font:inherit; color:inherit; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
 .ctg button:focus-visible { outline:3px solid var(--pink); outline-offset:2px; }
 
-.ctg-hud { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.ctg-hud-left { display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-width:0; }
+/* Over the top of the window, so the picture keeps the whole height. Only its button takes a touch. */
+.ctg-hud { position:absolute; left:6px; right:6px; top:6px; z-index:3; display:flex; align-items:center; justify-content:space-between; gap:8px; pointer-events:none; }
+.ctg-hud .ctg-top { pointer-events:auto; }
+.ctg-hud .ctg-chip { box-shadow:0 2px 0 rgba(38,63,53,.35); }
+.ctg-hud-left { display:flex; align-items:center; gap:5px; min-width:0; overflow-x:auto; scrollbar-width:none; }
 .ctg-hud-right { display:flex; align-items:center; gap:6px; flex:none; }
-.ctg-chip { display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:0 12px; border:2.5px solid var(--ink); border-radius:999px; background:var(--cream); font-weight:800; white-space:nowrap; }
+.ctg-chip { flex:none; display:inline-flex; align-items:center; gap:4px; min-height:32px; padding:0 9px; border:2.5px solid var(--ink); border-radius:999px; background:var(--cream); font-weight:800; white-space:nowrap; }
 .ctg-chip b { font-weight:900; }
 .ctg-chip[hidden] { display:none; }
 /* The day's takings against its goal: the chip fills from the left as the till does. */
@@ -67,7 +70,7 @@ const css = `
 .ctg-clock.over { background:var(--gold); }
 @media (prefers-reduced-motion: reduce) { .ctg-clock.low { animation:none; } }
 @keyframes ctg-bump { 0% { transform:scale(1); } 40% { transform:scale(1.14); } 100% { transform:scale(1); } }
-.ctg-top { min-width:44px; min-height:44px; padding:0 12px; border:2.5px solid var(--ink); border-radius:999px; background:var(--gold); font-weight:800; box-shadow:0 3px 0 var(--ink); }
+.ctg-top { min-width:40px; min-height:40px; padding:0 12px; border:2.5px solid var(--ink); border-radius:999px; background:var(--gold); font-weight:800; box-shadow:0 3px 0 var(--ink); }
 .ctg-top:active { transform:translateY(2px); box-shadow:0 1px 0 var(--ink); }
 .ctg-sound { padding:0; background:var(--cream); }
 
@@ -84,8 +87,8 @@ const css = `
 .ctg-ring { position:absolute; right:-10px; top:-10px; width:22px; height:22px; border:2.5px solid var(--ink); border-radius:50%; background:conic-gradient(var(--tone,#2FA36B) calc(var(--ratio,1) * 360deg), var(--cream) 0); }
 .ctg-bubble.late .ctg-ring { animation:ctg-late .6s ease-in-out infinite alternate; }
 @keyframes ctg-late { from { transform:scale(1); } to { transform:scale(1.25); } }
-.ctg-quiet { position:absolute; left:10px; top:10px; padding:4px 10px; border:2px solid var(--ink); border-radius:999px; background:var(--cream); font-size:12px; font-weight:800; }
-.ctg-more { position:absolute; left:10px; top:10px; padding:4px 10px; border:2px solid var(--ink); border-radius:999px; background:var(--cream); font-size:12px; font-weight:800; }
+.ctg-quiet { position:absolute; left:10px; top:52px; padding:4px 10px; border:2px solid var(--ink); border-radius:999px; background:var(--cream); font-size:12px; font-weight:800; }
+.ctg-more { position:absolute; left:10px; top:52px; padding:4px 10px; border:2px solid var(--ink); border-radius:999px; background:var(--cream); font-size:12px; font-weight:800; }
 .ctg-verdict { position:absolute; left:8px; right:8px; bottom:8px; z-index:3; display:flex; flex-wrap:wrap; align-items:center; gap:3px 10px; padding:6px 10px; border:3px solid var(--ink); border-radius:14px; background:var(--cream); box-shadow:0 3px 0 var(--ink); pointer-events:none; animation:ctg-pop .25s ease-out; }
 .ctg-verdict > * { flex:none; }
 .ctg-verdict-line { padding:1px 8px; border-radius:999px; background:rgba(138,90,60,.14); }
@@ -119,12 +122,15 @@ const css = `
 @media (prefers-reduced-motion: reduce) { .ctg-order.calling { animation:none; box-shadow:0 3px 0 var(--ink), 0 0 0 4px rgba(224,87,47,.7); } }
 @keyframes ctg-pop { from { opacity:0; transform:translateY(-6px) scale(.96); } to { opacity:1; transform:none; } }
 
-.ctg-bench { padding:8px; border:3px solid var(--ink); border-radius:18px; background:var(--cream); }
-.ctg-make, .ctg-till { display:grid; gap:6px; }
+.ctg-bench { padding:6px; border:3px solid var(--ink); border-radius:18px; background:var(--cream); }
+.ctg-make, .ctg-till { display:grid; gap:5px; }
 .ctg[data-paying] .ctg-make, .ctg:not([data-paying]) .ctg-till { display:none; }
 .ctg-row { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:4px; }
-.ctg-btn { position:relative; display:inline-flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; min-height:46px; padding:3px 4px; border:2.5px solid var(--ink); border-radius:12px; background:#fff; font-size:13px; font-weight:800; line-height:1.1; text-align:center; box-shadow:0 3px 0 var(--ink); }
-.ctg-icon { flex:none; width:24px; height:24px; background:center / contain no-repeat; }
+.ctg-btn { position:relative; display:inline-flex; flex-direction:row; align-items:center; justify-content:center; gap:5px; min-height:42px; padding:3px 6px; border:2.5px solid var(--ink); border-radius:12px; background:#fff; font-size:13px; font-weight:800; line-height:1.1; text-align:center; box-shadow:0 3px 0 var(--ink); }
+/* A row of four or more is too narrow for the picture beside the word: there it stands above it. */
+.ctg-row:has(> .ctg-btn:not([hidden]) ~ .ctg-btn:not([hidden]) ~ .ctg-btn:not([hidden]) ~ .ctg-btn:not([hidden])) > .ctg-btn { flex-direction:column; gap:1px; padding:3px 2px; font-size:12px; overflow-wrap:anywhere; }
+.ctg-btn > span { min-width:0; overflow-wrap:anywhere; }
+.ctg-icon { flex:none; width:22px; height:22px; background:center / contain no-repeat; }
 ${iconRules}
 .ctg-btn[hidden], .ctg-coin[hidden], .ctg-take[hidden] { display:none; }
 .ctg-btn:active:not(:disabled), .ctg-pour.on, .ctg-coin:active:not(:disabled) { transform:translateY(2px); box-shadow:0 1px 0 var(--ink); }
@@ -136,7 +142,7 @@ ${iconRules}
 .ctg-pump-sugar { background:#FFF1C4; }
 .ctg-pump-caramel { background:#F6CF9A; }
 .ctg-pump-chocolate { background:#D9B8A3; }
-.ctg-pour { min-height:58px; font-size:14px; touch-action:none; }
+.ctg-pour { min-height:48px; font-size:14px; touch-action:none; }
 .ctg-pour-water { background:#D6EEF9; }
 .ctg-pour-milk { background:#FFFDF6; }
 .ctg-pour-brew { background:#C9B5A6; }
@@ -145,7 +151,7 @@ ${iconRules}
 /* On the corner, so a count never widens a button that four share a row with. */
 .ctg-count { position:absolute; top:-8px; right:-5px; z-index:1; display:grid; place-items:center; min-width:24px; height:22px; padding:0 5px; border:2px solid var(--cream); border-radius:999px; background:var(--ink); color:#fff; font-size:12px; font-weight:900; animation:ctg-bump .22s ease-out; }
 .ctg-count[hidden] { display:none; }
-.ctg-hand { min-height:52px; border:3px solid var(--ink); border-radius:14px; background:var(--pink); font-size:18px; font-weight:900; box-shadow:0 4px 0 var(--ink); }
+.ctg-hand { min-height:48px; border:3px solid var(--ink); border-radius:14px; background:var(--pink); font-size:18px; font-weight:900; box-shadow:0 4px 0 var(--ink); }
 .ctg-hand:active:not(:disabled) { transform:translateY(3px); box-shadow:0 1px 0 var(--ink); }
 .ctg-hand:disabled { opacity:.45; cursor:default; }
 /* What to do next, said large over the picture, where the eyes already are. */
@@ -232,6 +238,8 @@ ${iconRules}
 
 .ctg-notebook { display:grid; gap:10px; width:min(420px,100%); max-height:100%; overflow:auto; padding:14px; border:3px solid var(--ink); border-radius:22px; background:var(--cream); box-shadow:0 6px 0 var(--ink); animation:ctg-pop .25s ease-out; }
 .ctg-notebook-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.ctg-notebook-tools { display:flex; gap:6px; }
+.ctg-notebook-tools .ctg-sound { min-width:44px; min-height:44px; border:2.5px solid var(--ink); border-radius:12px; box-shadow:0 3px 0 var(--ink); }
 .ctg-notebook h2 { margin:0; font-size:20px; font-weight:900; }
 .ctg-x { min-width:44px; min-height:44px; border:2.5px solid var(--ink); border-radius:12px; background:#fff; font-size:15px; font-weight:900; box-shadow:0 3px 0 var(--ink); }
 .ctg-recipe { display:grid; gap:6px; padding:10px; border:2.5px solid var(--ink); border-radius:16px; background:#fff; }
@@ -241,9 +249,19 @@ ${iconRules}
 .ctg-recipe-steps { display:flex; flex-wrap:wrap; gap:4px; }
 .ctg-empty { margin:0; font-size:13px; color:var(--bean); font-weight:700; }
 
+@media (max-width:520px) {
+  .ctg-day-word { display:none; }
+  .ctg-hud { gap:5px; }
+  .ctg-chip { padding:0 7px; font-size:13px; }
+  .ctg-top { min-width:38px; min-height:38px; padding:0 10px; }
+}
+@media (max-width:380px) {
+  .ctg-hud, .ctg-hud-left, .ctg-hud-right { gap:4px; }
+  .ctg-chip { padding:0 6px; font-size:12px; }
+  .ctg-top { min-width:36px; min-height:36px; padding:0 8px; }
+}
 @media (min-width:860px) {
-  .ctg { grid-template-columns:minmax(0,1.3fr) minmax(340px,430px); grid-template-rows:auto minmax(0,1fr); column-gap:14px; align-items:stretch; }
-  .ctg-hud { grid-column:1 / -1; }
+  .ctg { grid-template-columns:minmax(0,1.3fr) minmax(340px,430px); grid-template-rows:minmax(0,1fr); column-gap:14px; align-items:stretch; }
   .ctg-bench { align-self:center; }
 }
 @media (prefers-reduced-motion:reduce) {

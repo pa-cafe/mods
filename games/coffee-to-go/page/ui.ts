@@ -1,4 +1,4 @@
-// The game's DOM: the bar on top, the window, the bench, the till, the cards and the recipes. Everything the player
+// The game's DOM: the window with the day and the clock over it, the bench, the till, the cards and the recipes. Everything the player
 // presses is a real button. This file builds the nodes and keeps their words and states in step with the shift; it
 // decides nothing.
 import type { Locale } from '../../../locales.ts';
@@ -27,6 +27,8 @@ const counter = (className: string, icon: string) => tool(className, icon, h('b'
 
 export interface Ui {
   frame: HTMLElement;
+  /** The day, the clock and the takings, over the top of the window. */
+  hud: HTMLElement;
   day: HTMLElement; goal: HTMLElement; streak: HTMLElement; clock: HTMLElement; fever: HTMLElement; sound: HTMLButtonElement; recipes: HTMLButtonElement;
   /** Over the whole game, for coins that fly to the takings and for the glow of a fever. */
   fx: HTMLElement;
@@ -74,10 +76,10 @@ export function buildUi(root: HTMLElement): Ui {
   const bill = h('dl', { class: 'ctg-bill' }), clear = button('ctg-btn'), take = button('ctg-hand ctg-take');
   const panel = h('div', { class: 'ctg-till' }, bill, h('div', { class: 'ctg-coins', role: 'group' }, ...coins.values(), clear), take);
 
+  const hud = h('div', { class: 'ctg-hud' }, h('div', { class: 'ctg-hud-left' }, day, clock, goal, streak, fever), h('div', { class: 'ctg-hud-right' }, recipes));
   const group = (className: string, label: TextKey, ...kids: HTMLElement[]) => h('div', { class: `ctg-row ${className}`, role: 'group', 'data-label': label }, ...kids);
   const frame = h('div', { class: 'ctg', 'data-stage': 'opening' },
-    h('div', { class: 'ctg-hud' }, h('div', { class: 'ctg-hud-left' }, day, clock, goal, streak, fever), h('div', { class: 'ctg-hud-right' }, sound, recipes)),
-    h('section', { class: 'ctg-window' }, view, bubble, thanks, more, quiet, meter, swing, banner, verdict, h('div', { class: 'ctg-foot' }, hint, ticket), status),
+    h('section', { class: 'ctg-window' }, view, hud, bubble, thanks, more, quiet, meter, swing, banner, verdict, h('div', { class: 'ctg-foot' }, hint, ticket), status),
     h('section', { class: 'ctg-bench' },
       h('div', { class: 'ctg-make' },
         rail,
@@ -90,7 +92,7 @@ export function buildUi(root: HTMLElement): Ui {
     fx,
     scrim);
   root.replaceChildren(frame);
-  return { frame, day, goal, streak, clock, fever, fx, sound, recipes, view, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, rail, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim };
+  return { frame, hud, day, goal, streak, clock, fever, fx, sound, recipes, view, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, rail, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim };
 }
 
 const weatherWord: Record<Weather, TextKey> = { sunny: 'Sunny', rain: 'Rain', dusk: 'Dusk' };
@@ -125,7 +127,8 @@ export function setHud(ui: Ui, hud: Hud) {
     ui.clock.style.setProperty('--ratio', String(over || !hud.span ? 0 : Math.min(1, hud.left / hud.span)));
     ui.clock.classList.toggle('low', !over && hud.left <= 15); ui.clock.classList.toggle('over', over);
   }
-  ui.day.replaceChildren(h('span', { 'aria-hidden': 'true' }, weatherGlyph[hud.weather]), h('b', {}, t('Day {day}', { day: hud.day })), ` · ${t(weatherWord[hud.weather])}`);
+  ui.day.replaceChildren(h('span', { 'aria-hidden': 'true' }, weatherGlyph[hud.weather]), h('b', {}, t('Day {day}', { day: hud.day })), h('span', { class: 'ctg-day-word' }, ` · ${t(weatherWord[hud.weather])}`));
+  ui.day.setAttribute('aria-label', `${t('Day {day}', { day: hud.day })} · ${t(weatherWord[hud.weather])}`);
   ui.goal.replaceChildren(h('span', { 'aria-hidden': 'true' }, hud.sales >= hud.goal ? '🎯' : '💰'), `${hud.sales} / ${hud.goal}`);
   ui.goal.setAttribute('aria-label', `${t('Today’s takings')} ${hud.sales}, ${t('Goal')} ${hud.goal}`);
   ui.goal.style.setProperty('--ratio', String(Math.min(1, hud.goal ? hud.sales / hud.goal : 0)));
@@ -389,7 +392,7 @@ export function showRecipes(ui: Ui, count: number, locale: Locale, close: () => 
         part(t('Lid'))));
   });
   const next = tools[count];
-  const panel = h('div', { class: 'ctg-notebook', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-book-title' }, h('div', { class: 'ctg-notebook-head' }, heading, done), ...rows,
+  const panel = h('div', { class: 'ctg-notebook', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-book-title' }, h('div', { class: 'ctg-notebook-head' }, heading, h('div', { class: 'ctg-notebook-tools' }, ui.sound, done)), ...rows,
     ...(next ? [h('p', { class: 'ctg-empty' }, `🔒 ${next.name[locale]} · ${t('Make the goal and a new tool arrives tomorrow.')}`)] : []));
   ui.scrim.replaceChildren(panel); ui.scrim.hidden = false;
   done.focus({ preventScroll: true });
