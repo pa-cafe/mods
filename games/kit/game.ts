@@ -20,6 +20,22 @@ interface ScoreSpec {
   share: boolean;
 }
 
+/** How the cafe's game corner shows a game. A card without one is not on the shelf. */
+interface ShelfSpec {
+  /** One line under the title. */
+  pitch: Localized;
+  /** Who stands on the cover, left to right: ids in barista-blast/art/cheers.json. */
+  cover: readonly string[];
+  /** The cover's wash, top-left to bottom-right, as #rrggbb. */
+  tint: readonly [string, string];
+  /**
+   * Where a cafe's corner sends a player. `cafe`: the cafe's own page, so the run counts for that cafe. `one`: one
+   * address for every cafe, so the run counts for whoever plays it. `practice`: only on the practice shelf, not in a
+   * cafe's corner.
+   */
+  plays: 'cafe' | 'one' | 'practice';
+}
+
 /** What the cafe knows about a game without running it. Every game has one, table game or not. */
 export interface GameCard {
   id: string;
@@ -33,6 +49,7 @@ export interface GameCard {
   /** Residents can sit only when the game says how to play it in words: brief is the rules text they are given. */
   residents: false | { brief: string };
   score?: ScoreSpec;
+  shelf?: ShelfSpec;
   /** Present when a resident can play the whole game at once as code: see `PlaySpec` in play.ts. */
   play?: PlaySpec;
 }

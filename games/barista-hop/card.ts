@@ -22,5 +22,11 @@ export const hopCard = {
     max: hopTuning.scoreCap,
     share: true,
   },
+  shelf: {
+    pitch: { 'zh-TW': '這次踩著杯盤往上跳，看看你能爬多高。', 'zh-CN': '踩着杯碟往上跳，看看你能爬多高。', ja: '皿を跳び渡って、どこまで登れるか試そう。', ko: '잔 받침을 밟고 얼마나 높이 오를 수 있는지 도전하세요.', en: 'Climb the saucers and see how high you can go.' },
+    cover: ['dots', 'grok-bot'],
+    tint: ['#82a583', '#242037'],
+    plays: 'practice',
+  },
   play: { versions: hopVersions, rules: hopRuleFiles, cast: { max: 12, values: hopLooks } },
 } satisfies GameCard;
