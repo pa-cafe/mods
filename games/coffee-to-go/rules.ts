@@ -31,6 +31,8 @@ export const togoTuning = {
   leave: 2,
   /** The most steps one `tick` may carry. */
   tickMax: 600,
+  /** The clock runs this many times faster in a lull: nobody in the line, no cup on the bench and no ticket to make. */
+  lullRate: 3,
   /** Share of the price tipped, by stars. */
   tip: [0, 0.05, 0.2, 0.5],
   /** What a heart poured into a hot milk drink adds to the tip. */
@@ -257,6 +259,9 @@ export const ticketsOf = (shift: Serving): number[] => {
   const gone = shift.line[0]?.index ?? shift.arrived;
   return shift.plan.flatMap((arrival, index) => arrival.number && arrival.printed <= shift.clock && index >= gone ? [index] : []);
 };
+
+/** A lull: nobody in the line, no cup on the bench and no online order waiting for a cup. The page runs the clock faster through one. */
+export const lull = (shift: Serving) => !shift.line.length && !shift.cup && !ticketsOf(shift).some(index => wanting(shift.plan[index], shift.trays[index] ?? []).length > 0);
 
 export type Move =
   | { action: 'open' }

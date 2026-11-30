@@ -4,7 +4,8 @@
 import { days } from '../days.ts';
 import { tools, type LiquidId, type ToolId } from '../drinks.ts';
 import { guests } from '../guests.ts';
-import { bandOf, billOf, closesAt, feverOf, judge, matchOf, owed, patienceOf, purseOf, servedOn, spilled, startTogo, stepTogo, ticketsOf, togoTuning as T, wanting, type Art, type Cup, type Move, type Paying, type Shift } from '../rules.ts';
+import { tape } from '../log.ts';
+import { bandOf, billOf, closesAt, feverOf, judge, lull, matchOf, owed, patienceOf, purseOf, servedOn, spilled, startTogo, stepTogo, ticketsOf, TOGO_VERSION, togoTuning as T, wanting, type Art, type Cup, type Move, type Paying, type Shift } from '../rules.ts';
 import { upgradeIds, upgrades, type UpgradeId } from '../upgrades.ts';
 import { togoHost } from './host.ts';
 import { t, type TextKey } from './i18n.ts';
@@ -19,8 +20,6 @@ const BEST = 'coffee-to-go-best';
 const STEP_MS = 1000 / T.hz;
 /** How much a held pour adds a second, in hundredths of a cup. */
 const POUR_PER_SECOND = 40;
-/** The clock runs this many times faster while nobody is in the line and no cup is on the bench. */
-const LULL_RATE = 3;
 /** How long a verdict stays up, and how long the closing card waits so that the last verdict can be read. */
 const VERDICT_MS = 2600, ASIDE_MS = 1500, BANNER_MS = 1800;
 /** Seconds after last call that the light reaches the evening. */
@@ -32,7 +31,8 @@ const SWING_MS = 1150, SWING_MAX = 7000;
 /** How near the middle the marker must stop for a heart, and for a blob. The middle is 0 and the ends are 1. */
 const HEART = 0.22, BLOB = 0.6;
 
-export type TogoResult = { total: number; record: boolean };
+/** `seed` and `log` are the whole game: the cafe plays them again under rules `version` to score it, and reads nothing else. */
+export type TogoResult = { total: number; record: boolean; version: number; seed: number; log: string };
 export type TogoOptions = {
   /** The five days are over. `record` is true when the total beats the best this browser has kept. */
   ended?(result: TogoResult): void;
@@ -81,7 +81,9 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   const ui: Ui = buildUi(root);
   const seed = options.seed ?? (() => Math.floor(Math.random() * 0x100000000));
   let picture: Picture = blank;
-  let shift: Shift = startTogo(seed());
+  let drawn = seed(), shift: Shift = startTogo(drawn);
+  /** Every move of this game that changed it, from the first card on. */
+  const played = tape();
   let best = readBest(), record = false;
   let paused = false, sheet = false, pouring: LiquidId | null = null, pourOwed = 0, tickOwed = 0;
   /** When the marker over the milk began to swing, while a heart is being poured. */
@@ -204,7 +206,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
       if ((shift as Shift).stage === 'done') finish();
       showStageCard();
     } else if (shift.stage === 'done') {
-      shift = startTogo(seed()); record = false; arrived = null;
+      drawn = seed(); shift = startTogo(drawn); played.clear(); record = false; arrived = null;
       enter();
       showStageCard();
     }
@@ -214,7 +216,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     const total = shift.book.till;
     record = total > best;
     if (record) { best = total; writeBest(total); }
-    options.ended?.({ total, record });
+    options.ended?.({ total, record, version: TOGO_VERSION, seed: drawn, log: played.code() });
   }
 
   /** Called whenever a new day's opening card goes up: nobody is in the street, and the weather is the day's. */
@@ -235,6 +237,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     if (before.stage === 'serving' && move.action === 'cup' && picked === null) picked = targetOf(before);
     if (move.action === 'hand' || move.action === 'bag' || move.action === 'toss') picked = null;
     shift = after;
+    played.push(move);
     const cue = benchCue[move.action];
     if (cue) sound.play(cue);
     if (move.action === 'cup' && move.temp === 'iced') sound.play('ice');
@@ -579,8 +582,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
         }
       }
       // A lull runs fast, unless there is an online order to be getting on with.
-      const idle = live.line.length === 0 && !live.cup && targetOf(live) === null;
-      tickOwed += dt * (idle ? LULL_RATE : 1);
+      tickOwed += dt * (lull(live) ? T.lullRate : 1);
       const steps = Math.min(T.tickMax, Math.floor(tickOwed / STEP_MS));
       if (steps > 0) { tickOwed -= steps * STEP_MS; dispatch({ action: 'tick', steps }); }
     }

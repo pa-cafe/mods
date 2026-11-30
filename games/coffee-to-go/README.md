@@ -14,7 +14,10 @@ A one-player game at a takeaway window. A guest comes up the street and says wha
 | [`upgrades.ts`](upgrades.ts) | What the takings can buy after closing: the awning, marked cups, the neon sign and the string lights, each with its price and what it does |
 | [`days.ts`](days.ts) | The five days: weather, how many come, how many of them want it hot, and the forecast that hints at that. `dayAt` gives the days after the fifth, which repeat the last three with the last day's crowd |
 | [`types.ts`](types.ts) | The small shared words: hot and iced, and the marks a cup can miss |
-| [`card.ts`](card.ts) | The game's card: name in five languages, one player, no play, no score |
+| [`log.ts`](log.ts) | A whole game as the moves that changed it, one letter and at most one number each. `tape` writes it down as the page plays, `replayTogo` plays it again from the seed |
+| [`versions.ts`](versions.ts) | Every rules version a game can still be played again under, and `togoPlay`, how the cafe's `rescore` reads them |
+| [`season.ts`](season.ts) | A plain barista who plays a whole season, for tests and tools |
+| [`card.ts`](card.ts) | The game's card: name in five languages, one player, and the season's takings as its score |
 | [`page/`](page) | The game on screen. It imports nothing of the cafe, and the page that carries it installs a host (`host.ts`) for the language, for where the pictures are served and for the cafe's furniture |
 
 Inside `page/`, `game.ts` is the loop and the input, `ui.ts` builds the bench, the till and the cards, `ticket.ts` turns an order and a cup into the steps shown under the window, with one large line over them that says what to do next, `sound.ts` makes every sound from oscillators, `style.ts` is the stylesheet, and `messages.ts` holds every line the page says in five languages.
@@ -53,6 +56,14 @@ It has no pictures of its own. The guests and the street are BARISTA BLAST!!'s, 
 - **The verdict.** Three stars for a perfect cup, one fewer for every mark missed (hot or iced, shots, pumps, a wrong bottle, the fill, a rushed pour-over, the lid, the wait), never fewer than one for the right drink. The wrong drink earns none and is not paid for. The tip is a share of the price by stars. A heart adds to it, and so does every perfect cup in a row before this one.
 - **The till.** A guest pays by card, or hands over cash, and then the change is counted out in coins of 100, 10 and 5 and handed over. The till shows the price, the cash and what has been counted, not what the change comes to: that sum is the barista's. Change that comes short and the guest asks for the rest; change past what was owed is gone from the till. Either ends the run of perfect cups. Only the guest at the front of the line waits, and one who is paying has their cup, so nobody's patience runs at the till.
 - **The shop.** After closing, what is in the till can buy upgrades, once each: an awning (guests wait a quarter longer), marked cups (a wider band to pour to), a neon sign (tips a quarter bigger) and string lights (a fever one perfect cup sooner). The total at the end counts everything taken in, whatever was spent.
+
+## The board
+
+The rules draw everything from the seed and change only through `stepTogo`, so a seed and the moves are the whole game. The page writes every move that changed the game into a tape, joining ticks in a row, and pours of one liquid in a row, where that plays the same. When the season is over, `ended` hands the page that carries the game the rules version, the seed and the log. A day of good play writes about a thousand characters (measured over six days in Chromium); a log may be 32,000.
+
+The cafe hands out signed tickets, each a seed, and plays a log handed in again through `rescore` with `togoPlay`: the score is the takings that come out, and only for a season that is over. `seconds` is the least time those moves can have taken, a tenth of a second for each step of the clock and a third of that in a lull, so a season handed in faster than that is turned away.
+
+Changing anything that could make a recorded game play differently means a new version: copy `rules.ts` and `log.ts` aside as frozen, add them to `versions.ts`, then raise `TOGO_VERSION`.
 
 ## Add a drink
 
