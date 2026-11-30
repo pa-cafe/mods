@@ -5,6 +5,7 @@ import { planDay, togoTuning as T, type Cup } from '../rules.ts';
 import { installTogoHost } from './host.ts';
 import { playTogo, SWING_MS, type TogoGame } from './game.ts';
 import type { Picture, Queued } from './picture.ts';
+import { orderSays } from './ui.ts';
 
 let root: HTMLElement, game: TogoGame, seed = 7;
 const button = (label: string) => [...root.querySelectorAll('button')].find(node => node.textContent === label || node.getAttribute('aria-label')?.endsWith(label)) as HTMLButtonElement;
@@ -423,6 +424,10 @@ describe('COFFEE TO GO page', () => {
     for (let guard = 0; guard < 600 && !root.querySelector('.ctg-order.online'); guard++) { vi.advanceTimersByTime(50); frame(); }
     expect($('.ctg-bubble').hidden).toBe(true);
     expect($('button.ctg-hand:not(.ctg-take)').textContent).toBe(`Bag it for #${number}`);
+    // Nobody is at the window to say what the online order is: the slip under the rail says it.
+    expect($('.ctg-slip').hidden).toBe(false);
+    expect($('.ctg-slip').textContent).toContain(`#${number}`);
+    expect($('.ctg-slip').textContent).toContain(orderSays(plan[early()].orders[0], 'en'));
     press(button(plan[early()].orders[0].temp === 'hot' ? 'Hot cup' : 'Iced cup'));
     untilGuest();
     expect($('.ctg-bubble').hidden).toBe(false);

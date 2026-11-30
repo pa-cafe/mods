@@ -86,7 +86,9 @@ export class Kiosk {
   private readonly tags = new Map<number, THREE.CanvasTexture>();
   private readonly own: <Item extends { dispose(): void }>(item: Item) => Item;
   /** What the shop has sold the kiosk, by upgrade, and the bulbs of the string lights, which twinkle. */
-  private readonly extras = new Map<UpgradeId, THREE.Object3D>(); private bought: readonly UpgradeId[] = [];
+  private readonly extras = new Map<UpgradeId, THREE.Object3D>();
+  /** What an upgrade takes the place of: the striped awning goes when the mint one comes, the board when the neon does. */
+  private readonly replaced = new Map<UpgradeId, THREE.Object3D>(); private bought: readonly UpgradeId[] = [];
   private readonly bulbs: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>[] = [];
 
   constructor(pool: FurnitureModels) {
@@ -120,20 +122,22 @@ export class Kiosk {
     block(frame, 1.4, 0.04, 0.2, -1.9, 1.8, WALL + 0.3, false); block(frame, 1.4, 0.04, 0.2, 1.9, 1.8, WALL + 0.3, false);
 
     // The awning over the window, striped like BARISTA BLAST!!'s, with its scalloped edge, and the sign that hangs from it.
-    const stripes = [material(PINK, { roughness: 0.7 }), material(CREAM, { roughness: 0.7 })];
+    const stripes = [material(PINK, { roughness: 0.7 }), material(CREAM, { roughness: 0.7 })], striped = new THREE.Group(), hung = new THREE.Group();
     const slat = 0.2, count = 14, lean = 0.34;
     for (let at = 0; at < count; at++) {
       const x = (at - (count - 1) / 2) * slat, mat = stripes[at % 2];
       const roof = new THREE.Mesh(own(new THREE.BoxGeometry(slat, 0.03, 0.82)), mat); roof.position.set(x, 2.58, WALL - 0.37); roof.rotation.x = -lean; roof.castShadow = true; roof.receiveShadow = true;
       // The hem reaches up into the roof's outer edge (its underside is at about 2.43), so no sky shows between them.
       const hem = new THREE.Mesh(own(new THREE.BoxGeometry(slat, 0.24, 0.03)), mat); hem.position.set(x, 2.33, WALL - 0.76); hem.castShadow = true;
-      group.add(roof, hem);
+      striped.add(roof, hem);
     }
     const edge = material(CARD), face = own(new THREE.MeshBasicMaterial({ map: own(board()) }));
     const sign = new THREE.Mesh(own(new THREE.BoxGeometry(0.8, 0.31, 0.05)), [edge, edge, edge, edge, face, face]);
     sign.position.set(0.82, 1.95, WALL - 0.66); sign.rotation.y = 0.03; sign.castShadow = true;
-    for (const at of [-0.3, 0.3]) { const chain = new THREE.Mesh(own(new THREE.CylinderGeometry(0.008, 0.008, 0.42)), material('#2A2A2A')); chain.position.set(0.82 + at, 2.2, WALL - 0.66); group.add(chain); }
-    group.add(sign);
+    for (const at of [-0.3, 0.3]) { const chain = new THREE.Mesh(own(new THREE.CylinderGeometry(0.008, 0.008, 0.42)), material('#2A2A2A')); chain.position.set(0.82 + at, 2.2, WALL - 0.66); hung.add(chain); }
+    hung.add(sign);
+    group.add(striped, hung);
+    this.replaced.set('awning', striped); this.replaced.set('neon', hung);
 
     // What the kiosk earns: the bottles of caramel and chocolate beside the syrup, and the cold brew tower with its tap.
     const part = (geometry: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => { const mesh = new THREE.Mesh(own(geometry), mat); mesh.position.set(x, y, z); mesh.castShadow = true; return mesh; };
@@ -192,12 +196,12 @@ export class Kiosk {
     const guide = new THREE.Group(), clear = material('#DDF3FF', { roughness: 0.15, transparent: true, opacity: 0.6 }), mark = material('#FF5C8A', { roughness: 0.5 });
     for (let at = 0; at < 3; at++) guide.add(part(new THREE.CylinderGeometry(0.033, 0.024, 0.1, 18, 1, true), clear, 0, 0.05 + at * 0.018, 0), part(new THREE.CylinderGeometry(0.0335, 0.0325, 0.012, 18, 1, true), mark, 0, 0.083 + at * 0.018, 0));
     guide.position.set(0.37, COUNTER, -0.02);
-    // The neon sign, hanging in the window on the side away from the old one.
+    // The neon sign, hanging where the board hung: it takes the board's place.
     const glow = own(new THREE.MeshBasicMaterial({ map: own(neon()), transparent: true, toneMapped: false }));
     const lit = new THREE.Group(), tubes = new THREE.Mesh(own(new THREE.PlaneGeometry(0.7, 0.3)), glow);
     lit.add(tubes);
     for (const at of [-0.26, 0.26]) lit.add(part(new THREE.CylinderGeometry(0.006, 0.006, 0.36), material('#2A2A2A'), at, 0.33, 0));
-    lit.position.set(-0.74, 1.98, WALL - 0.62); lit.rotation.y = -0.04;
+    lit.position.set(0.82, 1.98, WALL - 0.62); lit.rotation.y = 0.03;
     // String lights along the inside of the lintel, sagging between three hooks.
     const lights = new THREE.Group(), wire = material('#2A2A2A');
     const tones = ['#FFC83D', '#FF8FA3', '#6BFFD8', '#FFF1C9'];
@@ -250,6 +254,8 @@ export class Kiosk {
       const on = owned.includes(id);
       if (on && !this.bought.includes(id) && now > 0) this.pop(extra);
       extra.visible = on;
+      const old = this.replaced.get(id);
+      if (old) old.visible = !on;
     }
     this.bought = [...owned];
   }

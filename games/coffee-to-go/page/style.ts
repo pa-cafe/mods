@@ -113,6 +113,9 @@ const css = `
 .ctg-says { white-space:pre-line; }
 .ctg-rail { display:flex; gap:8px; margin:-5px -5px 2px; padding:5px 5px 8px; overflow-x:auto; scrollbar-width:none; }
 .ctg-rail[hidden] { display:none; }
+.ctg-slip { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; margin:0 0 6px; padding:5px 10px; border:2px dashed var(--ink); border-radius:10px; background:#E4F5EC; color:var(--ink); font-size:14px; font-weight:800; line-height:1.25; }
+.ctg-slip[hidden] { display:none; }
+.ctg-slip b { font-weight:900; }
 .ctg-order { flex:1 1 0; min-width:74px; max-width:150px; min-height:44px; display:grid; grid-template-columns:auto 1fr; align-items:center; gap:0 6px; padding:4px 8px; border:3px solid var(--ink); border-radius:12px; background:#fff; color:var(--ink); font:inherit; font-size:14px; font-weight:900; text-align:left; box-shadow:0 3px 0 var(--ink); cursor:pointer; }
 .ctg-order .ctg-icon { grid-row:1 / span 2; width:26px; height:26px; }
 .ctg-order b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1.1; }

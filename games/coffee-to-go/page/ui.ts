@@ -42,7 +42,7 @@ export interface Ui {
   cups: Map<Temp, HTMLButtonElement>; dripper: HTMLButtonElement; shot: HTMLButtonElement; pumps: Map<SyrupId, HTMLButtonElement>; pours: Map<LiquidId, HTMLButtonElement>;
   art: HTMLButtonElement; lid: HTMLButtonElement; toss: HTMLButtonElement; hand: HTMLButtonElement;
   /** Under the cup: the order as steps, or a line about the cup when nobody has ordered. */
-  ticket: HTMLElement; hint: HTMLElement; rail: HTMLElement;
+  ticket: HTMLElement; hint: HTMLElement; rail: HTMLElement; slip: HTMLElement;
   /** Beside the cup: how full it is against the bands it should stop in. */
   meter: HTMLElement; bands: HTMLElement[];
   /** Over the cup while a heart is being poured: a marker that swings, to be stopped in the middle. */
@@ -72,6 +72,8 @@ export function buildUi(root: HTMLElement): Ui {
   const meter = h('div', { class: 'ctg-meter', 'aria-hidden': 'true', hidden: '' }, h('i', { class: 'ctg-meter-fill' }), ...bands);
   const swing = h('div', { class: 'ctg-swing', 'aria-hidden': 'true', hidden: '' }, h('i', { class: 'ctg-swing-zone' }), h('i', { class: 'ctg-swing-mark' }));
   const hint = h('p', { class: 'ctg-hint' }), rail = h('div', { class: 'ctg-rail', role: 'group', hidden: '' });
+  // What the online order picked on the rail asks for: its rider is not at the window to say it.
+  const slip = h('p', { class: 'ctg-slip', 'aria-live': 'polite', hidden: '' });
   const scrim = h('div', { class: 'ctg-scrim', hidden: '' });
 
   const coins = new Map<number, HTMLButtonElement>(T.coins.map(value => [value, button('ctg-coin', String(value))]));
@@ -85,6 +87,7 @@ export function buildUi(root: HTMLElement): Ui {
     h('section', { class: 'ctg-bench' },
       h('div', { class: 'ctg-make' },
         rail,
+        slip,
         group('ctg-cups', 'Cups', ...cups.values(), dripper),
         group('ctg-machine', 'Machine', shot, ...pumps.values()),
         group('ctg-pours', 'Pour', ...pours.values()),
@@ -94,7 +97,7 @@ export function buildUi(root: HTMLElement): Ui {
     fx,
     scrim);
   root.replaceChildren(frame);
-  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, rail, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim };
+  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, rail, slip, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim };
 }
 
 const weatherWord: Record<Weather, TextKey> = { sunny: 'Sunny', rain: 'Rain', dusk: 'Dusk' };
@@ -237,6 +240,12 @@ export function setRail(ui: Ui, entries: readonly RailEntry[]) {
     node.setAttribute('aria-label', `${entry.number ? t('Online order {number}', { number: entry.number }) : label}, ${entry.made}/${entry.want}`);
     return node;
   }));
+}
+
+/** The picked online order, one cup to a line: `null` hides the slip. */
+export function setSlip(ui: Ui, number: number, lines: readonly string[] | null) {
+  ui.slip.hidden = !lines;
+  ui.slip.replaceChildren(...(lines ? [h('b', {}, `#${number}`), ...lines.map(line => h('span', {}, line))] : []));
 }
 
 /** Under the cup: the order's steps, or one line when there is no order to show them for. */

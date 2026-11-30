@@ -17,7 +17,7 @@ import { chooseSound, openSound, soundOn, type Cue } from './sound.ts';
 import { assistOn, chooseAssist } from './assist.ts';
 import { installStyle } from './style.ts';
 import { ticketOf, type Step } from './ticket.ts';
-import { buildUi, setRail, type RailEntry, cupNote, dayOf, flyCoins, hideBanner, hideScrim, markText, orderSays, paySays, setHud, setLabels, setAssist, setCue, setMeter, setSound, setTicket, setTill, showBanner, showCard, showRecipes, showVerdict, syncBench, weatherGlyph, type Card, type Ui } from './ui.ts';
+import { buildUi, setRail, setSlip, type RailEntry, cupNote, dayOf, flyCoins, hideBanner, hideScrim, markText, orderSays, paySays, setHud, setLabels, setAssist, setCue, setMeter, setSound, setTicket, setTill, showBanner, showCard, showRecipes, showVerdict, syncBench, weatherGlyph, type Card, type Ui } from './ui.ts';
 
 const BEST = 'coffee-to-go-best';
 const STEP_MS = 1000 / T.hz;
@@ -108,7 +108,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   let locale = togoHost().locale();
   let heard = soundOn(), assisted = assistOn();
   const sound = openSound(() => heard);
-  const shown = { stage: '', day: 0, hud: '', cup: undefined as Cup | null | undefined, bench: '', ticket: '', paying: undefined as Paying | null | undefined, more: -1, quiet: false, hint: '', rail: '', hand: '', shelf: '', look: null as CupLook | null };
+  const shown = { stage: '', day: 0, hud: '', cup: undefined as Cup | null | undefined, bench: '', ticket: '', paying: undefined as Paying | null | undefined, more: -1, quiet: false, hint: '', rail: '', slip: '', hand: '', shelf: '', look: null as CupLook | null };
   /** What the picture was last told, so it hears only what changed. */
   const told = { cup: undefined as Cup | null | undefined, pouring: null as LiquidId | null, leaning: false, line: '' };
   /** The guest whose words are up, when they began, and how much of their patience is left on the ring. */
@@ -533,7 +533,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   function sync() {
     const language = togoHost().locale();
     if (language !== locale) {
-      locale = language; setLabels(ui, locale); shown.hud = ''; shown.ticket = '\n'; shown.bench = ''; shown.paying = undefined; shown.more = -1; shown.hint = '\n'; shown.rail = ''; shown.hand = ''; speech.key = ''; thanks.stale = bubble.stale = true; overlay?.();
+      locale = language; setLabels(ui, locale); shown.hud = ''; shown.ticket = '\n'; shown.bench = ''; shown.paying = undefined; shown.more = -1; shown.hint = '\n'; shown.rail = ''; shown.slip = '\n'; shown.hand = ''; speech.key = ''; thanks.stale = bubble.stale = true; overlay?.();
     }
     const day = shift.day, sales = salesToday(), goal = shift.stage === 'done' ? 0 : shift.goal;
     // The day's clock: how long until the window shuts. Last call comes before it, when the last guest of the day sets out.
@@ -577,6 +577,10 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     const bags = now ? ticketsOf(now).filter(index => now.trays[index]?.length).map(index => ({ number: now.plan[index].number, full: now.trays[index].length >= now.plan[index].orders.length })) : [];
     const shelf = `${carried}|${JSON.stringify(bags)}`;
     if (shelf !== shown.shelf) { shown.shelf = shelf; picture.shelf(carried, bags); }
+    // An online order not at the window has nobody to say it: the slip under the rail does, the cup on the bench first.
+    const slipped = arrival && target !== null && arrival.number && !through && left.length ? left.map((order, at) => `${left.length > 1 ? (cup && at === matchOf(left, cup) ? '▸ ' : '・ ') : ''}${orderSays(order, locale)}`) : null;
+    const slip = slipped ? `${arrival!.number}|${slipped.join('\n')}` : '';
+    if (slip !== shown.slip) { shown.slip = slip; setSlip(ui, arrival?.number ?? 0, slipped); }
     const rail = JSON.stringify(entries);
     if (rail !== shown.rail) { shown.rail = rail; setRail(ui, entries); }
     const frontRider = now && guest && here && !paying ? now.plan[guest.index] : null;
