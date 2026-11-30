@@ -157,6 +157,11 @@ ${iconRules}
 .ctg-hand { min-height:48px; border:3px solid var(--ink); border-radius:14px; background:var(--pink); font-size:18px; font-weight:900; box-shadow:0 4px 0 var(--ink); }
 .ctg-hand:active:not(:disabled) { transform:translateY(3px); box-shadow:0 1px 0 var(--ink); }
 .ctg-hand:disabled { opacity:.45; cursor:default; }
+/* Assist: the button to press next wears a ring that breathes; a cup to throw away, a red one. A ring of shadow, not an
+   outline: a carrying page may take outlines off focused buttons, as the cafe does for a pointer. */
+.ctg .ctg-btn[data-cue], .ctg .ctg-hand[data-cue] { --cue:255,200,61; z-index:1; animation:ctg-cue 1s ease-in-out infinite alternate; }
+.ctg .ctg-btn[data-cue="bad"] { --cue:224,87,47; }
+@keyframes ctg-cue { from { box-shadow:0 3px 0 var(--ink), 0 0 0 3px rgb(var(--cue)), 0 0 4px 3px rgba(var(--cue),.4); } to { box-shadow:0 3px 0 var(--ink), 0 0 0 3px rgb(var(--cue)), 0 0 14px 6px rgba(var(--cue),.85); } }
 /* What to do next, said large over the picture, where the eyes already are. */
 .ctg-foot { position:absolute; left:8px; right:8px; bottom:8px; z-index:1; display:grid; justify-items:center; gap:6px; pointer-events:none; }
 .ctg-hint { margin:0; max-width:100%; padding:6px 14px; border:3px solid var(--ink); border-radius:14px; background:var(--gold); box-shadow:0 3px 0 rgba(38,63,53,.35); font-size:16px; font-weight:900; line-height:1.25; text-align:center; color:var(--ink); animation:ctg-nudge 1.6s ease-in-out infinite; }
@@ -242,6 +247,8 @@ ${iconRules}
 .ctg-notebook { display:grid; gap:10px; width:min(420px,100%); max-height:100%; overflow:auto; padding:14px; border:3px solid var(--ink); border-radius:22px; background:var(--cream); box-shadow:0 6px 0 var(--ink); animation:ctg-pop .25s ease-out; }
 .ctg-notebook-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .ctg-notebook-tools { display:flex; gap:6px; }
+.ctg-notebook-tools .ctg-assist[aria-pressed="true"] { background:var(--gold); }
+.ctg-notebook-tools .ctg-assist[aria-pressed="false"] { filter:grayscale(1); opacity:.6; }
 .ctg-notebook-tools .ctg-sound { min-width:44px; min-height:44px; border:2.5px solid var(--ink); border-radius:12px; box-shadow:0 3px 0 var(--ink); }
 .ctg-notebook h2 { margin:0; font-size:20px; font-weight:900; }
 .ctg-x { min-width:44px; min-height:44px; border:2.5px solid var(--ink); border-radius:12px; background:#fff; font-size:15px; font-weight:900; box-shadow:0 3px 0 var(--ink); }
@@ -253,21 +260,9 @@ ${iconRules}
 .ctg-empty { margin:0; font-size:13px; color:var(--bean); font-weight:700; }
 
 @media (max-width:520px) {
-  /* On a phone what to do next and the order's steps leave the picture for a strip under it: nothing covers the guest or the cup. */
-  .ctg-window { display:grid; grid-template-rows:minmax(0,1fr) auto; }
-  .ctg-view { position:relative; inset:auto; height:100%; }
-  .ctg-foot { position:static; grid-row:2; gap:4px; padding:5px 6px 6px; border-top:3px solid var(--ink); background:#3B302A; }
-  .ctg-hint { animation:none; }
-  /* The strip keeps its height while the verdict covers it or the hint is gone, so the picture never jumps. */
-  /* Tall enough for a hint of two lines over the steps. */
-  .ctg-foot { min-height:86px; align-content:center; }
-  .ctg-verdict:not([hidden]) ~ .ctg-foot { display:grid; visibility:hidden; }
+  /* On a phone nothing is said over the picture, so the guest and the cup are never covered: assist lights the next button instead, and the guest's bubble says the order. */
+  .ctg-foot { display:none; }
   .ctg-verdict { left:6px; right:6px; bottom:6px; }
-  .ctg-hint { padding:3px 10px; border-width:2.5px; border-radius:11px; font-size:13px; }
-  .ctg-ticket { gap:3px; }
-  .ctg-step { min-height:24px; gap:3px; padding:1px 7px; border-width:2px; font-size:12px; }
-  .ctg-pips { gap:2px; }
-  .ctg-pips i { width:9px; height:9px; border-width:1.5px; }
   .ctg-day-word { display:none; }
   .ctg-hud { gap:5px; }
 }
@@ -281,6 +276,7 @@ ${iconRules}
 }
 @media (prefers-reduced-motion:reduce) {
   .ctg *, .ctg *::before, .ctg *::after { animation:none !important; transition:none !important; }
+  .ctg .ctg-btn[data-cue], .ctg .ctg-hand[data-cue] { box-shadow:0 3px 0 var(--ink), 0 0 0 3px rgb(var(--cue)), 0 0 10px 4px rgba(var(--cue),.7); }
 }
 `;
 

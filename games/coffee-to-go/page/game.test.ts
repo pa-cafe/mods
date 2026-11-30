@@ -323,6 +323,23 @@ describe('COFFEE TO GO page', () => {
     expect($('.ctg-says').textContent).toBe('Hot Americano, 1 shot, no syrup.');
   });
 
+  it('lights the one button to press next while assist is on, and nothing when it is off', () => {
+    const lit = () => [...root.querySelectorAll<HTMLElement>('[data-cue]')].map(node => `${node.getAttribute('aria-label') ?? node.textContent}:${node.dataset.cue}`);
+    press(button('Open the window')); untilGuest();
+    const order = planDay(seed, 1, 0)[0].orders[0], recipe = drinkOf(order.drink);
+    expect(lit()).toEqual([`${order.temp === 'hot' ? 'Hot cup' : 'Iced cup'}:do`]);
+    press(button(order.temp === 'hot' ? 'Hot cup' : 'Iced cup')); frame();
+    expect(lit()).toEqual([order.shots ? 'Espresso:do' : order.pumps ? `${syrups[recipe.syrup].name.en}:do` : `${liquids[recipe.liquid].name.en}:do`]);
+    // A cup that is not what was asked lights the bin, in red.
+    for (let shot = 0; shot <= order.shots + 1; shot++) press(button('Espresso'));
+    frame();
+    expect(lit()).toEqual(['Toss:bad']);
+    press(button('Recipes')); press(button('Assist: light the next button'));
+    expect([button('Assist: light the next button').getAttribute('aria-pressed'), lit(), $('.ctg-hint').hidden]).toEqual(['false', [], true]);
+    game.dispose(); open();
+    expect(root.querySelector('.ctg')!.hasAttribute('data-assist')).toBe(false);
+  });
+
   it('keeps the sound in the recipes, and remembers that it was turned off', () => {
     const sound = () => { press(button('Open the window')); press(button('Recipes')); return button('Sound'); };
     expect($('.ctg-hud').querySelector('.ctg-sound')).toBeNull();

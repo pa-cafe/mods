@@ -24,6 +24,7 @@ export const togoMessages = [
   ['Play again', '再玩一次', '再玩一次', 'もう一度', '다시 하기'],
   ['Recipes', '配方', '配方', 'レシピ', '레시피'],
   ['Sound', '音效', '音效', '効果音', '효과음'],
+  ['Assist: light the next button', '輔助：下一步的按鈕會亮', '辅助：下一步的按钮会亮', 'アシスト：次のボタンが光る', '도우미: 다음 버튼이 빛나요'],
 
   // The goal of the day, and what making it brings.
   ['Today’s goal: {coins} coins', '今日目標：{coins} 元', '今日目标：{coins} 元', '今日の目標：{coins}コイン', '오늘의 목표: {coins}원'],

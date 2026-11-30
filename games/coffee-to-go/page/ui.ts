@@ -30,6 +30,8 @@ export interface Ui {
   /** The day, the clock and the takings, over the top of the window. */
   hud: HTMLElement;
   day: HTMLElement; goal: HTMLElement; streak: HTMLElement; clock: HTMLElement; fever: HTMLElement; sound: HTMLButtonElement; recipes: HTMLButtonElement;
+  /** In the recipes, beside the sound: whether the button to press next lights up. */
+  assist: HTMLButtonElement;
   /** Over the whole game, for coins that fly to the takings and for the glow of a fever. */
   fx: HTMLElement;
   /** The canvas the picture is drawn on, and what lies over it: the guest's speech, the thanks of the guest who leaves, the ticket and the meter. */
@@ -53,7 +55,7 @@ export interface Ui {
 export function buildUi(root: HTMLElement): Ui {
   const day = h('span', { class: 'ctg-chip' }), goal = h('span', { class: 'ctg-chip ctg-goal' }), streak = h('span', { class: 'ctg-chip ctg-streak', hidden: '' }), clock = h('span', { class: 'ctg-chip ctg-clock', hidden: '' }), fever = h('span', { class: 'ctg-chip ctg-fever', hidden: '' });
   const fx = h('div', { class: 'ctg-fx', 'aria-hidden': 'true' });
-  const sound = button('ctg-top ctg-sound'), recipes = button('ctg-top');
+  const sound = button('ctg-top ctg-sound'), recipes = button('ctg-top'), assist = button('ctg-top ctg-sound ctg-assist', '💡');
   const view = h('canvas', { class: 'ctg-view', 'aria-hidden': 'true' });
   const ring = h('span', { class: 'ctg-ring', 'aria-hidden': 'true' }), says = h('span', { class: 'ctg-says' });
   const bubble = h('div', { class: 'ctg-bubble', hidden: '' }, ring, says), thanks = h('div', { class: 'ctg-bubble ctg-thanks', hidden: '' });
@@ -92,7 +94,7 @@ export function buildUi(root: HTMLElement): Ui {
     fx,
     scrim);
   root.replaceChildren(frame);
-  return { frame, hud, day, goal, streak, clock, fever, fx, sound, recipes, view, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, rail, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim };
+  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, rail, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim };
 }
 
 const weatherWord: Record<Weather, TextKey> = { sunny: 'Sunny', rain: 'Rain', dusk: 'Dusk' };
@@ -107,7 +109,7 @@ export function setLabels(ui: Ui, locale: Locale) {
   name(ui.art, t('Latte art')); name(ui.lid, t('Lid')); name(ui.toss, t('Toss')); ui.hand.textContent = t('Hand it over');
   name(ui.till.clear, t('Take back')); ui.till.take.textContent = t('Take payment');
   for (const [value, node] of ui.till.coins) node.setAttribute('aria-label', `${t('Change')}: ${value}`);
-  ui.recipes.textContent = '📖'; ui.recipes.setAttribute('aria-label', t('Recipes')); ui.sound.setAttribute('aria-label', t('Sound'));
+  ui.recipes.textContent = '📖'; ui.recipes.setAttribute('aria-label', t('Recipes')); ui.sound.setAttribute('aria-label', t('Sound')); ui.assist.setAttribute('aria-label', t('Assist: light the next button')); ui.assist.title = t('Assist: light the next button');
   ui.frame.querySelectorAll<HTMLElement>('[data-label]').forEach(node => node.setAttribute('aria-label', t(node.dataset.label as TextKey)));
   ui.quiet.textContent = t('Quiet for now');
 }
@@ -165,6 +167,12 @@ export function flyCoins(ui: Ui, coins: number) {
     // A page that never runs the animation does not keep the coin.
     setTimeout(() => coin.remove(), 1600);
   }
+}
+export function setAssist(ui: Ui, on: boolean) { ui.assist.setAttribute('aria-pressed', String(on)); ui.frame.toggleAttribute('data-assist', on); }
+/** Lights the one button to press next, or none. `bad` marks a cup to throw away. */
+export function setCue(ui: Ui, next: HTMLButtonElement | null, tone: 'do' | 'bad' | 'go') {
+  for (const node of ui.frame.querySelectorAll<HTMLElement>('[data-cue]')) if (node !== next) delete node.dataset.cue;
+  if (next) next.dataset.cue = tone;
 }
 export function setSound(ui: Ui, on: boolean) { ui.sound.textContent = on ? '🔊' : '🔇'; ui.sound.setAttribute('aria-pressed', String(on)); }
 
@@ -392,7 +400,7 @@ export function showRecipes(ui: Ui, count: number, locale: Locale, close: () => 
         part(t('Lid'))));
   });
   const next = tools[count];
-  const panel = h('div', { class: 'ctg-notebook', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-book-title' }, h('div', { class: 'ctg-notebook-head' }, heading, h('div', { class: 'ctg-notebook-tools' }, ui.sound, done)), ...rows,
+  const panel = h('div', { class: 'ctg-notebook', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-book-title' }, h('div', { class: 'ctg-notebook-head' }, heading, h('div', { class: 'ctg-notebook-tools' }, ui.assist, ui.sound, done)), ...rows,
     ...(next ? [h('p', { class: 'ctg-empty' }, `🔒 ${next.name[locale]} · ${t('Make the goal and a new tool arrives tomorrow.')}`)] : []));
   ui.scrim.replaceChildren(panel); ui.scrim.hidden = false;
   done.focus({ preventScroll: true });
