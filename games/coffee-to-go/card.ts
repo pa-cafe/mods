@@ -1,5 +1,6 @@
 import type { GameCard } from '../kit/game.ts';
 import { TOGO_VERSION } from './rules.ts';
+import { TOGO_SCORE_MAX } from './versions.ts';
 
 export const togoCard = {
   id: 'coffee-to-go',
@@ -7,4 +8,10 @@ export const togoCard = {
   version: TOGO_VERSION,
   players: { min: 1, max: 1 },
   residents: false,
+  score: {
+    label: { 'zh-TW': '一季營收', 'zh-CN': '一季营收', ja: 'シーズンの売上', ko: '시즌 매출', en: 'Season takings' },
+    best: 'highest',
+    max: TOGO_SCORE_MAX,
+    share: true,
+  },
 } satisfies GameCard;
