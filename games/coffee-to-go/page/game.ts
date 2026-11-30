@@ -29,8 +29,12 @@ const VERDICT_MS = 2600, ASIDE_MS = 1500, BANNER_MS = 1800;
 const EVENING_AFTER = 12;
 /** The longest a frame may count for, so a tab that comes back does not get the whole time it was away as one lump. */
 const FRAME_MAX = 250;
-/** The marker over the milk swings from side to side once in this long, and gives up after this long. */
-const SWING_MS = 1150, SWING_MAX = 7000;
+/**
+ * The marker over the milk swings from side to side once in this long, at an even speed, and gives up after this long. Even,
+ * not a sine: a sine is fastest through the middle, just where the heart is, and left about 80 ms to stop it there.
+ */
+export const SWING_MS = 1600;
+const SWING_MAX = 9600;
 /** How near the middle the marker must stop for a heart, and for a blob. The middle is 0 and the ends are 1. */
 const HEART = 0.22, BLOB = 0.6;
 
@@ -389,7 +393,12 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   }
 
   // Latte art: one press sets the marker swinging over the milk, and the next stops it. The nearer the middle, the better the heart.
-  const swingAt = (now: number) => swing === null ? 0 : Math.sin((now - swing) / SWING_MS * Math.PI * 2);
+  /** Where the marker is, from -1 to 1: it sets out from the middle to the right, as a triangle wave. */
+  const swingAt = (now: number) => {
+    if (swing === null) return 0;
+    const phase = ((now - swing) / SWING_MS) % 1;
+    return phase < 0.25 ? phase * 4 : phase < 0.75 ? 2 - phase * 4 : phase * 4 - 4;
+  };
   function stopSwing() { if (swing === null) return; swing = null; ui.swing.hidden = true; shown.bench = ''; }
   ui.art.addEventListener('click', () => {
     const now = performance.now();
