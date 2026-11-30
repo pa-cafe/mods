@@ -7,13 +7,14 @@ import { Kit, loadMarks } from '../../barista-blast/page/street3d-kit.ts';
 import { StreetModels } from '../../barista-blast/page/street3d-models.ts';
 import type { Weather } from '../days.ts';
 import type { LiquidId } from '../drinks.ts';
-import type { Cup } from '../rules.ts';
+import { spilled, type Cup } from '../rules.ts';
+import type { UpgradeId } from '../upgrades.ts';
 import { Avenue, halo } from './avenue3d.ts';
 import { Crowd } from './crowd3d.ts';
 import { CupModel } from './cup3d.ts';
 import { togoHost } from './host.ts';
 import { COUNTER, Kiosk, WALL } from './kiosk3d.ts';
-import { cupLook, framingOf, framings, looks, type Framing, type WeatherLook } from './look.ts';
+import { cupLook, framingOf, framings, lightAt, looks, type Framing, type WeatherLook } from './look.ts';
 import type { Picture, Queued, Spot } from './picture.ts';
 import { loadAtlas } from './sprites.ts';
 
@@ -72,6 +73,11 @@ class Scene3d implements Picture {
   private readonly disc: THREE.Sprite;
   private readonly fog = new THREE.Fog('#FFFFFF', 20, 180);
   private look: WeatherLook = looks.sunny;
+  private weather: Weather = 'sunny';
+  /** How far through the day the light is, and how far it was when the sky last lit the room. */
+  private share = 0; private lit = 0;
+  /** When the camera last jolted, for a spill. */
+  private jolt = -1e9;
 
   // The rain.
   private readonly rain: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
@@ -165,8 +171,9 @@ class Scene3d implements Picture {
     this.camera.aspect = width / height;
   }
 
-  start(weather: Weather, tools: number) {
-    this.kiosk.equip(tools, this.now);
+  start(weather: Weather, tools: number, owned: readonly UpgradeId[]) {
+    this.kiosk.equip(tools, this.now); this.kiosk.upgrade(owned, this.now);
+    this.weather = weather; this.share = 0; this.lit = 0;
     this.crowd.clear();
     this.onBench.set(null, this.now); this.outgoing.set(null, this.now);
     this.flight = null; this.cup = null; this.pouring = null;
@@ -175,12 +182,22 @@ class Scene3d implements Picture {
     this.cut();
   }
 
+  daylight(share: number) {
+    if (share === this.share) return;
+    this.share = share;
+    // The sky's light on the room is the dear part, so it is lit again only when the light has moved far enough to see.
+    const relight = Math.abs(share - this.lit) >= 0.06 || share === 0;
+    if (relight) this.lit = share;
+    this.dress(lightAt(this.weather, share), relight);
+  }
+
   line(queued: readonly Queued[]) { this.crowd.line(queued); }
 
   /** The cup on the bench, and what runs into it. A cup that leaves the bench with no hand-over was tossed. */
   bench(cup: Cup | null, pouring: LiquidId | null, leaning: boolean) {
     const before = this.cup;
     this.cup = cup; this.pouring = pouring;
+    if (cup && spilled(cup) && !(before && spilled(before))) this.jolt = this.now;
     this.onBench.set(cup ? cupLook(cup) : null, this.now);
     if (before && !cup && !this.flight) this.toss(before);
     const framing = framingOf(cup, leaning);
@@ -237,6 +254,9 @@ class Scene3d implements Picture {
     camera.position.copy(this.eye);
     // A breath of sway while the camera rests, unless the player has asked for calm.
     if (!this.calm) { camera.position.x += Math.sin(now / 2300) * 0.012; camera.position.y += Math.sin(now / 1700 + 1) * 0.006; }
+    // A spill jolts the view, and it settles quickly.
+    const jolt = (now - this.jolt) / 380;
+    if (!this.calm && jolt < 1) { const k = (1 - jolt) ** 2 * 0.018; camera.position.x += Math.sin(now / 17) * k; camera.position.y += Math.cos(now / 23) * k; }
     camera.lookAt(this.aim);
     // The view is never narrower across than the framing says: a tall canvas gets the taller view it needs.
     const half = Math.tan(rad(this.lens.fov) / 2), need = Math.tan(rad(this.lens.across) / 2) / camera.aspect;
@@ -247,7 +267,7 @@ class Scene3d implements Picture {
   // ---- The day ----
 
   /** Gives the whole scene the day's light. */
-  private dress(look: WeatherLook) {
+  private dress(look: WeatherLook, relight = true) {
     this.look = look;
     const { uniforms } = this.skyMaterial;
     look.sky.forEach((color, index) => (uniforms[`c${index}`].value as THREE.Color).set(color));
@@ -261,6 +281,7 @@ class Scene3d implements Picture {
     this.avenue.dress(look); this.crowd.light(look.tint);
     this.disc.visible = look.sun.disc; this.disc.position.copy(this.sunDir).multiplyScalar(420); this.disc.material.color.set(look.sun.color);
     this.rain.visible = look.rain > 0; this.rain.geometry.setDrawRange(0, Math.round(RAIN * look.rain) * 2);
+    if (!relight && this.env) return;
     this.env?.dispose(); this.env = this.pmrem.fromScene(this.skyScene, 0.03);
     this.scene.environment = this.env.texture; this.scene.environmentIntensity = look.wet > 0.5 ? 0.7 : 0.55;
   }

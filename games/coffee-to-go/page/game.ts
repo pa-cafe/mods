@@ -4,7 +4,8 @@
 import { days } from '../days.ts';
 import { tools, type LiquidId, type ToolId } from '../drinks.ts';
 import { guests } from '../guests.ts';
-import { billOf, judge, matchOf, patienceOf, servedOn, spilled, startTogo, stepTogo, ticketsOf, togoTuning as T, wanting, type Art, type Cup, type Move, type Paying, type Shift } from '../rules.ts';
+import { bandOf, billOf, closesAt, feverOf, judge, matchOf, owed, patienceOf, purseOf, servedOn, spilled, startTogo, stepTogo, ticketsOf, togoTuning as T, wanting, type Art, type Cup, type Move, type Paying, type Shift } from '../rules.ts';
+import { upgradeIds, upgrades, type UpgradeId } from '../upgrades.ts';
 import { togoHost } from './host.ts';
 import { t, type TextKey } from './i18n.ts';
 import { cupLook, type CupLook } from './look.ts';
@@ -12,7 +13,7 @@ import type { Picture, Queued, Spot } from './picture.ts';
 import { chooseSound, openSound, soundOn, type Cue } from './sound.ts';
 import { installStyle } from './style.ts';
 import { ticketOf, type Step } from './ticket.ts';
-import { buildUi, setRail, type RailEntry, cupNote, dayOf, hideScrim, markText, orderSays, paySays, setHud, setLabels, setMeter, setSound, setTicket, setTill, showCard, showRecipes, showVerdict, syncBench, weatherGlyph, type Card, type Ui } from './ui.ts';
+import { buildUi, setRail, type RailEntry, cupNote, dayOf, flyCoins, hideBanner, hideScrim, markText, orderSays, paySays, setHud, setLabels, setMeter, setSound, setTicket, setTill, showBanner, showCard, showRecipes, showVerdict, syncBench, weatherGlyph, type Card, type Ui } from './ui.ts';
 
 const BEST = 'coffee-to-go-best';
 const STEP_MS = 1000 / T.hz;
@@ -21,7 +22,9 @@ const POUR_PER_SECOND = 40;
 /** The clock runs this many times faster while nobody is in the line and no cup is on the bench. */
 const LULL_RATE = 3;
 /** How long a verdict stays up, and how long the closing card waits so that the last verdict can be read. */
-const VERDICT_MS = 2600, ASIDE_MS = 1500;
+const VERDICT_MS = 2600, ASIDE_MS = 1500, BANNER_MS = 1800;
+/** Seconds after last call that the light reaches the evening. */
+const EVENING_AFTER = 12;
 /** The longest a frame may count for, so a tab that comes back does not get the whole time it was away as one lump. */
 const FRAME_MAX = 250;
 /** The marker over the milk swings from side to side once in this long, and gives up after this long. */
@@ -59,7 +62,7 @@ const lessons: Record<ToolId, TextKey> = {
 
 const off = (): Spot => ({ x: 0, y: 0, on: false });
 /** The picture the game starts with, and keeps if none can be opened: it shows nothing and the game does not need it. */
-const blank: Picture = { resize() {}, start() {}, line() {}, bench() {}, served() {}, kept() {}, shelf() {}, calm: false, heads: { front: off(), leaving: off() }, draw() {}, dispose() {} };
+const blank: Picture = { resize() {}, start() {}, daylight() {}, line() {}, bench() {}, served() {}, kept() {}, shelf() {}, calm: false, heads: { front: off(), leaving: off() }, draw() {}, dispose() {} };
 
 /** The three.js scene, loaded when it is wanted: a page without WebGL never downloads it. */
 async function openScene(canvas: HTMLCanvasElement): Promise<Picture | null> {
@@ -88,7 +91,9 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   /** The tool that came with this morning, to be said on the day's card. */
   let arrived: ToolId | null = null;
   let last = 0, raf = 0, disposed = false;
-  let verdictUntil = 0, closingAt = 0, overlay: (() => void) | null = null;
+  let verdictUntil = 0, closingAt = 0, bannerUntil = 0, overlay: (() => void) | null = null;
+  /** How far through the day the picture's light was last told, in hundredths. */
+  let toldLight = -1;
   let locale = togoHost().locale();
   let heard = soundOn();
   const sound = openSound(() => heard);
@@ -126,7 +131,8 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
             ...(arrived ? [`${t('New today: {tool}', { tool: tools.find(tool => tool.id === arrived)!.name[locale] })}. ${t(lessons[arrived])}`] : []),
             ...(shift.day === T.multiFrom ? [t('From today a guest may ask for several cups. They wait in the carrier and go out together.')] : []),
             ...(shift.day === T.onlineFrom ? [t('From today orders also come in online. Make them when you can, bag them, and give each rider the bag with their number.')] : []),
-            ...(shift.day === 1 ? [t('Americano: espresso, then hot water up to the band.'), t('Latte: espresso, then milk up to the band.'), t('A guest who waits too long walks off.')] : []),
+            ...(shift.day === T.rushFrom ? [t('From today the middle of the day brings a rush: guests come close together.')] : []),
+            ...(shift.day === 1 ? [t('Americano: espresso, then hot water up to the band.'), t('Latte: espresso, then milk up to the band.'), t('A guest who waits too long walks off.'), t('The window shuts when the clock runs out. Anyone still in line behind the window goes home.'), t('{count} perfect cups in a row start a fever: double tips for a while.', { count: feverOf(shift.book.owned) })] : []),
             ...(shift.book.tools < tools.length ? [t('Make the goal and a new tool arrives tomorrow.')] : []),
           ],
           action: t('Open the window'),
@@ -150,6 +156,11 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
             ...(next ? [`${t('Tomorrow’s forecast')}: ${next.forecast[locale]}`] : []),
           ],
           action: next ? t('Next day') : t('See the total'),
+          ...(next ? { shop: {
+            purse: purseOf(shift.book),
+            items: upgradeIds.map(id => ({ id, name: upgrades[id].name[locale], does: upgrades[id].does[locale], price: upgrades[id].price, owned: shift.book.owned.includes(id) })),
+            buy,
+          } } : {}),
         };
       }
       case 'done':
@@ -159,12 +170,20 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
             [t('Days open'), String(shift.day)],
             [t('Days that made the goal'), t('{made} of {days}', { made: shift.book.met, days: shift.day })],
             [t('Total'), t('{coins} coins', { coins: shift.book.till })],
+            ...(shift.book.spent ? [[t('Spent on the shop'), t('{coins} coins', { coins: shift.book.spent })] as [string, string]] : []),
           ],
           notes: [t('Best total {coins}', { coins: best })],
           action: t('Play again'),
         };
       default: return null;
     }
+  }
+
+  /** Buys an upgrade from the closing card, and draws the card again with what is left in the till. */
+  function buy(upgrade: UpgradeId) {
+    const before = shift;
+    dispatch({ action: 'buy', upgrade });
+    if (shift !== before) { sound.play('paid'); overlay?.(); ui.scrim.querySelector<HTMLElement>(`[data-upgrade="${upgrade}"] button`)?.focus({ preventScroll: true }); }
   }
 
   function showStageCard() {
@@ -200,9 +219,9 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
 
   /** Called whenever a new day's opening card goes up: nobody is in the street, and the weather is the day's. */
   function enter() {
-    picture.start(dayOf(shift.day).weather, shift.book.tools);
-    told.cup = undefined; told.line = '';
-    showVerdict(ui, null); verdictUntil = 0; closingAt = 0; tickOwed = 0; speech.key = ''; thanksText = '';
+    picture.start(dayOf(shift.day).weather, shift.book.tools, shift.book.owned);
+    told.cup = undefined; told.line = ''; toldLight = -1; picture.daylight(0);
+    showVerdict(ui, null); verdictUntil = 0; bannerUntil = 0; hideBanner(ui); closingAt = 0; tickOwed = 0; speech.key = ''; thanksText = '';
     stopPour(); stopSwing(); picked = null;
   }
 
@@ -225,14 +244,22 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
       if (placed && (gone || (after.stage === 'serving' && after.paying))) handedOver(before, after);
       else if (move.action === 'give') wrongBag();
       else if (placed && after.stage === 'serving') setAside(before, after);
-      else if (move.action === 'tick' && gone) walkedOff();
+      else if (move.action === 'tick' && gone) walkedOff(after.stage === 'serving' ? after.clock : before.clock + (move.action === 'tick' ? move.steps : 0), before);
       else if (before.paying && gone) paid(before.paying);
+      else if (move.action === 'change' && after.stage === 'serving' && after.paying?.short) { sound.play('bad'); ui.status.textContent = paySays(after.paying); }
+      if (after.stage === 'serving') {
+        // The rush comes up the street, and a fever starts: each says so across the window.
+        if (after.arrived > before.arrived && after.plan.slice(before.arrived, after.arrived).some(arrival => arrival.rush) && !before.plan.slice(0, before.arrived).some(arrival => arrival.rush)) banner(t('Rush hour!'));
+        if (after.fever > before.fever) { banner(t('Fever! Tips ×{times}', { times: T.feverTip })); sound.play('goal'); }
+      }
       if (after.stage === 'closing') { stopPour(); stopSwing(); closingAt = performance.now() + VERDICT_MS; }
     }
     if (before.stage === 'closing' && move.action === 'next' && after.stage === 'opening') enter();
     sync();
     tellLine();
   }
+
+  function banner(text: string) { showBanner(ui, text); bannerUntil = performance.now() + BANNER_MS; }
 
   /** The guest at the window takes what was made for them: one verdict for it all, the worst of the cups. */
   function handedOver(before: Extract<Shift, { stage: 'serving' }>, after: Shift) {
@@ -249,7 +276,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     });
     ui.status.textContent = [t('{stars} out of 3 stars', { stars }), ...(marks.length ? marks : [t('Perfect cup!')])].join(' ');
     sound.play(stars === 3 ? 'good' : stars === 0 ? 'bad' : 'fine');
-    if (before.plan[guest.index].number) { sound.play('paid'); thanksText = stars === 3 ? guests[before.plan[guest.index].guest].thanks[locale] : ''; thanksFrom = now + 250; thanksUntil = now + 2400; }
+    if (before.plan[guest.index].number) { sound.play('paid'); flyCoins(ui, served.reduce((sum, each) => sum + each.paid, 0)); thanksText = stars === 3 ? guests[before.plan[guest.index].guest].thanks[locale] : ''; thanksFrom = now + 250; thanksUntil = now + 2400; }
     verdictUntil = now + VERDICT_MS;
   }
 
@@ -257,7 +284,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   function setAside(before: Extract<Shift, { stage: 'serving' }>, after: Extract<Shift, { stage: 'serving' }>) {
     const index = Object.keys(after.trays).map(Number).find(at => (after.trays[at]?.length ?? 0) > (before.trays[at]?.length ?? 0));
     if (index === undefined) return;
-    const tray = after.trays[index], { order, cup } = tray[tray.length - 1], arrival = after.plan[index], verdict = judge(order, cup, 1, 0);
+    const tray = after.trays[index], { order, cup } = tray[tray.length - 1], arrival = after.plan[index], verdict = judge(order, cup, 1, 0, 0, bandOf(after.book.owned));
     const marks = verdict.misses.map(markText);
     stopPour(); stopSwing();
     picture.kept(cup);
@@ -278,16 +305,23 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     verdictUntil = performance.now() + ASIDE_MS;
   }
 
-  /** The guest has paid, and goes: with a word of thanks when every cup was perfect. */
+  /** The guest has paid, and goes: with a word of thanks when every cup was perfect and the change was right. */
   function paid(paying: Paying) {
-    const now = performance.now();
-    sound.play('paid');
-    thanksText = paying.served.every(cup => cup.verdict.stars === 3) ? guests[paying.served[0].guest].thanks[locale] : ''; thanksFrom = now + 250; thanksUntil = now + 2400;
+    const now = performance.now(), over = -owed(paying), coins = paying.served.reduce((sum, cup) => sum + cup.paid, 0) - Math.max(0, over);
+    sound.play(over > 0 ? 'bad' : 'paid');
+    flyCoins(ui, coins);
+    if (over > 0) {
+      const lost = t('Gave {coins} too much change.', { coins: over });
+      showVerdict(ui, { stars: 0, tip: 0, marks: [lost], art: false, streak: 0 }); ui.status.textContent = lost; verdictUntil = now + ASIDE_MS;
+    }
+    thanksText = over <= 0 && !paying.short && paying.served.every(cup => cup.verdict.stars === 3) ? guests[paying.served[0].guest].thanks[locale] : ''; thanksFrom = now + 250; thanksUntil = now + 2400;
   }
 
-  /** A guest gave up and left with nothing: the window says so, as it says a verdict. */
-  function walkedOff() {
-    const gone = t('Walked off without a cup.');
+  /** A guest gave up and left with nothing, or closing time sent the line home: the window says so, as it says a verdict. */
+  function walkedOff(clock: number, before: Extract<Shift, { stage: 'serving' }>) {
+    const shut = clock >= closesAt(before.plan) && before.clock < closesAt(before.plan);
+    if (shut) banner(t('Closing time'));
+    const gone = shut ? t('Sent home at closing time.') : t('Walked off without a cup.');
     if (sheet) closeRecipes();
     showVerdict(ui, { stars: 0, tip: 0, marks: [gone], art: false, streak: 0 });
     ui.status.textContent = gone;
@@ -319,7 +353,8 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   // The till.
   for (const [value, node] of ui.till.coins) press(node, () => ({ action: 'coin', value }));
   press(ui.till.clear, () => ({ action: 'clear' }));
-  press(ui.till.take, () => ({ action: 'take' }));
+  // One big button at the till: the change goes over once it is counted, and a card or the exact cash is simply taken.
+  press(ui.till.take, () => { const paying = serving()?.paying; return paying && paying.cash && paying.cash !== billOf(paying.served) ? { action: 'change' } : { action: 'take' }; });
 
   // A pour is the one thing held down: by pointer, or by Space or Enter on the button. When the hand comes off, the drink rests.
   function startPour(liquid: LiquidId, node: HTMLElement) {
@@ -379,7 +414,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   function tellLine() {
     const live = serving(), queued: Queued[] = live ? live.line.map((guest, place) => {
       const arrival = live.plan[guest.index];
-      return { key: guestKey(live.day, guest.index), look: guests[arrival.guest].look, rider: arrival.number, late: place === 0 && !live.paying && guest.waited > patienceOf(arrival) * T.hz };
+      return { key: guestKey(live.day, guest.index), look: guests[arrival.guest].look, rider: arrival.number, late: place === 0 && !live.paying && guest.waited > patienceOf(arrival, live.book.owned) * T.hz };
     }) : [];
     const sig = queued.map(guest => `${guest.key}${guest.late ? '!' : ''}`).join();
     if (sig === told.line) return;
@@ -402,7 +437,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   function tellBubbles(now: number) {
     const live = serving(), guest = live?.line[0];
     if (live && guest && guest.waited >= 0) {
-      const arrival = live.plan[guest.index], tray = live.trays[guest.index] ?? [], busy = !!live.cup && arrival.orders.length > 1 && targetOf(live) === guest.index, key = `${guestKey(live.day, guest.index)}${live.paying ? '-pays' : `-${tray.length}${busy ? '-busy' : ''}`}`;
+      const arrival = live.plan[guest.index], tray = live.trays[guest.index] ?? [], busy = !!live.cup && arrival.orders.length > 1 && targetOf(live) === guest.index, key = `${guestKey(live.day, guest.index)}${live.paying ? `-pays${live.paying.short && owed(live.paying) > 0 ? `-short${owed(live.paying)}` : ''}` : `-${tray.length}${busy ? '-busy' : ''}`}`;
       if (speech.key !== key) {
         speech.key = key; speech.since = now; speech.ring = -1;
         const left = wanting(arrival, tray);
@@ -414,7 +449,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
         ui.says.textContent = says; bubble.stale = true; ui.status.textContent = says;
       }
       // The ring runs down once for their patience, and then once more in red for how long they will still stand there. A guest with their cup waits for nothing.
-      const patience = patienceOf(arrival) * T.hz, late = !live.paying && guest.waited > patience;
+      const patience = patienceOf(arrival, live.book.owned) * T.hz, late = !live.paying && guest.waited > patience;
       const ratio = live.paying ? 1 : Math.max(0, Math.min(1, late ? 1 - (guest.waited - patience) / (patience * (T.leave - 1)) : 1 - guest.waited / patience)), step = Math.round(ratio * 50) + (late ? 100 : 0);
       if (step !== speech.ring) {
         speech.ring = step;
@@ -476,14 +511,18 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
       locale = language; setLabels(ui, locale); shown.hud = ''; shown.ticket = '\n'; shown.bench = ''; shown.paying = undefined; shown.more = -1; shown.hint = '\n'; shown.rail = ''; shown.hand = ''; speech.key = ''; thanks.stale = bubble.stale = true; overlay?.();
     }
     const day = shift.day, sales = salesToday(), goal = shift.stage === 'done' ? 0 : shift.goal;
-    // The day's clock: how long until the last guest of the day sets out. After that it is last call, and the day ends with the line.
-    const span = shift.stage === 'serving' ? Math.ceil((shift.plan[shift.plan.length - 1]?.at ?? 0) / T.hz) : 0, untilLast = shift.stage === 'serving' ? Math.max(0, Math.ceil(((shift.plan[shift.plan.length - 1]?.at ?? 0) - shift.clock) / T.hz)) : null;
-    const hud = `${shift.stage}|${day}|${sales}|${goal}|${shift.book.streak}|${untilLast}`;
+    // The day's clock: how long until the window shuts. Last call comes before it, when the last guest of the day sets out.
+    const live = shift.stage === 'serving' ? shift : null, shuts = live ? closesAt(live.plan) : 0;
+    const span = Math.ceil(shuts / T.hz), untilShut = live ? Math.max(0, Math.ceil((shuts - live.clock) / T.hz)) : null;
+    const called = !!live && live.clock >= (live.plan[live.plan.length - 1]?.at ?? 0), fever = live ? Math.ceil(live.fever / T.hz) : 0;
+    const hud = `${shift.stage}|${day}|${sales}|${goal}|${shift.book.streak}|${untilShut}|${called}|${fever}`;
     if (shown.hud !== hud) {
       shown.hud = hud;
       ui.frame.dataset.stage = shift.stage;
-      setHud(ui, { day, weather: dayOf(day).weather, sales, goal, streak: shift.book.streak, left: untilLast, span });
+      setHud(ui, { day, weather: dayOf(day).weather, sales, goal, streak: shift.book.streak, left: untilShut, span, called, fever, feverAt: feverOf(shift.book.owned) });
     }
+    // The light follows the clock toward evening, and is nearly there by last call: a day that is served quickly closes soon after it.
+    if (live) { const dusk = (live.plan[live.plan.length - 1]?.at ?? 0) + EVENING_AFTER * T.hz, light = Math.min(100, Math.round(live.clock / Math.max(1, dusk) * 100)); if (light !== toldLight) { toldLight = light; picture.daylight(light / 100); } }
     const now = serving(), cup = now?.cup ?? null, guest = now?.line[0], here = !!guest && guest.waited >= 0, paying = now?.paying ?? null;
     const target = now && !paying ? targetOf(now) : null, arrival = now && target !== null ? now.plan[target] : null;
     const left = now && arrival && target !== null ? wanting(arrival, now.trays[target] ?? []) : [];
@@ -491,11 +530,11 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     if (shown.cup !== cup || shown.bench !== bench) {
       shown.cup = cup; shown.bench = bench;
       syncBench(ui, { cup, atWindow: target !== null, active: shift.stage === 'serving', tools: shift.book.tools, swinging: swing !== null });
-      shown.look = cup ? cupLook(cup) : null;
+      shown.look = cup ? cupLook(cup, bandOf(shift.book.owned)) : null;
       setMeter(ui, shown.look);
     }
     if (shown.paying !== paying) { shown.paying = paying; setTill(ui, paying); if (paying) (paying.cash && paying.cash !== billOf(paying.served) ? ui.till.coins.values().next().value : ui.till.take)?.focus({ preventScroll: true }); }
-    const steps = left.length ? ticketOf(left[cup ? matchOf(left, cup) : 0], cup) : null;
+    const steps = left.length ? ticketOf(left[cup ? matchOf(left, cup) : 0], cup, bandOf(shift.book.owned)) : null;
     const note = shift.stage !== 'serving' ? '' : paying ? (paying.cash && paying.cash !== billOf(paying.served) ? t('Count out the change.') : '') : cupNote(cup, locale);
     // What the big button does with this cup: out of the window, into the carrier to wait for the rest, or into an online order's bag.
     const through = !!now && target !== null && atWindow(now, target);
@@ -550,6 +589,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
       else ui.swing.style.setProperty('--pos', String(Math.round((swingAt(now) * 0.5 + 0.5) * 1000) / 1000));
     }
     if (verdictUntil && now >= verdictUntil) { verdictUntil = 0; showVerdict(ui, null); }
+    if (bannerUntil && now >= bannerUntil) { bannerUntil = 0; hideBanner(ui); }
     if (closingAt && now >= closingAt && running()) { closingAt = 0; showStageCard(); }
   }
 
@@ -578,7 +618,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     if (disposed) { next.dispose(); return; }
     picture = next; calm(); measure();
     told.cup = undefined; told.line = '';
-    picture.start(dayOf(shift.day).weather, shift.book.tools);
+    picture.start(dayOf(shift.day).weather, shift.book.tools, shift.book.owned); toldLight = -1;
     tellLine(); tellBench();
   }
   void Promise.resolve((options.picture ?? openScene)(ui.view)).then(next => { if (next) attach(next); }, () => {});

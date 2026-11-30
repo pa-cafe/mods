@@ -14,9 +14,9 @@ const steps = () => [...root.querySelectorAll('.ctg-step')].map(node => `${(node
 
 /** A stand-in for the scene: it remembers what it was told, and says where heads are when it is told to. There is no WebGL here. */
 function standIn() {
-  const told = { weather: [] as string[], line: [] as (readonly Queued[])[], bench: [] as { cup: Cup | null; pouring: LiquidId | null }[], served: [] as { key: string; stars: number; cup: Cup }[], kept: [] as Cup[], shelf: [] as { carried: number; bags: readonly { number: number; full: boolean }[] }[], tools: [] as number[], disposed: 0, resized: 0 };
+  const told = { weather: [] as string[], line: [] as (readonly Queued[])[], bench: [] as { cup: Cup | null; pouring: LiquidId | null }[], served: [] as { key: string; stars: number; cup: Cup }[], kept: [] as Cup[], shelf: [] as { carried: number; bags: readonly { number: number; full: boolean }[] }[], tools: [] as number[], owned: [] as (readonly string[])[], light: [] as number[], disposed: 0, resized: 0 };
   const picture: Picture = {
-    resize: () => { told.resized++; }, start: (weather, tools) => { told.weather.push(weather); told.tools.push(tools); }, line: queued => { told.line.push(queued); }, bench: (cup, pouring) => { told.bench.push({ cup, pouring }); },
+    resize: () => { told.resized++; }, start: (weather, tools, owned) => { told.weather.push(weather); told.tools.push(tools); told.owned.push(owned); }, daylight: share => { told.light.push(share); }, line: queued => { told.line.push(queued); }, bench: (cup, pouring) => { told.bench.push({ cup, pouring }); },
     served: (key, stars, cup) => { told.served.push({ key, stars, cup }); }, kept: cup => { told.kept.push(cup); }, shelf: (carried, bags) => { told.shelf.push({ carried, bags }); }, calm: false,
     heads: { front: { x: 150, y: 120, on: true }, leaving: { x: 200, y: 120, on: true } },
     draw() {}, dispose: () => { told.disposed++; },
@@ -53,11 +53,13 @@ function make(order: Order) {
   press($('button.ctg-hand:not(.ctg-take)'));
   frame();
 }
-/** Counts the change out, biggest coin first, or takes the card. */
+/** Works the change out from the bill as a barista would, counts it out biggest coin first and hands it over; or takes the card. */
 function pay() {
+  const value = (label: string) => [...root.querySelectorAll('.ctg-bill > div')].find(row => row.querySelector('dt')?.textContent === label)?.querySelector('dd')?.textContent ?? '';
   for (let guard = 0; guard < 30 && $('.ctg').hasAttribute('data-paying'); guard++) {
-    const coin = [...root.querySelectorAll<HTMLButtonElement>('.ctg-coin')].find(node => !node.hidden && !node.disabled);
-    press(coin ?? button('Take payment'));
+    const cash = parseInt(value('Paid'), 10), due = cash ? cash - parseInt(value('Price'), 10) - (parseInt(value('Counted'), 10) || 0) : 0;
+    const coin = due > 0 ? [...root.querySelectorAll<HTMLButtonElement>('.ctg-coin')].find(node => !node.hidden && Number(node.textContent) <= due) : undefined;
+    press(coin ?? button(due === 0 && value('Counted') ? 'Hand over the change' : 'Take payment'));
   }
   frame();
 }
@@ -189,15 +191,34 @@ describe('COFFEE TO GO page', () => {
     untilGuest(); make(plan[1].orders[0]);
     const due = 100 - drinkOf(plan[1].orders[0].drink).price;
     expect($('.ctg-says').textContent).toBe('Here is 100.');
-    expect($('.ctg-change dd').textContent).toBe(`0 of ${due}`);
-    expect(button('Take payment').hidden).toBe(true);
-    expect(button('100').disabled).toBe(true);
+    // The till shows only what has been counted: what the change comes to is the barista's sum.
+    expect($('.ctg-change dd').textContent).toBe('0');
+    expect(button('Hand over the change').disabled).toBe(true);
     press(button('10'));
-    expect($('.ctg-change dd').textContent).toBe(`10 of ${due}`);
+    expect($('.ctg-change dd').textContent).toBe('10');
     press(button('Take back'));
-    expect($('.ctg-change dd').textContent).toBe(`0 of ${due}`);
+    expect($('.ctg-change dd').textContent).toBe('0');
+    // Too little, and the guest asks for the rest.
+    press(button('10')); press(button('Hand over the change')); frame();
+    expect($('.ctg-says').textContent).toBe(`That is ${due - 10} short.`);
+    expect($('.ctg').hasAttribute('data-paying')).toBe(true);
     pay();
     expect($('.ctg').hasAttribute('data-paying')).toBe(false);
+  });
+
+  it('loses change counted out past what was owed', () => {
+    while (planDay(seed, 1, 0)[1].cash !== 100) seed++;
+    game.dispose(); open();
+    const plan = planDay(seed, 1, 0);
+    press(button('Open the window'));
+    untilGuest(); make(plan[0].orders[0]); pay();
+    const before = parseInt($('.ctg-goal').textContent!.replace('💰', ''), 10);
+    untilGuest(); make(plan[1].orders[0]);
+    const price = drinkOf(plan[1].orders[0].drink).price, due = 100 - price, tip = parseInt(/\+(\d+)/.exec($('.ctg-bill').textContent!)?.[1] ?? '0', 10);
+    press(button('100')); press(button('Hand over the change')); frame();
+    expect($('.ctg').hasAttribute('data-paying')).toBe(false);
+    expect($('.ctg-verdict').textContent).toContain(`Gave ${100 - due} too much change.`);
+    expect($('.ctg-goal').textContent).toMatch(new RegExp(`^💰${before + price + tip - (100 - due)} /`));
   });
 
   it('pours a heart when the marker is stopped in the middle', async () => {
@@ -360,7 +381,7 @@ describe('COFFEE TO GO page', () => {
 
   it('keeps a cup for the online order it was started for when a guest steps up meanwhile', async () => {
     // The first online order of day 3, printed while nobody is at the window yet.
-    const early = () => { const plan = planDay(seed, 3, 2), at = plan.findIndex(arrival => arrival.number > 0); return at > 0 && plan[at].printed < plan[0].at * T.hz - T.hz * 3 ? at : -1; };
+    const early = () => { const plan = planDay(seed, 3, 2), at = plan.findIndex(arrival => arrival.number > 0); return at > 0 && plan[at].printed + T.hz * 3 < plan[0].at + T.walk ? at : -1; };
     while (early() < 0) seed++;
     game.dispose(); scene = standIn(); open(); await settle();
     press(button('Open the window')); playDay(planDay(seed, 1, 0));
@@ -376,13 +397,38 @@ describe('COFFEE TO GO page', () => {
     expect($('button.ctg-hand:not(.ctg-take)').textContent).toBe(`Bag it for #${number}`);
   });
 
-  it('counts the day down to last call on the clock', () => {
-    const plan = planDay(seed, 1, 0), span = Math.ceil(plan[plan.length - 1].at / T.hz);
+  it('sells upgrades from the till at closing, and sets off a fever every fourth perfect cup in a row', async () => {
+    game.dispose(); scene = standIn(); open(); await settle();
+    press(button('Open the window'));
+    playDay(planDay(seed, 1, 0));
+    vi.advanceTimersByTime(3000); frame();
+    expect($('.ctg-card h2').textContent).toBe('Closing time');
+    const purse = () => parseInt(/(\d+)/.exec($('.ctg-shop-head span').textContent!)![1], 10), before = purse();
+    expect(before).toBe(parseInt(/(\d+) \//.exec($('.ctg-goal').textContent!)![1], 10));
+    const guide = $('[data-upgrade="guide"] button') as HTMLButtonElement, lights = $('[data-upgrade="lights"] button') as HTMLButtonElement;
+    expect(guide.disabled).toBe(before < 250);
+    press(guide);
+    expect(purse()).toBe(before - 250);
+    expect($('[data-upgrade="guide"] button').textContent).toBe('✓ Bought');
+    expect(($('[data-upgrade="guide"] button') as HTMLButtonElement).disabled).toBe(true);
+    expect(lights.isConnected).toBe(false);
+    press(button('Next day'));
+    expect(scene.told.owned.at(-1)).toEqual(['guide']);
+    // Day 1 ended on four perfect cups in a row; the run goes on into day 2 and the eighth sets a fever going.
+    expect($('.ctg-banner').textContent).toBe('');
+    press(button('Open the window'));
+    playDay(planDay(seed, 2, 1));
+    expect($('.ctg-banner').textContent).toBe('Fever! Tips ×2');
+  });
+
+  it('counts the day down to closing time on the clock, and rings last call when the last guest sets out', () => {
+    const plan = planDay(seed, 1, 0), span = Math.ceil((plan[plan.length - 1].at + T.grace * T.hz) / T.hz);
     expect($('.ctg-clock').hidden).toBe(true);
     press(button('Open the window')); frame();
     expect($('.ctg-clock').hidden).toBe(false);
     expect($('.ctg-clock').textContent).toMatch(new RegExp(`^⏰${Math.floor(span / 60)}:${String(span % 60).padStart(2, '0')}$`));
-    for (let guard = 0; guard < 3000 && !$('.ctg-clock').classList.contains('over'); guard++) { vi.advanceTimersByTime(100); frame(); }
-    expect($('.ctg-clock').textContent).toBe('🔔Last call');
+    for (let guard = 0; guard < 3000 && !$('.ctg-clock').textContent!.startsWith('🔔'); guard++) { vi.advanceTimersByTime(100); frame(); }
+    expect($('.ctg-clock').textContent).toMatch(/^🔔0:3[45]$/);
+    expect($('.ctg-clock').getAttribute('aria-label')).toMatch(/^Last call\. Until closing 0:3[45]$/);
   });
 });

@@ -1,8 +1,8 @@
 # Coffee To Go
 
-A one-player game at a takeaway window. A guest comes up the street and says what they want. Nothing on the bench is a drink's own button: you take a cup, pull the shots, pour, pump the syrup, put on a lid and hand it out of the window, then take the money and count out the change. Five short days, each with a takings goal, and each goal made brings a new tool and a new drink. From the second day a guest may ask for several cups, which wait in a carrier; from the third, orders come in online and a rider comes for the bag with their number. After the fifth day the window stays open, with a goal that grows, until a day misses it. People play it in the browser, as practice. It has no score for the cafe to rank and no resident play.
+A one-player game at a takeaway window. A guest comes up the street and says what they want. Nothing on the bench is a drink's own button: you take a cup, pull the shots, pour, pump the syrup, put on a lid and hand it out of the window, then take the money and count out the change. Five short days, each with a takings goal, and each goal made brings a new tool and a new drink. From the second day a guest may ask for several cups, which wait in a carrier; from the third, orders come in online and a rider comes for the bag with their number. Perfect cups in a row set off a fever that doubles the tips, the middle of a day brings a rush, and the window shuts on the clock. After closing, the takings buy upgrades for the kiosk. After the fifth day the window stays open, with a goal that grows, until a day misses it. People play it in the browser, as practice. It has no score for the cafe to rank and no resident play.
 
-繁體中文：一人玩的外帶窗口遊戲。客人走過來說想喝什麼。檯面上沒有「飲料按鈕」，一杯是你的手做出來的：拿杯、萃取、倒水或牛奶、壓糖漿、蓋杯蓋、遞出窗口，再收錢找零。五個短短的營業日，每天有營業目標，達標就多一樣器具和一款飲料。第二天起客人會一次點好幾杯，先放外帶提架再一起遞出；第三天起有線上訂單，先做好裝袋，外送員來了要給對號碼的那一袋。第五天之後只要達標就繼續開店，目標一天比一天高。只在瀏覽器裡練習，不計入排行，也不開放住民遊玩。
+繁體中文：一人玩的外帶窗口遊戲。客人走過來說想喝什麼。檯面上沒有「飲料按鈕」，一杯是你的手做出來的：拿杯、萃取、倒水或牛奶、壓糖漿、蓋杯蓋、遞出窗口，再收錢找零。五個短短的營業日，每天有營業目標，達標就多一樣器具和一款飲料。第二天起客人會一次點好幾杯，先放外帶提架再一起遞出；第三天起有線上訂單，先做好裝袋，外送員來了要給對號碼的那一袋。連續完美會進入熱潮，小費加倍；每天中段有一波尖峰；倒數結束就打烊。打烊後可以用營收買升級。第五天之後只要達標就繼續開店，目標一天比一天高。只在瀏覽器裡練習，不計入排行，也不開放住民遊玩。
 
 ## The files
 
@@ -11,6 +11,7 @@ A one-player game at a takeaway window. A guest comes up the street and says wha
 | [`rules.ts`](rules.ts) | The rules, with no screen. `planDay` draws a day's guests from the game's seed, `madeAs` names what a cup is, `judge` marks it, `stepTogo` is the one reducer over a shift (opening, serving, closing, done) |
 | [`drinks.ts`](drinks.ts) | The bench as tables: what pours, what pumps, the tools the kiosk earns, and the menu, where a drink is a row that says which of those it takes |
 | [`guests.ts`](guests.ts) | The people who come: their look, their patience, and what they say to a perfect cup |
+| [`upgrades.ts`](upgrades.ts) | What the takings can buy after closing: the awning, marked cups, the neon sign and the string lights, each with its price and what it does |
 | [`days.ts`](days.ts) | The five days: weather, how many come, how many of them want it hot, and the forecast that hints at that. `dayAt` gives the days after the fifth, which repeat the last three with the last day's crowd |
 | [`types.ts`](types.ts) | The small shared words: hot and iced, and the marks a cup can miss |
 | [`card.ts`](card.ts) | The game's card: name in five languages, one player, no play, no score |
@@ -32,7 +33,7 @@ The picture is one three.js scene on one canvas, seen from the barista's own eye
 | `look.ts` | Plain data with no three.js: how each weather lights the scene, where the camera stands for each framing, and what a cup of the rules shows |
 | `sprites.ts` | The sheet of poses, loaded once |
 
-The weather is the day: sun, rain or a clear dusk, each with its own sky, light, fog, wet pavement and glowing lamps. The camera looks out of the window until a cup is on the bench, then tips down onto the cup. The guests' words are HTML over the canvas, over their head or docked at the top while the camera is on the cup, so they read in every language. Where the browser has no WebGL the window stays blank and the game still plays.
+The weather is the day: sun, rain or a clear dusk, each with its own sky, light, fog, wet pavement and glowing lamps. The light follows the clock: from a third of the way in it turns toward the weather's evening, so a sunny day ends golden, a rainy one dim and a dusk in the night, and the lamps come up as it does. A spill jolts the view, a served guest shows how they liked it over their head and sips a cup they liked as they go, coins fly to the takings, and the stars pop in one by one. What the shop sold stands in the picture from the next morning. The camera looks out of the window until a cup is on the bench, then tips down onto the cup. The guests' words are HTML over the canvas, over their head or docked at the top while the camera is on the cup, so they read in every language. Where the browser has no WebGL the window stays blank and the game still plays.
 
 It has no pictures of its own. The guests and the street are BARISTA BLAST!!'s, from [`../barista-blast/art`](../barista-blast/art), which the cafe serves at `/art/blast/`, and from its models. The furniture comes from the cafe, through the host.
 
@@ -40,7 +41,9 @@ It has no pictures of its own. The guests and the street are BARISTA BLAST!!'s, 
 
 - **The goal.** Each day opens with a takings goal: the price of everything the day's guests will ask for, and a tenth more, so it takes every cup sold and a few tips. A day that makes it brings the next tool the morning after: the cold brew tap, the caramel pump, the dripper, the chocolate pump.
 - **After the fifth day.** A fifth day that makes its goal is not the end. The window opens again the next morning, the goal asks for a twentieth more each day, and the game ends on the first day that misses it.
-- **The clock.** A clock beside the takings counts down to last call, which is when the last guest of the day sets out. After that nobody new comes, and the day closes when the line is empty.
+- **The clock.** A clock beside the takings counts down to closing time, 35 seconds after last call, which is when the last guest of the day sets out. At closing time the guest at the window is still served, and everyone behind them goes home with nothing. The day closes when the window is empty.
+- **The rush.** From the second day, the guests in the middle of the day come close together.
+- **Fever.** Every fourth perfect cup in a row sets off a fever for 10 seconds, and every tip in it is doubled. A cup that is less than perfect ends it.
 - **The line.** Guests come up the street by the clock and queue at the window, three of them in sight. Who comes and what they ask for is drawn from the game's seed, so no two games are the same, and the rules never roll a die of their own. A guest's patience does not run while they walk up. One who has stood there for twice their patience walks off, and the sale is lost.
 - **The order.** A drink, hot or iced, how many shots, how many pumps. "Iced latte, two shots, one pump of syrup."
 - **Several cups.** From the second day a guest may ask for two cups, and later three. Each cup that is not the last goes into the carrier, and the last goes out of the window with the rest. The guest waits a little longer for each cup more, pays for them all at once, and is as pleased as the worst cup.
@@ -48,7 +51,8 @@ It has no pictures of its own. The guests and the street are BARISTA BLAST!!'s, 
 - **The cup.** A paper cup for hot, a clear one with ice for iced. A tap on the machine is one shot. Water, milk and the cold brew tap pour while the button is held, and the cup is full where the pink band is, at 85 of 100, give or take 7. Past 100 it spills, and a spilled cup can only be tossed. A tap on a bottle is one pump. Then the lid.
 - **What the hands make.** Espresso and water is an americano. Espresso and milk is a latte, with caramel a caramel latte, with chocolate a mocha. The tap alone is a cold brew. Water through the dripper is a pour-over, poured in three stages with a rest at each band. A hot latte may have a heart poured into it: press once to start the swing and once to stop it in the middle.
 - **The verdict.** Three stars for a perfect cup, one fewer for every mark missed (hot or iced, shots, pumps, a wrong bottle, the fill, a rushed pour-over, the lid, the wait), never fewer than one for the right drink. The wrong drink earns none and is not paid for. The tip is a share of the price by stars. A heart adds to it, and so does every perfect cup in a row before this one.
-- **The till.** A guest pays by card, or hands over cash, and then the change is counted out in coins of 100, 10 and 5. Only the guest at the front of the line waits, and one who is paying has their cup, so nobody's patience runs at the till.
+- **The till.** A guest pays by card, or hands over cash, and then the change is counted out in coins of 100, 10 and 5 and handed over. The till shows the price, the cash and what has been counted, not what the change comes to: that sum is the barista's. Change that comes short and the guest asks for the rest; change past what was owed is gone from the till. Either ends the run of perfect cups. Only the guest at the front of the line waits, and one who is paying has their cup, so nobody's patience runs at the till.
+- **The shop.** After closing, what is in the till can buy upgrades, once each: an awning (guests wait a quarter longer), marked cups (a wider band to pour to), a neon sign (tips a quarter bigger) and string lights (a fever one perfect cup sooner). The total at the end counts everything taken in, whatever was spent.
 
 ## Add a drink
 

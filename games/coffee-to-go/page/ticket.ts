@@ -20,8 +20,8 @@ export type Step =
 
 const counted = (want: number, have: number): StepState => have > want ? 'wrong' : have === want ? 'done' : 'todo';
 
-/** The steps of `order`, marked against `cup`. */
-export function ticketOf(order: Order, cup: Cup | null): Step[] {
+/** The steps of `order`, marked against `cup`, with `band` either side of the line counting as filled to it. */
+export function ticketOf(order: Order, cup: Cup | null, band: number = T.band): Step[] {
   const recipe = drinkOf(order.drink), fill = cup ? fillOf(cup) : 0, steps: Step[] = [];
   steps.push({ kind: 'cup', temp: order.temp, state: !cup ? 'todo' : cup.temp === order.temp ? 'done' : 'wrong' });
   if (recipe.dripper) steps.push({ kind: 'dripper', state: !cup ? 'todo' : cup.dripper ? 'done' : fill > 0 ? 'wrong' : 'todo' });
@@ -29,7 +29,7 @@ export function ticketOf(order: Order, cup: Cup | null): Step[] {
   const poured = cup?.poured[recipe.liquid] ?? 0, stages = recipe.dripper ? T.stages.length : 1;
   steps.push({
     kind: 'pour', liquid: recipe.liquid, want: stages, have: recipe.dripper ? Math.min(stages, cup?.next ?? 0) : 0,
-    state: fill > T.line + T.band || (recipe.dripper && cup !== null && cup.next > cup.landed + (cup.next === stages ? 1 : 0)) ? 'wrong' : poured > 0 && fill >= T.line - T.band ? 'done' : 'todo',
+    state: fill > T.line + band || (recipe.dripper && cup !== null && cup.next > cup.landed + (cup.next === stages ? 1 : 0)) ? 'wrong' : poured > 0 && fill >= T.line - band ? 'done' : 'todo',
   });
   if (order.pumps > 0) steps.push({ kind: 'pumps', syrup: recipe.syrup, want: order.pumps, have: cup?.pumps[recipe.syrup] ?? 0, state: counted(order.pumps, cup?.pumps[recipe.syrup] ?? 0) });
   if (recipe.art && order.temp === 'hot') steps.push({ kind: 'art', state: cup?.art === 2 ? 'done' : cup?.art != null ? 'wrong' : 'bonus' });

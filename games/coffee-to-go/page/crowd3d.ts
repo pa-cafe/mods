@@ -53,7 +53,12 @@ type Walker = {
   late: boolean; cheered: number;
   /** A guest who has been served stays where they are until this time, while the cup comes across. */
   go: number;
+  /** The face that rises over a served guest's head, and when it began; and whether they sip as they go. */
+  mood: THREE.Sprite | null; moodAt: number; sips: boolean;
 };
+/** What rises over the head of a served guest, by the stars of what they were handed. */
+const MOODS = ['😠', '😐', '🙂', '😍'] as const;
+const MOOD_MS = 2200;
 
 export class Crowd {
   readonly group = new THREE.Group();
@@ -109,6 +114,23 @@ export class Crowd {
 
   /** The mark over the head of a guest who has waited too long: drawn once, and shown over whoever it is. */
   private fume: THREE.Sprite | null = null;
+  private readonly moods = new Map<number, THREE.SpriteMaterial>();
+  private moodOf(stars: number) {
+    let material = this.moods.get(stars);
+    if (!material) {
+      const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = '#263F35'; ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.arc(64, 60, 50, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.font = '64px system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(MOODS[stars] ?? MOODS[0], 64, 64);
+      const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
+      material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
+      this.moods.set(stars, material);
+    }
+    const sprite = new THREE.Sprite(material); sprite.scale.setScalar(0.34); sprite.renderOrder = 3;
+    this.group.add(sprite);
+    return sprite;
+  }
   private fumeOf() {
     if (this.fume) return this.fume;
     const canvas = document.createElement('canvas'); canvas.width = canvas.height = 96;
@@ -135,6 +157,7 @@ export class Crowd {
     if (!figure) return;
     this.group.remove(figure.mesh, figure.blob); figure.mesh.geometry.dispose();
     walker.figure = null;
+    if (walker.mood) { this.group.remove(walker.mood); walker.mood = null; }
     if (walker.box) {
       const mesh = walker.box.children[0] as THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial[]>;
       this.group.remove(walker.box); mesh.geometry.dispose(); mesh.material[4].map?.dispose(); mesh.material[0].dispose(); mesh.material[4].dispose();
@@ -147,7 +170,7 @@ export class Crowd {
       const at = places[place] ?? { x: ENTRY.x, z: ENTRY.z };
       const walker = this.walkers.find(other => other.key === guest.key && !other.leaving);
       if (walker) { walker.tx = at.x; walker.tz = at.z; walker.late = guest.late; return; }
-      const made: Walker = { key: guest.key, look: guest.look, figure: null, x: ENTRY.x, z: ENTRY.z, tx: at.x, tz: at.z, pose: 'stand', later: null, leaving: false, since: this.now, gone: false, go: 0, rider: guest.rider, box: null, late: guest.late, cheered: 0 };
+      const made: Walker = { key: guest.key, look: guest.look, figure: null, x: ENTRY.x, z: ENTRY.z, tx: at.x, tz: at.z, pose: 'stand', later: null, leaving: false, since: this.now, gone: false, go: 0, rider: guest.rider, box: null, late: guest.late, cheered: 0, mood: null, moodAt: 0, sips: false };
       this.attach(made);
       this.walkers.push(made);
     });
@@ -164,6 +187,9 @@ export class Crowd {
     if (!walker) return;
     walker.go = now + 700;
     walker.later = { pose: stars === 3 ? 'cheer' : stars === 0 ? 'hurt' : 'stand', at: now + 600 };
+    // Their face says it over their head as the cup reaches them, and a cup they like they sip on the way.
+    if (walker.mood) this.group.remove(walker.mood);
+    walker.mood = this.moodOf(stars); walker.mood.visible = false; walker.moodAt = now + 600; walker.sips = stars >= 2;
   }
 
   private spot(walker: Walker | undefined, height: number, out: THREE.Vector3) {
@@ -182,12 +208,15 @@ export class Crowd {
   hand(key: string, out: THREE.Vector3) {
     const walker = this.walkers.find(other => other.key === key && other.leaving) ?? this.walkers.find(other => other.key === key);
     if (!walker || walker.x > 3.3) return false;
-    out.set(walker.x + 0.3, 1.04 + (walker.figure ? walker.figure.mesh.position.y : 0), walker.z + 0.3);
+    // A guest who liked it lifts the cup to sip now and then as they walk off.
+    const sip = walker.leaving && walker.sips && !this.calm && this.now > walker.go + 400 ? Math.max(0, Math.sin((this.now - walker.go) / 520)) ** 4 : 0;
+    out.set(walker.x + 0.3 - sip * 0.12, 1.04 + sip * 0.42 + (walker.figure ? walker.figure.mesh.position.y : 0), walker.z + 0.3);
     return true;
   }
 
+  private calm = false;
   update(now: number, dt: number, calm: boolean) {
-    this.now = now;
+    this.now = now; this.calm = calm;
     const step = Math.min(dt, 100) / 1000;
     // The next guest does not step into the window while the last one is still in front of it.
     const blocked = this.walkers.some(walker => walker.leaving && walker.x < places[0].x + 0.8);
@@ -217,6 +246,16 @@ export class Crowd {
       figure.at(walker.x + aside, hop, walker.z, lean, breath);
       figure.mesh.visible = figure.blob.visible = walker.x > HIDDEN;
       if (walker.box) { walker.box.position.set(walker.x + aside - 0.36, 1.02 + hop, walker.z - 0.06); walker.box.rotation.z = lean; walker.box.visible = walker.x > HIDDEN; }
+      if (walker.mood) {
+        const k = (now - walker.moodAt) / MOOD_MS;
+        walker.mood.visible = k >= 0 && k < 1 && walker.x > HIDDEN;
+        if (walker.mood.visible) {
+          const rise = calm ? 0 : Math.min(1, k * 3);
+          walker.mood.position.set(walker.x + aside - 0.42, TALL - 0.3 + rise * 0.2, walker.z + 0.05);
+          walker.mood.scale.setScalar(0.34 * (calm ? 1 : Math.min(1, k * 8) * (1 + 0.15 * Math.sin(k * 20))));
+          walker.mood.material.opacity = k > 0.75 ? (1 - k) / 0.25 : 1;
+        }
+      }
       if (fuming && !calm) { fumed = true; const fume = this.fumeOf(); fume.position.set(walker.x + 0.3, TALL + 0.12 + Math.sin(now / 110) * 0.02, walker.z + 0.02); fume.scale.setScalar(0.26 + Math.sin(now / 110) * 0.04); }
     }
     if (this.fume) this.fume.visible = fumed;
@@ -237,6 +276,7 @@ export class Crowd {
     this.clear();
     for (const other of this.outsiders) other.figure.mesh.geometry.dispose();
     if (this.fume) { this.fume.material.map?.dispose(); this.fume.material.dispose(); }
+    for (const material of this.moods.values()) { material.map?.dispose(); material.dispose(); }
     this.blob.dispose(); this.shade.dispose(); this.material?.dispose(); this.texture?.dispose();
   }
 }

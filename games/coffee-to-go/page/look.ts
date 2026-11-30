@@ -52,6 +52,54 @@ export const looks: Record<Weather, WeatherLook> = {
   },
 };
 
+/** Where each weather's day ends up by closing: a sunny day turns golden, a rainy one dims, a dusk goes on into the night. */
+const evenings: Record<Weather, WeatherLook> = {
+  sunny: {
+    sky: ['#3E5FA8', '#B07FA6', '#F2A56E', '#FFD79A'],
+    fog: { color: '#F0C49A', near: 18, far: 160 },
+    sun: { color: '#FFB36B', power: 3.0, toward: [0.4, 0.2, -0.9], disc: true },
+    fill: { sky: '#C29AAE', ground: '#7E604E', power: 1.05 },
+    lantern: 3.5, glow: 1.7, tint: '#FFD2A8', rain: 0, wet: 0,
+    pavement: { walk: '#D1AE86', road: '#54485A' },
+  },
+  rain: {
+    sky: ['#2E3644', '#45505F', '#5E6A78', '#7A8590'],
+    fog: { color: '#6E7884', near: 7, far: 70 },
+    sun: { color: '#9FB0C4', power: 0.3, toward: [0.2, 0.6, -0.7], disc: false },
+    fill: { sky: '#7D8CA0', ground: '#3E3D47', power: 0.9 },
+    lantern: 6.5, glow: 2.8, tint: '#A4B2C6', rain: 1, wet: 1,
+    pavement: { walk: '#6C6A70', road: '#2C2E36' },
+  },
+  dusk: {
+    sky: ['#0D1430', '#24305E', '#5A4676', '#B0707A'],
+    fog: { color: '#5D4A66', near: 12, far: 120 },
+    sun: { color: '#FF8E5E', power: 1.2, toward: [0.38, 0.04, -0.92], disc: true },
+    fill: { sky: '#5E5A88', ground: '#3E3040', power: 0.75 },
+    lantern: 6, glow: 2.9, tint: '#D9B4C0', rain: 0, wet: 0.35,
+    pavement: { walk: '#8E7470', road: '#2E2836' },
+  },
+};
+
+const mix = (from: number, to: number, k: number) => from + (to - from) * k;
+/**
+ * The light of `weather` at `share` of the way from opening to closing. The morning holds as it is, and from a third of
+ * the way in the light turns, slowly at first, toward the weather's evening.
+ */
+export function lightAt(weather: Weather, share: number): WeatherLook {
+  const base = looks[weather], end = evenings[weather], x = Math.min(1, Math.max(0, (share - 0.35) / 0.65)), k = x * x * (3 - 2 * x);
+  if (k === 0) return base;
+  const tone = (a: string, b: string) => blend(a, b, k);
+  return {
+    sky: base.sky.map((color, at) => tone(color, end.sky[at])) as unknown as WeatherLook['sky'],
+    fog: { color: tone(base.fog.color, end.fog.color), near: mix(base.fog.near, end.fog.near, k), far: mix(base.fog.far, end.fog.far, k) },
+    sun: { color: tone(base.sun.color, end.sun.color), power: mix(base.sun.power, end.sun.power, k), toward: base.sun.toward.map((v, at) => mix(v, end.sun.toward[at], k)) as unknown as Vec, disc: k > 0.5 ? end.sun.disc : base.sun.disc },
+    fill: { sky: tone(base.fill.sky, end.fill.sky), ground: tone(base.fill.ground, end.fill.ground), power: mix(base.fill.power, end.fill.power, k) },
+    lantern: mix(base.lantern, end.lantern, k), glow: mix(base.glow, end.glow, k), tint: tone(base.tint, end.tint),
+    rain: base.rain, wet: mix(base.wet, end.wet, k),
+    pavement: { walk: tone(base.pavement.walk, end.pavement.walk), road: tone(base.pavement.road, end.pavement.road) },
+  };
+}
+
 export type Framing = 'window' | 'bench' | 'over';
 /**
  * The camera looks out of the window until a cup is on the bench; then it tilts down onto the cup. It leans right over
@@ -131,8 +179,8 @@ function stirred(cup: Cup) {
   return tone;
 }
 
-/** What the cup on the bench shows. */
-export function cupLook(cup: Cup): CupLook {
+/** What the cup on the bench shows, with `band` either side of the line counting as filled to it. */
+export function cupLook(cup: Cup, band: number = T.band): CupLook {
   const fill = fillOf(cup), level = Math.min(fill, T.full) / T.full, lines = linesOf(cup), aim = heading(cup), line = lines[aim];
   const tone = stirred(cup), made = madeAs(cup), iced = cup.temp === 'iced';
   // In a clear cup, espresso over milk floats on it until someone stirs.
@@ -145,9 +193,10 @@ export function cupLook(cup: Cup): CupLook {
       : [{ from: 0, to: float, color: cup.lid ? tone : blend(liquidTone.milk, tone, 0.25) }, { from: float, to: level, color: cup.lid ? tone : FLOAT }],
     level,
     ice: iced ? 5 : 0,
-    bands: lines.map(at => ({ from: (at - T.band) / T.full, to: (at + T.band) / T.full })),
+    // A pour in stages keeps the narrow bands: they must not meet.
+    bands: lines.map(at => { const wide = cup.dripper ? T.band : band; return { from: (at - wide) / T.full, to: (at + wide) / T.full }; }),
     aim,
-    reach: fill < line - T.band ? 'low' : fill > line + T.band ? 'over' : 'right',
+    reach: fill < line - (cup.dripper ? T.band : band) ? 'low' : fill > line + (cup.dripper ? T.band : band) ? 'over' : 'right',
     shots: cup.shots,
     syrups, pumped: syrups.reduce((sum, entry) => sum + entry.pumps, 0),
     dripper: cup.dripper, rested: Math.min(cup.next, lines.length),

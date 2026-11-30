@@ -21,6 +21,11 @@ const icons: Record<string, string> = {
   online: `<rect x='6.5' y='2.5' width='11' height='19' rx='2.2' fill='#fff'/><path d='M10.5 18.5h3'/><path d='M9.5 7.5h5M9.5 10.5h5M9.5 13.5h3' stroke-width='1.3'/>`,
   bag: `<path d='M5.5 9h13l-1 12.5h-11z' fill='#D9B98C'/><path d='M9 9V6.5a3 3 0 0 1 6 0V9'/><path d='M9.5 15.5l1.8 1.8 3.4-3.600' stroke='#2FA36B' stroke-width='2.2'/>`,
   toss: `<path d='M6 8.5h12l-1 13H7z' fill='#E7E2D6'/><path d='M4 8.5h16M9.5 8.5V5h5v3.5M10 12v6M14 12v6'/>`,
+  // What the shop sells.
+  awning: `<path d='M2.5 6.5h19l-1.5 5h-16z' fill='#FF8FA3'/><path d='M7.5 6.5l-1 5M12 6.5v5M16.5 6.5l1 5'/><path d='M5 11.5v9M19 11.5v9'/>`,
+  guide: `<path d='M6 4.5h12L16.5 21.5h-9z' fill='#DDF3FF'/><path d='M7 9h3M7.4 12.5h3M7.8 16h3'/><path d='M6.8 10.5h10.4l-.6 4.5H7.4z' fill='#FF5C8A' stroke='none' opacity='.45'/>`,
+  neon: `<rect x='2.5' y='6' width='19' height='12' rx='3' fill='#3B2418'/><path d='M7 15V9l4 6V9M14 9h3.5M14 12h3M14 15h3.5M14 9v6' stroke='#6BFFD8'/>`,
+  lights: `<path d='M2.5 6c6 5 13 5 19 0'/><circle cx='6' cy='10' r='1.9' fill='#FFC83D'/><circle cx='12' cy='11.6' r='1.9' fill='#FF8FA3'/><circle cx='18' cy='10' r='1.9' fill='#6BFFD8'/>`,
 };
 const iconRules = Object.entries(icons).map(([name, body]) => `.ctg-icon-${name} { background-image:${icon(body)}; }`).join('\n');
 
@@ -41,7 +46,21 @@ const css = `
 /* The day's takings against its goal: the chip fills from the left as the till does. */
 .ctg-goal { background:linear-gradient(90deg, #FFE08A calc(var(--ratio,0) * 100%), var(--cream) 0); font-variant-numeric:tabular-nums; transition:background .3s; }
 .ctg-goal.made { background:var(--mint); animation:ctg-bump .5s ease-out; }
-.ctg-streak { background:#FFD9C2; animation:ctg-bump .4s ease-out; }
+.ctg-streak { background:#FFD9C2; animation:ctg-bump .4s ease-out; font-variant-numeric:tabular-nums; }
+/* A fever: the chip burns, and the whole game glows at its edges. */
+.ctg-fever { background:linear-gradient(90deg, #FF5C8A, #FFC83D); color:#fff; text-shadow:0 1px 0 var(--ink); font-variant-numeric:tabular-nums; animation:ctg-tick .4s ease-in-out infinite alternate; }
+.ctg[data-fever] .ctg-window { box-shadow:0 0 0 3px #FFC83D, 0 0 22px 6px rgba(255,92,138,.75); animation:ctg-glow 1s ease-in-out infinite alternate; }
+@keyframes ctg-glow { from { box-shadow:0 0 0 3px #FFC83D, 0 0 14px 3px rgba(255,92,138,.55); } to { box-shadow:0 0 0 3px #FF5C8A, 0 0 26px 8px rgba(255,200,61,.8); } }
+@media (prefers-reduced-motion: reduce) { .ctg-fever, .ctg[data-fever] .ctg-window { animation:none; } }
+/* Coins that fly from the window to the takings. */
+.ctg-fx { position:absolute; inset:0; z-index:6; pointer-events:none; overflow:hidden; }
+.ctg-fly { position:absolute; font-style:normal; font-size:22px; line-height:1; transform:translate(-50%,-50%); animation:ctg-fly .75s cubic-bezier(.5,-0.4,.7,1) both; }
+@keyframes ctg-fly { 0% { transform:translate(-50%,-50%) scale(.4); opacity:0; } 15% { transform:translate(-50%,-90%) scale(1.15); opacity:1; } 100% { transform:translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(.55); opacity:.9; } }
+@media (prefers-reduced-motion: reduce) { .ctg-fly { display:none; } }
+/* The banner of the rush hour, across the window for a moment. */
+.ctg-banner { position:absolute; left:50%; top:38%; z-index:4; padding:6px 18px; border:3px solid var(--ink); border-radius:14px; background:var(--gold); font-size:22px; font-weight:900; white-space:nowrap; pointer-events:none; transform:translate(-50%,-50%) rotate(-3deg); animation:ctg-banner 1.8s ease-out both; }
+.ctg-banner[hidden] { display:none; }
+@keyframes ctg-banner { 0% { transform:translate(-50%,-50%) rotate(-3deg) scale(.3); opacity:0; } 15% { transform:translate(-50%,-50%) rotate(-3deg) scale(1.12); opacity:1; } 25%, 80% { transform:translate(-50%,-50%) rotate(-3deg) scale(1); opacity:1; } 100% { transform:translate(-50%,-50%) rotate(-3deg) scale(1); opacity:0; } }
 .ctg-clock { font-variant-numeric:tabular-nums; background:linear-gradient(90deg, #CDEFE0 calc(var(--ratio,0) * 100%), var(--cream) 0); }
 .ctg-clock.low { background:linear-gradient(90deg, #FFC9B8 calc(var(--ratio,0) * 100%), var(--cream) 0); color:#B23A14; animation:ctg-tick .5s ease-in-out infinite alternate; }
 @keyframes ctg-tick { from { transform:scale(1); } to { transform:scale(1.06); } }
@@ -77,6 +96,11 @@ const css = `
 .ctg-hint[hidden] { display:none; }
 .ctg-stars { font-size:20px; line-height:1; letter-spacing:2px; color:var(--gold); text-shadow:-1px 0 var(--ink), 1px 0 var(--ink), 0 -1px var(--ink), 0 1px var(--ink); }
 .ctg-stars i { font-style:normal; color:rgba(38,63,53,.25); text-shadow:none; }
+.ctg-stars b { display:inline-block; font-weight:inherit; animation:ctg-star .4s cubic-bezier(.3,1.6,.5,1) both; }
+@keyframes ctg-star { 0% { transform:scale(0) rotate(-40deg); } 100% { transform:scale(1) rotate(0); } }
+.ctg-verdict[data-stars="3"] .ctg-stars b { animation-name:ctg-star, ctg-shine; animation-duration:.4s, 1.2s; animation-delay:inherit; }
+@keyframes ctg-shine { 0%, 100% { filter:none; } 50% { filter:drop-shadow(0 0 6px #FFC83D); } }
+@media (prefers-reduced-motion: reduce) { .ctg-stars b { animation:none; } }
 .ctg-verdict-line { font-size:12px; font-weight:800; }
 .ctg-verdict-pay { font-weight:900; }
 .ctg-verdict-note { font-size:12px; font-weight:800; color:var(--bean); }
@@ -187,6 +211,17 @@ ${iconRules}
 .ctg-card-rows dt { font-weight:700; }
 .ctg-card-rows dd { margin:0; font-weight:900; }
 .ctg-card-note { margin:0; font-size:14px; font-weight:700; }
+/* The shop on the closing card. */
+.ctg-shop { display:grid; gap:6px; padding:8px; border:2.5px solid var(--ink); border-radius:12px; background:#FFF3C9; text-align:left; }
+.ctg-shop-head { display:flex; justify-content:space-between; gap:8px; font-size:13px; }
+.ctg-shop ul { display:grid; gap:5px; margin:0; padding:0; list-style:none; }
+.ctg-shop-item { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:8px; }
+.ctg-shop-item div { display:grid; font-size:12px; line-height:1.2; }
+.ctg-shop-item b { font-size:14px; }
+.ctg-shop-item.owned { opacity:.7; }
+.ctg-buy { min-width:74px; min-height:40px; padding:0 8px; border:2.5px solid var(--ink); border-radius:10px; background:var(--mint); font-weight:900; box-shadow:0 3px 0 var(--ink); }
+.ctg-buy:disabled { background:#E7E2D6; box-shadow:none; cursor:default; }
+.ctg-buy:not(:disabled):active { transform:translateY(2px); box-shadow:0 1px 0 var(--ink); }
 .ctg-card-flash { margin:0; font-size:16px; font-weight:900; color:var(--pink); }
 .ctg-card-bar { height:14px; overflow:hidden; border:2.5px solid var(--ink); border-radius:999px; background:#fff; }
 .ctg-card-bar i { display:block; width:calc(var(--ratio,0) * 100%); height:100%; background:var(--gold); }

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { CREAM, houseFont, PINK } from '../../barista-blast/page/art.ts';
 import type { FurnitureModels } from '../../barista-blast/page/host.ts';
 import { tools, type ToolId } from '../drinks.ts';
+import type { UpgradeId } from '../upgrades.ts';
 
 export const COUNTER = 1;
 export const WALL = -0.8;
@@ -40,6 +41,22 @@ function grain() {
   return texture;
 }
 
+/** The neon sign: tubes of light drawn with their own glow. */
+function neon() {
+  const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 220;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = 'rgba(20,12,10,0.9)'; ctx.beginPath(); ctx.roundRect(6, 6, 500, 208, 30); ctx.fill();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  const tube = (text: string, y: number, size: number, color: string) => {
+    ctx.font = `900 ${size}px ${houseFont()}`;
+    ctx.shadowColor = color; ctx.shadowBlur = 26; ctx.strokeStyle = color; ctx.lineWidth = 9; ctx.strokeText(text, 256, y);
+    ctx.shadowBlur = 8; ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 3; ctx.strokeText(text, 256, y);
+  };
+  tube('COFFEE', 78, 88, '#FF5C8A'); tube('TO GO', 160, 70, '#6BFFD8');
+  const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 4;
+  return texture;
+}
+
 function board() {
   const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 200;
   const ctx = canvas.getContext('2d')!;
@@ -68,6 +85,9 @@ export class Kiosk {
   private readonly bags: { group: THREE.Group; tag: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; fold: THREE.Object3D; number: number }[] = [];
   private readonly tags = new Map<number, THREE.CanvasTexture>();
   private readonly own: <Item extends { dispose(): void }>(item: Item) => Item;
+  /** What the shop has sold the kiosk, by upgrade, and the bulbs of the string lights, which twinkle. */
+  private readonly extras = new Map<UpgradeId, THREE.Object3D>(); private bought: readonly UpgradeId[] = [];
+  private readonly bulbs: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>[] = [];
 
   constructor(pool: FurnitureModels) {
     this.pool = pool;
@@ -158,6 +178,36 @@ export class Kiosk {
     }
     this.equip(0, 0);
 
+    // What the shop sells. A longer awning in mint, out over the line.
+    const awning = new THREE.Group(), mint = [material('#6BFFD8', { roughness: 0.7 }), material(CREAM, { roughness: 0.7 })];
+    for (let at = 0; at < 16; at++) {
+      const x = (at - 7.5) * 0.2, mat = mint[at % 2];
+      const roof = new THREE.Mesh(own(new THREE.BoxGeometry(0.2, 0.025, 0.7)), mat); roof.position.set(x, 2.38, WALL - 1.02); roof.rotation.x = -0.2; roof.castShadow = true;
+      const hem = new THREE.Mesh(own(new THREE.BoxGeometry(0.2, 0.16, 0.025)), mat); hem.position.set(x, 2.24, WALL - 1.36); hem.castShadow = true;
+      awning.add(roof, hem);
+    }
+    for (const x of [-1.55, 1.55]) awning.add(part(new THREE.CylinderGeometry(0.025, 0.025, 2.3, 10), material('#2A2A2A', { metalness: 0.5, roughness: 0.4 }), x, 1.15, WALL - 1.34));
+    // A short stack of clear cups with the band marked on them, beside the mat.
+    const guide = new THREE.Group(), clear = material('#DDF3FF', { roughness: 0.15, transparent: true, opacity: 0.6 }), mark = material('#FF5C8A', { roughness: 0.5 });
+    for (let at = 0; at < 3; at++) guide.add(part(new THREE.CylinderGeometry(0.033, 0.024, 0.1, 18, 1, true), clear, 0, 0.05 + at * 0.018, 0), part(new THREE.CylinderGeometry(0.0335, 0.0325, 0.012, 18, 1, true), mark, 0, 0.083 + at * 0.018, 0));
+    guide.position.set(0.37, COUNTER, -0.02);
+    // The neon sign, hanging in the window on the side away from the old one.
+    const glow = own(new THREE.MeshBasicMaterial({ map: own(neon()), transparent: true, toneMapped: false }));
+    const lit = new THREE.Group(), tubes = new THREE.Mesh(own(new THREE.PlaneGeometry(0.7, 0.3)), glow);
+    lit.add(tubes);
+    for (const at of [-0.26, 0.26]) lit.add(part(new THREE.CylinderGeometry(0.006, 0.006, 0.36), material('#2A2A2A'), at, 0.33, 0));
+    lit.position.set(-0.74, 1.98, WALL - 0.62); lit.rotation.y = -0.04;
+    // String lights along the inside of the lintel, sagging between three hooks.
+    const lights = new THREE.Group(), wire = material('#2A2A2A');
+    const tones = ['#FFC83D', '#FF8FA3', '#6BFFD8', '#FFF1C9'];
+    const sag = (x: number) => 2.27 - 0.07 * Math.sin(((x + 1) / 1) * Math.PI) ** 2;
+    for (let at = 0; at <= 20; at++) {
+      const x = -1 + at * 0.1, bulb = new THREE.Mesh(own(new THREE.SphereGeometry(0.018, 10, 8)), own(new THREE.MeshBasicMaterial({ color: tones[at % tones.length], toneMapped: false })));
+      bulb.position.set(x, sag(x) - 0.03, WALL + 0.24); bulb.userData.tone = tones[at % tones.length]; this.bulbs.push(bulb); lights.add(bulb);
+      if (at < 20) { const from = new THREE.Vector3(x, sag(x), WALL + 0.24), to = new THREE.Vector3(x + 0.1, sag(x + 0.1), WALL + 0.24), seg = part(new THREE.CylinderGeometry(0.002, 0.002, from.distanceTo(to), 4), wire, (x + x + 0.1) / 2, (from.y + to.y) / 2, WALL + 0.24); seg.rotation.z = Math.atan2(to.y - from.y, 0.1) - Math.PI / 2; seg.castShadow = false; lights.add(seg); }
+    }
+    for (const [id, extra] of [['awning', awning], ['guide', guide], ['neon', lit], ['lights', lights]] as const) { extra.visible = false; this.extras.set(id, extra); group.add(extra); }
+
     this.lantern.position.set(0, 2.5, 0.2); group.add(this.lantern);
     void this.dress();
   }
@@ -193,6 +243,16 @@ export class Kiosk {
     }
   }
 
+  /** What the shop has sold the kiosk: each stands from the morning after it was bought, and what is new pops up. */
+  upgrade(owned: readonly UpgradeId[], now: number) {
+    for (const [id, extra] of this.extras) {
+      const on = owned.includes(id);
+      if (on && !this.bought.includes(id) && now > 0) this.pop(extra);
+      extra.visible = on;
+    }
+    this.bought = [...owned];
+  }
+
   /** How many cups wait in the carrier, and the bags of the online orders in hand: each with its number, open while it wants a cup. */
   shelf(carried: number, bags: readonly { number: number; full: boolean }[]) {
     if (carried > 0 && !this.carrier.visible) this.pop(this.carrier);
@@ -225,6 +285,8 @@ export class Kiosk {
   /** Plays the pop of what has just arrived. */
   update(now: number) {
     this.now = now;
+    // The string lights twinkle, each bulb in its own time.
+    if (this.extras.get('lights')?.visible) this.bulbs.forEach((bulb, at) => { const k = 0.65 + 0.35 * Math.max(0, Math.sin(now / 380 + at * 1.7)); bulb.material.color.set(bulb.userData.tone as string).multiplyScalar(k); });
     for (let at = this.pops.length - 1; at >= 0; at--) {
       const { part, since } = this.pops[at], k = Math.min(1, (now - since) / 380), over = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
       part.scale.setScalar(Math.max(0.001, k >= 1 ? 1 : over) * (part.userData.size as number | undefined ?? 1));

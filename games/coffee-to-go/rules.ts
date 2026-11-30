@@ -6,8 +6,9 @@ import { dayAt, days, overtime } from './days.ts';
 import { drinkIds, drinkOf, liquidIds, syrupIds, tools, type DrinkId, type LiquidId, type Order, type SyrupId, type ToolId } from './drinks.ts';
 import { guestIds, guests, type GuestId } from './guests.ts';
 import type { Mark, Temp } from './types.ts';
+import { upgradeIds, upgrades, type UpgradeId } from './upgrades.ts';
 
-export const TOGO_VERSION = 2;
+export const TOGO_VERSION = 3;
 
 export const togoTuning = {
   /** Steps a second. The clock is kept in whole steps. */
@@ -54,6 +55,12 @@ export const togoTuning = {
   coins: [100, 10, 5],
   /** Seconds between one guest coming up the street and the next: at least this, and up to `spread` more. */
   gap: 9, spread: 6,
+  /** This many perfect cups in a row set off a fever: for `feverSteps` steps every tip is multiplied by `feverTip`. */
+  feverAt: 4, feverSteps: 100, feverTip: 2,
+  /** From this day on a stretch in the middle of the day comes quick: from and to as shares of the day's guests, and what the gaps shrink to. */
+  rushFrom: 2, rush: [0.4, 0.7], rushGap: 0.45,
+  /** Seconds the window stays open after last call. At closing, everyone still waiting behind the window goes home. */
+  grace: 35,
 } as const;
 const T = togoTuning;
 
@@ -102,7 +109,7 @@ export function madeAs(cup: Cup): DrinkId | null {
 }
 
 /** How a cup measures up against what was asked. The marks come in the order a barista would check them. `streak` is how many perfect cups came just before. */
-export function judge(order: Order, cup: Cup, patience: number, waited: number, streak = 0): Verdict {
+export function judge(order: Order, cup: Cup, patience: number, waited: number, streak = 0, band: number = T.band): Verdict {
   const recipe = drinkOf(order.drink);
   if (!makes(cup, order.drink)) return { misses: ['drink'], stars: 0, tip: 0, art: false, streak: 0 };
   const misses: Mark[] = [];
@@ -110,7 +117,7 @@ export function judge(order: Order, cup: Cup, patience: number, waited: number, 
   if (cup.shots !== order.shots) misses.push('shots');
   if (cup.pumps[recipe.syrup] !== order.pumps) misses.push('pumps');
   if (syrupIds.some(syrup => syrup !== recipe.syrup && cup.pumps[syrup] > 0)) misses.push('flavour');
-  if (Math.abs(fillOf(cup) - T.line) > T.band) misses.push('fill');
+  if (Math.abs(fillOf(cup) - T.line) > band) misses.push('fill');
   if (cup.dripper && cup.landed < T.stages.length - 1) misses.push('brew');
   if (!cup.lid) misses.push('lid');
   if (waited > patience) misses.push('wait');
@@ -125,9 +132,16 @@ export function judge(order: Order, cup: Cup, patience: number, waited: number, 
  * with (0 is a card). An online order has a `number`, is paid for already, and its ticket is `printed` before its
  * rider comes; a guest who walks up has number 0.
  */
-export type Arrival = { guest: GuestId; orders: readonly Order[]; at: number; cash: number; number: number; printed: number };
-/** How long this guest will stand at the window before waiting counts against their cups: longer for more cups. */
-export const patienceOf = (arrival: Arrival) => guests[arrival.guest].patience * (1 + T.more * (arrival.orders.length - 1));
+export type Arrival = { guest: GuestId; orders: readonly Order[]; at: number; cash: number; number: number; printed: number; rush: boolean };
+/** How long this guest will stand at the window before waiting counts against their cups: longer for more cups, and under an awning. */
+export const patienceOf = (arrival: Arrival, owned: readonly UpgradeId[] = []) =>
+  guests[arrival.guest].patience * (1 + T.more * (arrival.orders.length - 1)) * (owned.includes('awning') ? upgrades.awning.patience : 1);
+/** How far either side of the line still counts as filled to it, with what the kiosk owns. */
+export const bandOf = (owned: readonly UpgradeId[]) => T.band + (owned.includes('guide') ? upgrades.guide.band : 0);
+/** How many perfect cups in a row set off a fever. */
+export const feverOf = (owned: readonly UpgradeId[]) => T.feverAt - (owned.includes('lights') ? upgrades.lights.fever : 0);
+/** The step the window shuts at: some time after the last guest of the day sets out. */
+export const closesAt = (plan: readonly Arrival[]) => (plan[plan.length - 1]?.at ?? 0) + T.grace * T.hz;
 
 /**
  * Who comes on `day` to a kiosk with `tools` tools, for the game of `seed`. The first guest of the first day asks for
@@ -144,6 +158,7 @@ export function planDay(seed: number, day: number, toolCount: number): readonly 
   const pick = <Item>(from: readonly Item[]) => from[Math.floor(roll() * from.length)];
   const { guests: count, hot } = dayAt(day), menu = menuOf(toolCount), plan: Arrival[] = [];
   let at = 3, last: GuestId | null = null;
+  const rushing = (index: number) => day >= T.rushFrom && index >= Math.floor(count * T.rush[0]) && index < Math.ceil(count * T.rush[1]);
   for (let index = 0; index < count; index++) {
     const drink = index > 0 ? pick(menu) : day === 1 ? menu[0] : menu[menu.length - 1], recipe = drinkOf(drink);
     const temp = recipe.temps.length === 1 ? recipe.temps[0] : roll() < hot ? 'hot' : 'iced';
@@ -162,9 +177,10 @@ export function planDay(seed: number, day: number, toolCount: number): readonly 
     while (number && plan.some(arrival => arrival.number === number)) number = number === 99 ? 10 : number + 1;
     const price = orders.reduce((sum, order) => sum + drinkOf(order.drink).price, 0), note = Math.ceil((price + 1) / 100) * 100;
     const cash = plain || online || paid < 0.35 ? 0 : paid < 0.5 ? price : paid < 0.9 ? note : note + 100;
-    plan.push({ guest, orders, at: at * T.hz, cash, number, printed: Math.max(0, at * T.hz - T.lead) });
+    plan.push({ guest, orders, at: at * T.hz, cash, number, printed: Math.max(0, at * T.hz - T.lead), rush: rushing(index) });
     last = guest;
-    at += T.gap + Math.floor(roll() * T.spread) + (cups - 1) * T.extra;
+    // In the rush the next guest is close behind.
+    at += Math.round((T.gap + Math.floor(roll() * T.spread)) * (rushing(index + 1) ? T.rushGap : 1)) + (cups - 1) * T.extra;
   }
   return plan;
 }
@@ -181,12 +197,21 @@ export type Guest = {
 /** One guest who has come and gone. `cup` is null for a guest who gave up waiting and left with nothing. `paid` is what went into the till. */
 export type Served = { day: number; guest: GuestId; order: Order; cup: Cup | null; waited: number; verdict: Verdict; paid: number };
 const WALKED: Verdict = { misses: ['wait'], stars: 0, tip: 0, art: false, streak: 0 };
-/** What rides through every stage of the game: the till, how many tools the kiosk has, perfect cups in a row, and days that made their goal. */
-export type Book = { seed: number; till: number; tools: number; streak: number; met: number; log: readonly Served[] };
+/**
+ * What rides through every stage of the game: the till, how many tools the kiosk has, perfect cups in a row, days that
+ * made their goal, and the upgrades bought. `till` is all that was ever taken in; `spent` is what the upgrades cost, so
+ * what is left to spend is the one less the other.
+ */
+export type Book = { seed: number; till: number; tools: number; streak: number; met: number; log: readonly Served[]; owned: readonly UpgradeId[]; spent: number };
+/** What is in the till to spend. */
+export const purseOf = (book: Book) => book.till - book.spent;
 /** A cup that is made and set aside for the order it is for: in the carrier of the guest at the window, or in an online order's bag. */
 export type Made = { order: Order; cup: Cup };
-/** The guest at the window is paying for the cups they took: what they handed over (0 for a card), and the change counted out so far. */
-export type Paying = { served: readonly Served[]; cash: number; given: number };
+/**
+ * The guest at the window is paying for the cups they took: what they handed over (0 for a card), and the change
+ * counted out so far. `short` is set once change was handed over that came short, and the guest asked for the rest.
+ */
+export type Paying = { served: readonly Served[]; cash: number; given: number; short: boolean };
 /** What the cups come to: nobody pays for one they did not ask for. */
 export const billOf = (served: readonly Served[]) => served.reduce((sum, cup) => sum + (cup.verdict.stars > 0 ? drinkOf(cup.order.drink).price : 0), 0);
 /** The change still owed. */
@@ -206,6 +231,8 @@ export type Shift =
     /** The cups made and set aside, by which of the day's arrivals they are for. */
     trays: Readonly<Record<number, readonly Made[]>>;
     paying: Paying | null;
+    /** Steps left of a fever, 0 when there is none. */
+    fever: number;
   }
   /** `won` is the tool the day's takings have earned, if they made the goal and there is one left to earn. */
   | { stage: 'closing'; day: number; book: Book; goal: number; sales: number; won: ToolId | null }
@@ -252,18 +279,22 @@ export type Move =
   | { action: 'bag'; index: number }
   /** The bag of arrival `index` goes to the rider at the window. The wrong bag costs them patience. */
   | { action: 'give'; index: number }
-  /** Counts one coin of change out. */
+  /** Counts one coin of change out. Nothing stops a coin too many: the change is checked when it is handed over. */
   | { action: 'coin'; value: number }
+  /** Hands the change counted out to the guest. Too little and they ask for the rest; too much is gone from the till. */
+  | { action: 'change' }
   /** Takes the change counted so far back. */
   | { action: 'clear' }
   /** Takes a card, or cash that needs no change. */
   | { action: 'take' }
   | { action: 'tick'; steps: number }
+  /** While the window is shut for the day: buys an upgrade with what is in the till. */
+  | { action: 'buy'; upgrade: UpgradeId }
   | { action: 'next' };
 
 const opening = (day: number, book: Book): Shift => { const plan = planDay(book.seed, day, book.tools); return { stage: 'opening', day, book, plan, goal: goalOf(plan, day) }; };
 /** A new game. The page draws `seed`; the same seed gives the same guests asking for the same cups. */
-export const startTogo = (seed: number): Shift => opening(1, { seed: seed | 0, till: 0, tools: 0, streak: 0, met: 0, log: [] });
+export const startTogo = (seed: number): Shift => opening(1, { seed: seed | 0, till: 0, tools: 0, streak: 0, met: 0, log: [], owned: [], spent: 0 });
 
 export const servedOn = (book: Book, day: number) => book.log.filter(served => served.day === day);
 const closing = (day: number, book: Book, goal: number): Shift => {
@@ -310,28 +341,47 @@ function bench(cup: Cup | null, move: Move, count: number): Cup | null {
   }
 }
 
-/** The front guest is gone, with their cups written down. The last guest of the day going closes the window. */
-function leave(shift: Serving, served: readonly Served[], clock = shift.clock, arrived = shift.arrived): Shift {
-  const streak = served.reduce((run, cup) => cup.verdict.stars === 3 ? run + 1 : 0, shift.book.streak);
-  const book: Book = { ...shift.book, till: shift.book.till + served.reduce((sum, cup) => sum + cup.paid, 0), streak, log: [...shift.book.log, ...served] };
+/**
+ * The front guest is gone, with their cups written down. `over` is change counted out past what was owed, which leaves
+ * the till with them, and `slip` says the change was wrong before it was right; either ends the run of perfect cups. The
+ * last guest of the day going closes the window.
+ */
+function leave(shift: Serving, served: readonly Served[], clock = shift.clock, arrived = shift.arrived, over = 0, slip = false): Shift {
+  const before = shift.book.streak, streak = over || slip ? 0 : served.reduce((run, cup) => cup.verdict.stars === 3 ? run + 1 : 0, before);
+  const written = over ? served.map((cup, at) => at === served.length - 1 ? { ...cup, paid: cup.paid - over } : cup) : served;
+  const book: Book = { ...shift.book, till: shift.book.till + written.reduce((sum, cup) => sum + cup.paid, 0), streak, log: [...shift.book.log, ...written] };
+  // Every `feverOf` perfect cups in a row set a fever going; a cup that is less ends it.
+  const at = feverOf(shift.book.owned), fever = streak === 0 ? 0 : Math.floor(streak / at) > Math.floor(before / at) ? T.feverSteps : shift.fever;
   const line = shift.line.slice(1), gone = shift.line[0].index, trays = Object.fromEntries(Object.entries(shift.trays).filter(([index]) => Number(index) !== gone));
   // The day is over when the last arrival has gone, and not before: a quiet spell is not a closed window.
   if (!line.length && arrived === shift.plan.length) return closing(shift.day, book, shift.goal);
-  return { ...shift, book, line, clock, arrived, trays, paying: null };
+  return { ...shift, book, line, clock, arrived, trays, paying: null, fever };
+}
+
+/** Closing time: everyone in `line` behind the window goes home with nothing, and what was made for them goes with the bin. */
+function shut(shift: Serving, line: readonly Guest[]): Serving {
+  const sent = line.slice(1).flatMap(guest => {
+    const arrival = shift.plan[guest.index];
+    return arrival.orders.map((order): Served => ({ day: shift.day, guest: arrival.guest, order, cup: null, waited: Math.max(0, guest.waited) / T.hz, verdict: WALKED, paid: 0 }));
+  });
+  const front = String(line[0].index);
+  return { ...shift, book: { ...shift.book, log: [...shift.book.log, ...sent] }, trays: Object.fromEntries(Object.entries(shift.trays).filter(([index]) => index === front)) };
 }
 
 function tick(shift: Serving, steps: number): Shift {
   if (!Number.isInteger(steps) || steps < 1 || steps > T.tickMax) return shift;
   let now: Serving = shift;
+  const shuts = closesAt(shift.plan);
   for (let step = 0; step < steps; step++) {
     let { clock, arrived, line } = now;
     clock++;
+    if (now.fever) now = { ...now, fever: now.fever - 1 };
     for (; arrived < now.plan.length && now.plan[arrived].at <= clock; arrived++) line = [...line, { index: arrived, waited: -T.walk }];
     // A guest who is paying has their cups, and waits for nothing.
     if (line.length && !now.paying) {
       const front = { ...line[0], waited: line[0].waited + 1 }, arrival = now.plan[front.index];
       line = [front, ...line.slice(1)];
-      if (front.waited > patienceOf(arrival) * T.leave * T.hz) {
+      if (front.waited > patienceOf(arrival, now.book.owned) * T.leave * T.hz) {
         const lost = arrival.orders.map((order): Served => ({ day: now.day, guest: arrival.guest, order, cup: null, waited: front.waited / T.hz, verdict: WALKED, paid: 0 }));
         const gone = leave({ ...now, line }, lost, clock, arrived);
         if (gone.stage !== 'serving') return gone;
@@ -339,6 +389,8 @@ function tick(shift: Serving, steps: number): Shift {
         continue;
       }
     }
+    // Closing time: the guest at the window is still served, and everyone behind them goes home with nothing.
+    if (clock === shuts && line.length > 1) { now = shut(now, line); line = line.slice(0, 1); }
     now = { ...now, clock, arrived, line };
   }
   return now;
@@ -346,15 +398,17 @@ function tick(shift: Serving, steps: number): Shift {
 
 /** The guest at the window takes everything made for them: each cup is judged, and they pay unless it was paid for online. */
 function settle(shift: Serving): Shift {
-  const front = shift.line[0], arrival = shift.plan[front.index], waited = front.waited / T.hz, patience = patienceOf(arrival);
+  const front = shift.line[0], arrival = shift.plan[front.index], waited = front.waited / T.hz, { owned } = shift.book, patience = patienceOf(arrival, owned);
+  // A fever doubles the tip, and the neon sign adds to it.
+  const boost = (shift.fever ? T.feverTip : 1) * (owned.includes('neon') ? upgrades.neon.tip : 1);
   let streak = shift.book.streak;
   const served = (shift.trays[front.index] ?? []).map(({ order, cup }): Served => {
-    const verdict = judge(order, cup, patience, waited, streak);
+    const judged = judge(order, cup, patience, waited, streak, bandOf(owned)), verdict = boost === 1 ? judged : { ...judged, tip: Math.round(judged.tip * boost) };
     streak = verdict.stars === 3 ? streak + 1 : 0;
     return { day: shift.day, guest: arrival.guest, order, cup, waited, verdict, paid: verdict.stars > 0 ? drinkOf(order.drink).price + verdict.tip : 0 };
   });
   if (arrival.number || billOf(served) === 0) return leave(shift, served);
-  return { ...shift, paying: { served, cash: arrival.cash, given: 0 } };
+  return { ...shift, paying: { served, cash: arrival.cash, given: 0, short: false } };
 }
 
 /** The cup on the bench is set aside for arrival `index`: the guest at the window, or an online order whose ticket is out. */
@@ -387,13 +441,17 @@ function pay(shift: Serving, move: Move): Shift {
   if (!paying) return shift;
   const due = owed(paying);
   switch (move.action) {
-    case 'coin': {
-      if (!(T.coins as readonly number[]).includes(move.value) || move.value > due) return shift;
-      const next = { ...paying, given: paying.given + move.value };
-      return owed(next) === 0 ? leave(shift, paying.served) : { ...shift, paying: next };
-    }
+    // No more change can be counted out than the cash that was handed over.
+    case 'coin': return (T.coins as readonly number[]).includes(move.value) && paying.cash && paying.given + move.value <= paying.cash ? { ...shift, paying: { ...paying, given: paying.given + move.value } } : shift;
     case 'clear': return paying.given ? { ...shift, paying: { ...paying, given: 0 } } : shift;
-    case 'take': return due === 0 ? leave(shift, paying.served) : shift;
+    case 'change': {
+      if (!paying.cash || !paying.given) return shift;
+      if (due === 0) return leave(shift, paying.served, shift.clock, shift.arrived, 0, paying.short);
+      if (due < 0) return leave(shift, paying.served, shift.clock, shift.arrived, -due);
+      return { ...shift, book: { ...shift.book, streak: 0 }, fever: 0, paying: { ...paying, short: true } };
+    }
+    // A card, or cash that needs no change.
+    case 'take': return paying.cash === 0 || paying.cash === billOf(paying.served) ? leave(shift, paying.served) : shift;
     default: return shift;
   }
 }
@@ -401,8 +459,13 @@ function pay(shift: Serving, move: Move): Shift {
 /** One move of the shift. A move that cannot be made now returns the very shift it was given. */
 export function stepTogo(shift: Shift, move: Move): Shift {
   switch (shift.stage) {
-    case 'opening': return move.action === 'open' ? { stage: 'serving', day: shift.day, book: shift.book, plan: shift.plan, goal: shift.goal, clock: 0, arrived: 0, line: [], cup: null, trays: {}, paying: null } : shift;
+    case 'opening': return move.action === 'open' ? { stage: 'serving', day: shift.day, book: shift.book, plan: shift.plan, goal: shift.goal, clock: 0, arrived: 0, line: [], cup: null, trays: {}, paying: null, fever: 0 } : shift;
     case 'closing': {
+      if (move.action === 'buy') {
+        const { upgrade } = move, { book } = shift;
+        if (!upgradeIds.includes(upgrade) || book.owned.includes(upgrade) || purseOf(book) < upgrades[upgrade].price) return shift;
+        return { ...shift, book: { ...book, owned: [...book.owned, upgrade], spent: book.spent + upgrades[upgrade].price } };
+      }
       if (move.action !== 'next') return shift;
       const book: Book = { ...shift.book, tools: shift.book.tools + (shift.won ? 1 : 0), met: shift.book.met + (shift.sales >= shift.goal ? 1 : 0) };
       // The season is five days whatever they take. After it the window stays open only while each day makes its goal.
@@ -414,7 +477,7 @@ export function stepTogo(shift: Shift, move: Move): Shift {
       if (move.action === 'hand') return shift.line.length ? put(shift, shift.line[0].index) : shift;
       if (move.action === 'bag') return put(shift, move.index);
       if (move.action === 'give') return give(shift, move.index);
-      if (move.action === 'coin' || move.action === 'clear' || move.action === 'take') return pay(shift, move);
+      if (move.action === 'coin' || move.action === 'clear' || move.action === 'change' || move.action === 'take') return pay(shift, move);
       // The hands are on the till while a guest pays.
       if (shift.paying) return shift;
       { const cup = bench(shift.cup, move, shift.book.tools); return cup === shift.cup ? shift : { ...shift, cup }; }

@@ -5,7 +5,7 @@ import { ticketOf } from './ticket.ts';
 
 const bench = (...moves: Move[]): Cup | null => {
   const start = startTogo(1);
-  const shift = moves.reduce(stepTogo, { stage: 'serving', day: 1, book: { ...start.book, tools: 4 }, plan: [], goal: 0, clock: 0, arrived: 0, line: [], cup: null, paying: null, trays: {} });
+  const shift = moves.reduce(stepTogo, { stage: 'serving', day: 1, book: { ...start.book, tools: 4 }, plan: [], goal: 0, clock: 0, arrived: 0, line: [], cup: null, paying: null, trays: {}, fever: 0 });
   return shift.stage === 'serving' ? shift.cup : null;
 };
 const states = (order: Order, ...moves: Move[]) => ticketOf(order, bench(...moves)).map(step => `${step.kind}:${step.state}`);

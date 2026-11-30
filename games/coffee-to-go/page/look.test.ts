@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { days } from '../days.ts';
 import { startTogo, stepTogo, togoTuning as T, type Cup, type Move } from '../rules.ts';
-import { blend, cupLook, framingOf, framings, looks } from './look.ts';
+import { blend, cupLook, framingOf, framings, lightAt, looks } from './look.ts';
 
 const bench = (...moves: Move[]): Cup => {
   const start = startTogo(1);
-  const shift = moves.reduce(stepTogo, { stage: 'serving', day: 1, book: { ...start.book, tools: 4 }, plan: [], goal: 0, clock: 0, arrived: 0, line: [], cup: null, paying: null, trays: {} });
+  const shift = moves.reduce(stepTogo, { stage: 'serving', day: 1, book: { ...start.book, tools: 4 }, plan: [], goal: 0, clock: 0, arrived: 0, line: [], cup: null, paying: null, trays: {}, fever: 0 });
   if (shift.stage !== 'serving' || !shift.cup) throw new Error('No cup on the bench');
   return shift.cup;
 };
@@ -107,5 +107,20 @@ describe('what a cup shows', () => {
     const over = shown({ action: 'cup', temp: 'hot' }, { action: 'pour', liquid: 'water', amount: 100 }, { action: 'pour', liquid: 'water', amount: 25 });
     expect(over.level).toBe(1);
     expect(over.spill).toBeCloseTo(0.5);
+  });
+});
+
+describe('the light through the day', () => {
+  it('holds the morning, then turns toward evening by closing', () => {
+    for (const weather of ['sunny', 'rain', 'dusk'] as const) {
+      expect(lightAt(weather, 0)).toBe(looks[weather]);
+      expect(lightAt(weather, 0.3)).toBe(looks[weather]);
+      const late = lightAt(weather, 1), mid = lightAt(weather, 0.7);
+      expect(late.lantern).toBeGreaterThan(looks[weather].lantern);
+      expect(mid.lantern).toBeGreaterThan(looks[weather].lantern);
+      expect(mid.lantern).toBeLessThan(late.lantern);
+      expect(late.rain).toBe(looks[weather].rain);
+      expect(late.sky.every(color => /^#[0-9A-F]{6}$/.test(color))).toBe(true);
+    }
   });
 });
