@@ -107,7 +107,7 @@ export function setLabels(ui: Ui, locale: Locale) {
   name(ui.art, t('Latte art')); name(ui.lid, t('Lid')); name(ui.toss, t('Toss')); ui.hand.textContent = t('Hand it over');
   name(ui.till.clear, t('Take back')); ui.till.take.textContent = t('Take payment');
   for (const [value, node] of ui.till.coins) node.setAttribute('aria-label', `${t('Change')}: ${value}`);
-  name(ui.recipes, t('Recipes')); ui.sound.setAttribute('aria-label', t('Sound'));
+  ui.recipes.textContent = '📖'; ui.recipes.setAttribute('aria-label', t('Recipes')); ui.sound.setAttribute('aria-label', t('Sound'));
   ui.frame.querySelectorAll<HTMLElement>('[data-label]').forEach(node => node.setAttribute('aria-label', t(node.dataset.label as TextKey)));
   ui.quiet.textContent = t('Quiet for now');
 }

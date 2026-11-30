@@ -38,9 +38,12 @@ const css = `
 .ctg button:focus-visible { outline:3px solid var(--pink); outline-offset:2px; }
 
 /* Over the top of the window, so the picture keeps the whole height. Only its button takes a touch. */
-.ctg-hud { position:absolute; left:6px; right:6px; top:6px; z-index:3; display:flex; align-items:center; justify-content:space-between; gap:8px; pointer-events:none; }
+.ctg-hud { position:absolute; left:5px; right:5px; top:5px; z-index:3; display:flex; align-items:center; justify-content:space-between; gap:8px; pointer-events:none; }
 .ctg-hud .ctg-top { pointer-events:auto; }
-.ctg-hud .ctg-chip { box-shadow:0 2px 0 rgba(38,63,53,.35); }
+.ctg-hud .ctg-chip { min-height:26px; padding:0 7px; border-width:2px; font-size:12px; background-color:rgba(255,248,231,.82); }
+.ctg-hud .ctg-goal:not(.made) { background:linear-gradient(90deg, rgba(255,224,138,.9) calc(var(--ratio,0) * 100%), rgba(255,248,231,.82) 0); }
+.ctg-hud .ctg-clock:not(.low):not(.over) { background:linear-gradient(90deg, rgba(205,239,224,.9) calc(var(--ratio,0) * 100%), rgba(255,248,231,.82) 0); }
+.ctg-hud .ctg-top { min-width:32px; min-height:32px; padding:0; border-width:2px; font-size:16px; box-shadow:0 2px 0 var(--ink); }
 .ctg-hud-left { display:flex; align-items:center; gap:5px; min-width:0; overflow-x:auto; scrollbar-width:none; }
 .ctg-hud-right { display:flex; align-items:center; gap:6px; flex:none; }
 .ctg-chip { flex:none; display:inline-flex; align-items:center; gap:4px; min-height:32px; padding:0 9px; border:2.5px solid var(--ink); border-radius:999px; background:var(--cream); font-weight:800; white-space:nowrap; }
@@ -87,8 +90,8 @@ const css = `
 .ctg-ring { position:absolute; right:-10px; top:-10px; width:22px; height:22px; border:2.5px solid var(--ink); border-radius:50%; background:conic-gradient(var(--tone,#2FA36B) calc(var(--ratio,1) * 360deg), var(--cream) 0); }
 .ctg-bubble.late .ctg-ring { animation:ctg-late .6s ease-in-out infinite alternate; }
 @keyframes ctg-late { from { transform:scale(1); } to { transform:scale(1.25); } }
-.ctg-quiet { position:absolute; left:10px; top:52px; padding:4px 10px; border:2px solid var(--ink); border-radius:999px; background:var(--cream); font-size:12px; font-weight:800; }
-.ctg-more { position:absolute; left:10px; top:52px; padding:4px 10px; border:2px solid var(--ink); border-radius:999px; background:var(--cream); font-size:12px; font-weight:800; }
+.ctg-quiet { position:absolute; left:10px; top:42px; padding:4px 10px; border:2px solid var(--ink); border-radius:999px; background:var(--cream); font-size:12px; font-weight:800; }
+.ctg-more { position:absolute; left:10px; top:42px; padding:4px 10px; border:2px solid var(--ink); border-radius:999px; background:var(--cream); font-size:12px; font-weight:800; }
 .ctg-verdict { position:absolute; left:8px; right:8px; bottom:8px; z-index:3; display:flex; flex-wrap:wrap; align-items:center; gap:3px 10px; padding:6px 10px; border:3px solid var(--ink); border-radius:14px; background:var(--cream); box-shadow:0 3px 0 var(--ink); pointer-events:none; animation:ctg-pop .25s ease-out; }
 .ctg-verdict > * { flex:none; }
 .ctg-verdict-line { padding:1px 8px; border-radius:999px; background:rgba(138,90,60,.14); }
@@ -127,9 +130,9 @@ const css = `
 .ctg[data-paying] .ctg-make, .ctg:not([data-paying]) .ctg-till { display:none; }
 .ctg-row { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:4px; }
 .ctg-btn { position:relative; display:inline-flex; flex-direction:row; align-items:center; justify-content:center; gap:5px; min-height:42px; padding:3px 6px; border:2.5px solid var(--ink); border-radius:12px; background:#fff; font-size:13px; font-weight:800; line-height:1.1; text-align:center; box-shadow:0 3px 0 var(--ink); }
-/* A row of four or more is too narrow for the picture beside the word: there it stands above it. */
-.ctg-row:has(> .ctg-btn:not([hidden]) ~ .ctg-btn:not([hidden]) ~ .ctg-btn:not([hidden]) ~ .ctg-btn:not([hidden])) > .ctg-btn { flex-direction:column; gap:1px; padding:3px 2px; font-size:12px; overflow-wrap:anywhere; }
-.ctg-btn > span { min-width:0; overflow-wrap:anywhere; }
+/* A row of four or more: on a phone it folds into two of two, so each word still has room beside its picture. */
+@media (max-width:420px) { .ctg-row:has(> .ctg-btn:not([hidden]) ~ .ctg-btn:not([hidden]) ~ .ctg-btn:not([hidden]) ~ .ctg-btn:not([hidden])) { grid-auto-flow:row; grid-template-columns:repeat(2,minmax(0,1fr)); } }
+.ctg-btn > span { min-width:0; overflow-wrap:break-word; }
 .ctg-icon { flex:none; width:22px; height:22px; background:center / contain no-repeat; }
 ${iconRules}
 .ctg-btn[hidden], .ctg-coin[hidden], .ctg-take[hidden] { display:none; }
@@ -252,13 +255,10 @@ ${iconRules}
 @media (max-width:520px) {
   .ctg-day-word { display:none; }
   .ctg-hud { gap:5px; }
-  .ctg-chip { padding:0 7px; font-size:13px; }
-  .ctg-top { min-width:38px; min-height:38px; padding:0 10px; }
 }
 @media (max-width:380px) {
-  .ctg-hud, .ctg-hud-left, .ctg-hud-right { gap:4px; }
-  .ctg-chip { padding:0 6px; font-size:12px; }
-  .ctg-top { min-width:36px; min-height:36px; padding:0 8px; }
+  .ctg-hud, .ctg-hud-left, .ctg-hud-right { gap:3px; }
+  .ctg-hud .ctg-chip { padding:0 5px; }
 }
 @media (min-width:860px) {
   .ctg { grid-template-columns:minmax(0,1.3fr) minmax(340px,430px); grid-template-rows:minmax(0,1fr); column-gap:14px; align-items:stretch; }
