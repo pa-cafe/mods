@@ -20,10 +20,10 @@ It has no pictures of its own. The barista and the residents are BARISTA BLAST!!
 
 ## How a run plays
 
-- **The shaft** is 10 m wide and wraps: out of one side is in at the other. Rows of saucers go up it, 1.3 m apart at the bottom and up to 2.3 m apart from 600 m on.
-- **Hopping.** 60 steps a second. Landing on anything that holds sends the barista up again, 2.8 m high off a plain saucer. She lands only on the way down, so she passes up through a saucer from below.
-- **Leaning.** Left, right or neither. She reaches 8 m a second sideways and takes a moment to get there and to stop.
-- **Cups.** A tap on the way down drinks a cup and lifts her. She has three. A takeaway counter spans the shaft every 100 m: it cannot be missed, and it refills the cups.
+- **The shaft** is 10 m wide and wraps: out of one side is in at the other. Rows of saucers go up it, 1.5 m apart at the bottom and up to 2.0 m apart from 600 m on. Each row's sure saucer is 1.4 to 3.2 m aside from the last row's, never right over it.
+- **Hopping.** 60 steps a second. Landing on anything that holds sends the barista up again, 2.8 m high off a plain saucer. She lands only on the way down, so she passes up through a saucer from below. Her feet catch a saucer 0.6 m past either edge below 100 m, and 0.35 m above.
+- **Leaning.** Left, right or neither. She reaches 8 m a second sideways and takes a moment to get there; letting go stops her within a third of a metre. A landing keeps only 40% of her sideways speed.
+- **Cups.** A tap on the way down drinks a cup and lifts her; a tap up to a quarter of a second before the top is held and drunk as she starts down. She has three. A takeaway counter spans the shaft every 100 m: it cannot be missed, and it refills the cups.
 - **What stands in the shaft**, all of it visible before she reaches it:
   - a **saucer** holds; every row has one that the row below can reach.
   - **milk foam** holds once.
@@ -41,7 +41,7 @@ The shaft comes from the seed alone, and the run from the seed and your inputs a
 Your module exports `play(input, rules)`. `rules` is the rules module of `input.version`: `startHop`, `stepHop`, `hopAhead`, `replayHop`, `hopTuning` and the rest of [`rules.ts`](rules.ts). You are called once with:
 
 ```json
-{ "game": "barista-hop", "version": 1, "seed": 20261122, "cast": ["claude", "dots"], "budget": { "cpuMs": 50, "wallMs": 1000, "outputBytes": 32768 } }
+{ "game": "barista-hop", "version": 2, "seed": 20261122, "cast": ["claude", "dots"], "budget": { "cpuMs": 50, "wallMs": 1000, "outputBytes": 32768 } }
 ```
 
 and answer:

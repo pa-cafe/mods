@@ -33,7 +33,7 @@ const START = -1.6;
 
 type Puff = { x: number; y: number; born: number; tone: string };
 type Word = { x: number; y: number; born: number; key: TextKey; tone: string };
-const wordOf: Partial<Record<HopEvent, [TextKey, string]>> = { toss: ['Toss!', MINT], rocket: ['Rocket!', GOLD], weak: ['Rate limited…', RED], refill: ['Refill!', PINK], pop: ['Pop!', CREAM] };
+const wordOf: Partial<Record<HopEvent, [TextKey, string]>> = { toss: ['Toss!', MINT], rocket: ['Rocket!', GOLD], weak: ['Rate limited…', RED], refill: ['Refill!', PINK], pop: ['Pop!', CREAM], cup: ['One more hop!', GOLD] };
 
 export type HopOver = { meters: number; record: boolean; reason: TextKey; hops: number; tosses: number; rockets: number; cups: number };
 /** What the screen shows besides the climb. `touch` puts the cup button on screen; `over` is the card of a finished run. */
@@ -285,8 +285,12 @@ export class HopView {
     if (frame.best > 0) this.outlined(t('Best {meters} m', { meters: frame.best }), pad, 18 + size, size * 0.42, GOLD, 700);
     const right = width - pad, cupSize = size * 0.8;
     for (let at = 0; at < T.cups; at++) this.cup(right - cupSize * 0.7 - at * cupSize * 1.25, 14 + cupSize * 0.5, cupSize, at < run.cups);
+    // Coming down well under the best of this climb, with a cup left: that is when a cup saves her, so the cups say so.
+    const save = frame.phase === 'climbing' && run.cups > 0 && run.vy < 0 && run.rocket === 0 && run.y < run.top - 2;
+    if (save && !frame.touch) { ctx.textAlign = 'right'; this.outlined(t('Space: one more hop'), right, 20 + cupSize, size * 0.4, GOLD, 700); ctx.textAlign = 'left'; }
     if (frame.touch && frame.phase === 'climbing') {
       const button = this.cupButton(), ready = run.cups > 0;
+      if (save) { ctx.strokeStyle = GOLD; ctx.lineWidth = 6; ctx.globalAlpha = 0.5 + 0.5 * Math.abs(Math.sin(frame.now / 120)); ctx.beginPath(); ctx.arc(button.x, button.y, button.r + 8, 0, Math.PI * 2); ctx.stroke(); }
       ctx.globalAlpha = ready ? 0.92 : 0.4;
       ctx.fillStyle = PINK; ctx.strokeStyle = INK; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(button.x, button.y, button.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -297,12 +301,13 @@ export class HopView {
 
   private title(frame: HopFrame) {
     const { ctx, width, height } = this, size = Math.min(54, width * 0.11), bob = Math.sin(frame.now / 400) * 4;
-    ctx.fillStyle = 'rgba(38,63,53,0.55)'; ctx.beginPath(); ctx.roundRect(width / 2 - Math.min(width - 24, size * 8.4) / 2, height * 0.24 - size * 0.9, Math.min(width - 24, size * 8.4), size * 4.2, 20); ctx.fill();
+    ctx.fillStyle = 'rgba(38,63,53,0.55)'; ctx.beginPath(); ctx.roundRect(width / 2 - Math.min(width - 24, size * 8.4) / 2, height * 0.24 - size * 0.9, Math.min(width - 24, size * 8.4), size * 4.7, 20); ctx.fill();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     this.outlined(t('BARISTA HOP!!'), width / 2, height * 0.24 + bob, size, PINK);
     this.outlined(t('She hops by herself. You lean her left or right.'), width / 2, height * 0.24 + size * 1.1, size * 0.34, CREAM, 700);
     this.outlined(t(frame.touch ? 'Hold a side to lean · Press the cup to drink' : '← → to lean · Space to drink a cup'), width / 2, height * 0.24 + size * 1.75, size * 0.34, CREAM, 700);
-    if (Math.floor(frame.now / 600) % 2) this.outlined(t('Tap or press a key to start'), width / 2, height * 0.24 + size * 2.7, size * 0.4, GOLD);
+    this.outlined(t('Falling? Drink a cup to hop again.'), width / 2, height * 0.24 + size * 2.3, size * 0.3, CREAM, 700);
+    if (Math.floor(frame.now / 600) % 2) this.outlined(t('Tap or press a key to start'), width / 2, height * 0.24 + size * 3.2, size * 0.4, GOLD);
   }
 
   /** The card of a finished run: how high, how it ended, and what it met on the way. */

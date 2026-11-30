@@ -41,7 +41,9 @@ describe('BARISTA HOP!! shaft', () => {
       for (const row of shaft(seed, 900).slice(1)) {
         const sure = row.spots[0];
         if (sure.kind === 'counter') continue;
+        // Never one right over the other: always a step aside, and never further than a hop can lean.
         expect(Math.abs(hopAcross(sure.x, last))).toBeLessThanOrEqual(T.reach + 1e-9);
+        expect(Math.abs(hopAcross(sure.x, last))).toBeGreaterThanOrEqual(T.step - 1e-9);
         expect(sure.kind === 'foam' || sure.who?.deed === 'weak').toBe(false);
         if (row.y < T.safeUntil) expect(row.spots.every(each => each.kind === 'saucer' && each.who?.deed !== 'weak') && !row.cloud).toBe(true);
         last = sure.x;
@@ -136,6 +138,47 @@ describe('BARISTA HOP!! climb', () => {
     expect(run.cups).toBe(T.cups);
   });
 
+  it('holds a cup tapped just before the top, and drinks it as she starts down', () => {
+    const run = onShaft([]);
+    while (run.vy > T.gravity / 60 * (T.cupHold - 5)) stepHop(run, 0, false);
+    stepHop(run, 0, true);
+    expect(run.cups).toBe(T.cups);
+    let drunk = false;
+    for (let step = 0; step < T.cupHold && !drunk; step++) { stepHop(run, 0, false); drunk = run.event === 'cup'; }
+    expect([drunk, run.cups, run.vy]).toEqual([true, T.cups - 1, T.cupUp - T.gravity / 60]);
+    // Tapped too early, the tap is let go before the top.
+    const early = onShaft([]);
+    stepHop(early, 0, true);
+    while (early.vy > -1) stepHop(early, 0, false);
+    expect(early.cups).toBe(T.cups);
+  });
+
+  it('stops quickly when the lean lets go, and keeps little of its speed through a landing', () => {
+    const run = onShaft([]);
+    for (let step = 0; step < 30; step++) stepHop(run, 1, false);
+    expect(run.vx).toBe(T.run);
+    const x = run.x;
+    while (run.vx > 0) stepHop(run, 0, false);
+    // From top speed to a stop at the brake: under a third of a metre.
+    expect(hopAcross(run.x, x)).toBeLessThan(0.3);
+    const lands = onShaft([{ y: 1.5, spots: [spot(6.5, { width: 6 })], cloud: null }]);
+    let vx = 0;
+    for (let step = 0; step < 120 && lands.event !== 'hop'; step++) { vx = lands.vx; stepHop(lands, 1, false); }
+    expect(lands.event).toBe('hop');
+    expect(lands.vx).toBeLessThan(vx * T.landKeep + T.grip / 60 + 1e-9);
+  });
+
+  it('catches the feet a little wider low down', () => {
+    const edge = T.saucer / 2 + (T.foot + T.footLow) / 2;
+    const low = onShaft([{ y: 2, spots: [spot(5 + edge)], cloud: null }]);
+    expect(until(low)).toBe('hop');
+    expect(low.y).toBe(2);
+    const high = onShaft([{ y: 2, spots: [spot(5 + edge)], cloud: null }]);
+    high.rows[0].y = 0; high.rows[1].y = T.footUntil + 2; high.y = T.footUntil; high.top = T.footUntil;
+    for (let step = 0; step < 120 && !high.end && high.event !== 'hop'; step++) stepHop(high, 0, false);
+    expect(high.y).not.toBe(T.footUntil + 2);
+  });
+
   it('stays protected through the last rocket step, but not the next step', () => {
     const run = onShaft([{ y: 2, spots: [], cloud: { x: 5, y: 2, phase: T.cloudSteps / 4, gone: false } }]);
     run.y = 2;
@@ -199,7 +242,7 @@ describe('BARISTA HOP!! card', () => {
   it('is listed, and replays its own version', () => {
     expect(gameCards['barista-hop']).toBe(hopCard);
     expect(hopCard.version).toBe(HOP_VERSION);
-    expect(Object.keys(hopVersions).map(Number)).toEqual([HOP_VERSION]);
+    expect(Object.keys(hopVersions).map(Number)).toEqual([1, HOP_VERSION]);
   });
 
   // The same answers, scored when version 1 was written. A rules change that moves one of these needs a new version.

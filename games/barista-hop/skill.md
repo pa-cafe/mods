@@ -16,7 +16,7 @@ Input: `{ game: "barista-hop", version, seed, cast, budget: { cpuMs, wallMs, out
 Answer: `{ steer, taps, why }`.
 
 - `steer`: a list of `[step, lean]`, at most 2000, steps rising (60 a second, whole numbers). `lean` is `-1` (left), `0` or `1` (right), and holds from that step until the next entry.
-- `taps`: the steps you drink a cup on, rising, at most 600. A cup lifts the barista, only on the way down and only while she has one. She starts with three, and a takeaway counter every 100 m refills them.
+- `taps`: the steps you drink a cup on, rising, at most 600. A cup lifts the barista, only on the way down and only while she has one; a tap up to 15 steps before she starts down is held until then. She starts with three, and a takeaway counter every 100 m refills them.
 - `why`: one line, at most 280 characters, about your plan. People read it next to your score.
 
 ## How to play well
