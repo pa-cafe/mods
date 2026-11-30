@@ -3,7 +3,9 @@
 // this file only remembers this browser's best.
 import { HOP_HZ, HOP_VERSION, hopLooks, hopMeters, startHop, stepHop, type HopEnd, type HopInputs, type HopLook, type HopRun, type HopSteer } from '../rules.ts';
 import { HOP_STEER_MAX, HOP_TAPS_MAX } from '../versions.ts';
+import type { Receipt } from '../../kit/receipt.ts';
 import type { TextKey } from './i18n.ts';
+import { hopReceipt } from './receipt.ts';
 import { attachBackdrop } from './backdrop.ts';
 import type { Shaft3d } from './shaft3d.ts';
 import { HopView, loadPoses, type HopOver } from './view.ts';
@@ -15,9 +17,10 @@ const CARD_MS = 700;
 
 /**
  * One finished run. `inputs` replays it under `version` on `seed` (rules.ts `replayHop`); it is null for a run with
- * more changes of lean or more taps than a record may hold, which was played and cannot be scored again.
+ * more changes of lean or more taps than a record may hold, which was played and cannot be scored again. `receipt` is
+ * the climb as the picture every game shares.
  */
-export type HopResult = { meters: number; record: boolean; seed: number; version: number; inputs: HopInputs | null; end: HopEnd; seconds: number };
+export type HopResult = { meters: number; record: boolean; seed: number; version: number; inputs: HopInputs | null; end: HopEnd; seconds: number; receipt: Receipt };
 export type HopOptions = {
   /** Who hops: the cafe's barista. Dots when left out. */
   look?: HopLook;
@@ -84,7 +87,8 @@ export function playHop(canvas: HTMLCanvasElement, options: HopOptions = {}): Ho
     if (record) { best = meters; write(BEST, best); }
     phase = 'over'; overAt = performance.now();
     over = { meters, record, reason: reasons[run.end!], hops: run.hops, tosses: run.tosses, rockets: run.rockets, cups: run.cupsDrunk };
-    options.ended?.({ meters, record, seed, version: HOP_VERSION, inputs: whole ? { steer, taps } : null, end: run.end!, seconds: run.step / HOP_HZ });
+    const receipt = hopReceipt({ meters, hops: run.hops, rockets: run.rockets, cups: run.cupsDrunk }, best, record);
+    options.ended?.({ meters, record, seed, version: HOP_VERSION, inputs: whole ? { steer, taps } : null, end: run.end!, seconds: run.step / HOP_HZ, receipt });
   }
 
   function step(now: number) {
