@@ -253,8 +253,16 @@ ${iconRules}
 .ctg-empty { margin:0; font-size:13px; color:var(--bean); font-weight:700; }
 
 @media (max-width:520px) {
-  /* What to do next and the order's steps sit low and small on a phone, so the guest above them stays in sight. */
-  .ctg-foot { left:6px; right:6px; bottom:6px; gap:4px; }
+  /* On a phone what to do next and the order's steps leave the picture for a strip under it: nothing covers the guest or the cup. */
+  .ctg-window { display:grid; grid-template-rows:minmax(0,1fr) auto; }
+  .ctg-view { position:relative; inset:auto; height:100%; }
+  .ctg-foot { position:static; grid-row:2; gap:4px; padding:5px 6px 6px; border-top:3px solid var(--ink); background:#3B302A; }
+  .ctg-hint { animation:none; }
+  /* The strip keeps its height while the verdict covers it or the hint is gone, so the picture never jumps. */
+  /* Tall enough for a hint of two lines over the steps. */
+  .ctg-foot { min-height:86px; align-content:center; }
+  .ctg-verdict:not([hidden]) ~ .ctg-foot { display:grid; visibility:hidden; }
+  .ctg-verdict { left:6px; right:6px; bottom:6px; }
   .ctg-hint { padding:3px 10px; border-width:2.5px; border-radius:11px; font-size:13px; }
   .ctg-ticket { gap:3px; }
   .ctg-step { min-height:24px; gap:3px; padding:1px 7px; border-width:2px; font-size:12px; }

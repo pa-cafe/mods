@@ -622,6 +622,9 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   };
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
   observer?.observe(ui.view);
+  // A bubble whose words grow to a second line is measured again, so it still clears the HUD and the head.
+  const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { bubble.stale = thanks.stale = true; bubble.x = thanks.x = NaN; }) : null;
+  sized?.observe(ui.bubble); sized?.observe(ui.thanks);
   measure();
 
   /** Takes the picture the page opened and tells it all it has missed. */
@@ -645,7 +648,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   return {
     pause(on) { paused = on; if (on) { stopPour(); stopSwing(); } else last = 0; },
     dispose() {
-      disposed = true; cancelAnimationFrame(raf); observer?.disconnect(); reduce?.removeEventListener?.('change', calm);
+      disposed = true; cancelAnimationFrame(raf); observer?.disconnect(); sized?.disconnect(); reduce?.removeEventListener?.('change', calm);
       sound.dispose(); picture.dispose(); picture = blank;
       root.replaceChildren();
     },
