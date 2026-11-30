@@ -1,0 +1,259 @@
+// The game's own stylesheet. It is put into the document once, under an id, so the game looks the same wherever it is carried.
+const STYLE_ID = 'coffee-to-go-style';
+
+// The pictures on the bench buttons: small drawings in the game's own ink, so each thing is told by its shape as well as its name.
+const INK_LINE = '#263F35';
+const icon = (body: string) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='${INK_LINE}' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'>${body}</svg>`)}")`;
+const drop = (x: number, y: number, fill: string) => `<path d='M${x} ${y}c1.3 1.8 1.8 2.6 1.8 3.5a1.8 1.8 0 0 1-3.6 0c0-.9.5-1.7 1.8-3.5z' fill='${fill}'/>`;
+const bottle = (fill: string) => `<path d='M8 11.5h8v9a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 8 20.5z' fill='${fill}'/><path d='M10 8.5h4v3h-4z' fill='${INK_LINE}'/><path d='M12 8.5V4.5H6.5v2.2'/>`;
+const icons: Record<string, string> = {
+  hot: `<path d='M6 8.5h12L16.5 21.5h-9z' fill='#fff'/><path d='M6.5 12.5h11l-.5 4.5H7z' fill='#C98A52'/><path d='M9.5 5.8c-1-1.4 1-2 0-3.5M14.5 5.8c-1-1.4 1-2 0-3.5'/>`,
+  iced: `<path d='M6 6.5h12L16.5 21.5h-9z' fill='#DDF3FF'/><rect x='8.3' y='10' width='4' height='4' rx='.8' fill='#fff'/><rect x='11.8' y='15' width='4' height='4' rx='.8' fill='#fff'/><path d='M14 6.5l2.3-4.5' stroke='#FF5C8A'/>`,
+  dripper: `<path d='M4 4.5h16l-5.5 9h-5z' fill='#fff'/><path d='M6.5 14.5h11'/>${drop(12, 16.5, '#8A5A3C')}`,
+  shot: `<path d='M3 4.5h12v3a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z' fill='#8E979E'/><path d='M15 6h6'/><path d='M7 12.5v3M11 12.5v3' stroke='#3B2418'/><path d='M4.5 17.5h9l-.8 4H5.3z' fill='#fff'/>`,
+  sugar: bottle('#F2D08A'), caramel: bottle('#C97B2A'), chocolate: bottle('#6B3A22'),
+  water: `<path d='M7 10h9l1.5 10.5h-12z' fill='#9FD3EE'/><path d='M9.5 10V7.5h4V10'/><path d='M6.5 13L3 9.5'/><path d='M16.6 12c4.2 0 4.2 6 .7 6'/>`,
+  milk: `<path d='M7 9l2.5-4h5L17 9v12.5H7z' fill='#fff'/><path d='M7 9h10M9.5 5V2.8h5V5'/><path d='M7 13.5h10v4.5H7z' fill='#8FC7F0'/>`,
+  brew: `<path d='M3.5 6h10a3.5 3.5 0 0 1 3.5 3.5v3h-4.5V10.5h-9z' fill='#C9CED3'/><path d='M8.5 6V2.5M6 2.5h5'/>${drop(14.8, 14.5, '#2A1A12')}`,
+  art: `<circle cx='12' cy='12' r='9.2' fill='#D9A77A'/><path d='M12 17.3c-4-2.8-5.5-4.6-5.5-6.6A2.700 2.700 0 0 1 12 9.2a2.700 2.700 0 0 1 5.5 1.5c0 2-1.5 3.8-5.5 6.6z' fill='#fff' stroke='none'/>`,
+  lid: `<path d='M5.5 14.5c0-5 2.8-8 6.5-8s6.5 3 6.5 8z' fill='#fff'/><path d='M3 14.5h18v3.5H3z' fill='#fff'/><path d='M10.5 9.5h3'/>`,
+  guest: `<circle cx='12' cy='8' r='3.6' fill='#F6D9B8'/><path d='M4.5 21c.6-5 3.4-7.5 7.5-7.5s6.9 2.5 7.5 7.5z' fill='#FF8FA3'/>`,
+  online: `<rect x='6.5' y='2.5' width='11' height='19' rx='2.2' fill='#fff'/><path d='M10.5 18.5h3'/><path d='M9.5 7.5h5M9.5 10.5h5M9.5 13.5h3' stroke-width='1.3'/>`,
+  bag: `<path d='M5.5 9h13l-1 12.5h-11z' fill='#D9B98C'/><path d='M9 9V6.5a3 3 0 0 1 6 0V9'/><path d='M9.5 15.5l1.8 1.8 3.4-3.600' stroke='#2FA36B' stroke-width='2.2'/>`,
+  toss: `<path d='M6 8.5h12l-1 13H7z' fill='#E7E2D6'/><path d='M4 8.5h16M9.5 8.5V5h5v3.5M10 12v6M14 12v6'/>`,
+  // What the shop sells.
+  awning: `<path d='M2.5 6.5h19l-1.5 5h-16z' fill='#FF8FA3'/><path d='M7.5 6.5l-1 5M12 6.5v5M16.5 6.5l1 5'/><path d='M5 11.5v9M19 11.5v9'/>`,
+  guide: `<path d='M6 4.5h12L16.5 21.5h-9z' fill='#DDF3FF'/><path d='M7 9h3M7.4 12.5h3M7.8 16h3'/><path d='M6.8 10.5h10.4l-.6 4.5H7.4z' fill='#FF5C8A' stroke='none' opacity='.45'/>`,
+  neon: `<rect x='2.5' y='6' width='19' height='12' rx='3' fill='#3B2418'/><path d='M7 15V9l4 6V9M14 9h3.5M14 12h3M14 15h3.5M14 9v6' stroke='#6BFFD8'/>`,
+  lights: `<path d='M2.5 6c6 5 13 5 19 0'/><circle cx='6' cy='10' r='1.9' fill='#FFC83D'/><circle cx='12' cy='11.6' r='1.9' fill='#FF8FA3'/><circle cx='18' cy='10' r='1.9' fill='#6BFFD8'/>`,
+};
+const iconRules = Object.entries(icons).map(([name, body]) => `.ctg-icon-${name} { background-image:${icon(body)}; }`).join('\n');
+
+const css = `
+.ctg { --ink:#263F35; --cream:#FFF8E7; --pink:#FF5C8A; --mint:#6BFFD8; --gold:#FFC83D; --bean:#8A5A3C; --espresso:#3B2418; --red:#E0572F;
+  position:relative; box-sizing:border-box; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(150px,1fr) auto; gap:8px; width:100%; height:100%; min-height:0; overflow:auto;
+  padding:8px 10px calc(8px + env(safe-area-inset-bottom)); color:var(--ink); background:#2E2520; font:600 14px/1.25 var(--house-font, system-ui, sans-serif); }
+.ctg *, .ctg *::before, .ctg *::after { box-sizing:border-box; }
+.ctg button { word-break:auto-phrase; text-wrap:balance; font:inherit; color:inherit; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
+.ctg button:focus-visible { outline:3px solid var(--pink); outline-offset:2px; }
+
+.ctg-hud { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.ctg-hud-left { display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-width:0; }
+.ctg-hud-right { display:flex; align-items:center; gap:6px; flex:none; }
+.ctg-chip { display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:0 12px; border:2.5px solid var(--ink); border-radius:999px; background:var(--cream); font-weight:800; white-space:nowrap; }
+.ctg-chip b { font-weight:900; }
+.ctg-chip[hidden] { display:none; }
+/* The day's takings against its goal: the chip fills from the left as the till does. */
+.ctg-goal { background:linear-gradient(90deg, #FFE08A calc(var(--ratio,0) * 100%), var(--cream) 0); font-variant-numeric:tabular-nums; transition:background .3s; }
+.ctg-goal.made { background:var(--mint); animation:ctg-bump .5s ease-out; }
+.ctg-streak { background:#FFD9C2; animation:ctg-bump .4s ease-out; font-variant-numeric:tabular-nums; }
+/* A fever: the chip burns, and the whole game glows at its edges. */
+.ctg-fever { background:linear-gradient(90deg, #FF5C8A, #FFC83D); color:#fff; text-shadow:0 1px 0 var(--ink); font-variant-numeric:tabular-nums; animation:ctg-tick .4s ease-in-out infinite alternate; }
+.ctg[data-fever] .ctg-window { box-shadow:0 0 0 3px #FFC83D, 0 0 22px 6px rgba(255,92,138,.75); animation:ctg-glow 1s ease-in-out infinite alternate; }
+@keyframes ctg-glow { from { box-shadow:0 0 0 3px #FFC83D, 0 0 14px 3px rgba(255,92,138,.55); } to { box-shadow:0 0 0 3px #FF5C8A, 0 0 26px 8px rgba(255,200,61,.8); } }
+@media (prefers-reduced-motion: reduce) { .ctg-fever, .ctg[data-fever] .ctg-window { animation:none; } }
+/* Coins that fly from the window to the takings. */
+.ctg-fx { position:absolute; inset:0; z-index:6; pointer-events:none; overflow:hidden; }
+.ctg-fly { position:absolute; font-style:normal; font-size:22px; line-height:1; transform:translate(-50%,-50%); animation:ctg-fly .75s cubic-bezier(.5,-0.4,.7,1) both; }
+@keyframes ctg-fly { 0% { transform:translate(-50%,-50%) scale(.4); opacity:0; } 15% { transform:translate(-50%,-90%) scale(1.15); opacity:1; } 100% { transform:translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(.55); opacity:.9; } }
+@media (prefers-reduced-motion: reduce) { .ctg-fly { display:none; } }
+/* The banner of the rush hour, across the window for a moment. */
+.ctg-banner { position:absolute; left:50%; top:38%; z-index:4; padding:6px 18px; border:3px solid var(--ink); border-radius:14px; background:var(--gold); font-size:22px; font-weight:900; white-space:nowrap; pointer-events:none; transform:translate(-50%,-50%) rotate(-3deg); animation:ctg-banner 1.8s ease-out both; }
+.ctg-banner[hidden] { display:none; }
+@keyframes ctg-banner { 0% { transform:translate(-50%,-50%) rotate(-3deg) scale(.3); opacity:0; } 15% { transform:translate(-50%,-50%) rotate(-3deg) scale(1.12); opacity:1; } 25%, 80% { transform:translate(-50%,-50%) rotate(-3deg) scale(1); opacity:1; } 100% { transform:translate(-50%,-50%) rotate(-3deg) scale(1); opacity:0; } }
+.ctg-clock { font-variant-numeric:tabular-nums; background:linear-gradient(90deg, #CDEFE0 calc(var(--ratio,0) * 100%), var(--cream) 0); }
+.ctg-clock.low { background:linear-gradient(90deg, #FFC9B8 calc(var(--ratio,0) * 100%), var(--cream) 0); color:#B23A14; animation:ctg-tick .5s ease-in-out infinite alternate; }
+@keyframes ctg-tick { from { transform:scale(1); } to { transform:scale(1.06); } }
+.ctg-clock.over { background:var(--gold); }
+@media (prefers-reduced-motion: reduce) { .ctg-clock.low { animation:none; } }
+@keyframes ctg-bump { 0% { transform:scale(1); } 40% { transform:scale(1.14); } 100% { transform:scale(1); } }
+.ctg-top { min-width:44px; min-height:44px; padding:0 12px; border:2.5px solid var(--ink); border-radius:999px; background:var(--gold); font-weight:800; box-shadow:0 3px 0 var(--ink); }
+.ctg-top:active { transform:translateY(2px); box-shadow:0 1px 0 var(--ink); }
+.ctg-sound { padding:0; background:var(--cream); }
+
+.ctg-window { position:relative; min-height:0; border:3px solid var(--ink); border-radius:18px; overflow:hidden; background:#87A9D9; }
+.ctg-view { position:absolute; inset:0; display:block; width:100%; height:100%; }
+/* The guest's words, over their head; or docked at the top while the cup is on the bench and the head is out of view. */
+.ctg-bubble { position:absolute; left:0; top:0; z-index:2; max-width:min(260px, calc(100% - 16px)); padding:7px 13px 8px; border:3px solid var(--ink); border-radius:16px; background:#fff; box-shadow:0 3px 0 rgba(38,63,53,.35); font-size:14px; font-weight:800; line-height:1.25; pointer-events:none;
+  transform:translate(var(--x,0px), var(--y,0px)) translate(-50%,-100%); animation:ctg-pop .25s ease-out; }
+.ctg-bubble::after { content:''; position:absolute; left:var(--tail,50%); bottom:-9px; width:12px; height:12px; background:#fff; border-right:3px solid var(--ink); border-bottom:3px solid var(--ink); transform:translateX(-50%) rotate(45deg); }
+.ctg-bubble.docked::after { display:none; }
+.ctg-bubble[hidden] { display:none; }
+.ctg-thanks { background:var(--gold); font-size:13px; }
+.ctg-thanks::after { background:var(--gold); }
+.ctg-ring { position:absolute; right:-10px; top:-10px; width:22px; height:22px; border:2.5px solid var(--ink); border-radius:50%; background:conic-gradient(var(--tone,#2FA36B) calc(var(--ratio,1) * 360deg), var(--cream) 0); }
+.ctg-bubble.late .ctg-ring { animation:ctg-late .6s ease-in-out infinite alternate; }
+@keyframes ctg-late { from { transform:scale(1); } to { transform:scale(1.25); } }
+.ctg-quiet { position:absolute; left:10px; top:10px; padding:4px 10px; border:2px solid var(--ink); border-radius:999px; background:var(--cream); font-size:12px; font-weight:800; }
+.ctg-more { position:absolute; left:10px; top:10px; padding:4px 10px; border:2px solid var(--ink); border-radius:999px; background:var(--cream); font-size:12px; font-weight:800; }
+.ctg-verdict { position:absolute; left:8px; right:8px; bottom:8px; z-index:3; display:flex; flex-wrap:wrap; align-items:center; gap:3px 10px; padding:6px 10px; border:3px solid var(--ink); border-radius:14px; background:var(--cream); box-shadow:0 3px 0 var(--ink); pointer-events:none; animation:ctg-pop .25s ease-out; }
+.ctg-verdict > * { flex:none; }
+.ctg-verdict-line { padding:1px 8px; border-radius:999px; background:rgba(138,90,60,.14); }
+.ctg-verdict:not([hidden]) ~ .ctg-foot { display:none; }
+.ctg-verdict[data-stars="3"] { background:#FFF3C9; }
+.ctg-verdict[hidden], .ctg-quiet[hidden], .ctg-more[hidden] { display:none; }
+/* The hint's line stays reserved so the street above it does not jump when the hint comes and goes. */
+.ctg-hint[hidden] { display:none; }
+.ctg-stars { font-size:20px; line-height:1; letter-spacing:2px; color:var(--gold); text-shadow:-1px 0 var(--ink), 1px 0 var(--ink), 0 -1px var(--ink), 0 1px var(--ink); }
+.ctg-stars i { font-style:normal; color:rgba(38,63,53,.25); text-shadow:none; }
+.ctg-stars b { display:inline-block; font-weight:inherit; animation:ctg-star .4s cubic-bezier(.3,1.6,.5,1) both; }
+@keyframes ctg-star { 0% { transform:scale(0) rotate(-40deg); } 100% { transform:scale(1) rotate(0); } }
+.ctg-verdict[data-stars="3"] .ctg-stars b { animation-name:ctg-star, ctg-shine; animation-duration:.4s, 1.2s; animation-delay:inherit; }
+@keyframes ctg-shine { 0%, 100% { filter:none; } 50% { filter:drop-shadow(0 0 6px #FFC83D); } }
+@media (prefers-reduced-motion: reduce) { .ctg-stars b { animation:none; } }
+.ctg-verdict-line { font-size:12px; font-weight:800; }
+.ctg-verdict-pay { font-weight:900; }
+.ctg-verdict-note { font-size:12px; font-weight:800; color:var(--bean); }
+.ctg-says { white-space:pre-line; }
+.ctg-rail { display:flex; gap:8px; margin:-5px -5px 2px; padding:5px 5px 8px; overflow-x:auto; scrollbar-width:none; }
+.ctg-rail[hidden] { display:none; }
+.ctg-order { flex:1 1 0; min-width:74px; max-width:150px; min-height:44px; display:grid; grid-template-columns:auto 1fr; align-items:center; gap:0 6px; padding:4px 8px; border:3px solid var(--ink); border-radius:12px; background:#fff; color:var(--ink); font:inherit; font-size:14px; font-weight:900; text-align:left; box-shadow:0 3px 0 var(--ink); cursor:pointer; }
+.ctg-order .ctg-icon { grid-row:1 / span 2; width:26px; height:26px; }
+.ctg-order b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1.1; }
+.ctg-order .ctg-pips { justify-content:flex-start; }
+.ctg-order.online { background:#E4F5EC; }
+.ctg-order.full { background:#FFF3C9; }
+.ctg-order[aria-pressed="true"] { outline:3px solid var(--gold, #FFC83D); outline-offset:1px; transform:translateY(-1px); }
+.ctg-order.calling { animation:ctg-call .7s ease-in-out infinite alternate; }
+@keyframes ctg-call { from { box-shadow:0 3px 0 var(--ink); } to { box-shadow:0 3px 0 var(--ink), 0 0 0 5px rgba(224,87,47,.55); } }
+@media (prefers-reduced-motion: reduce) { .ctg-order.calling { animation:none; box-shadow:0 3px 0 var(--ink), 0 0 0 4px rgba(224,87,47,.7); } }
+@keyframes ctg-pop { from { opacity:0; transform:translateY(-6px) scale(.96); } to { opacity:1; transform:none; } }
+
+.ctg-bench { padding:8px; border:3px solid var(--ink); border-radius:18px; background:var(--cream); }
+.ctg-make, .ctg-till { display:grid; gap:6px; }
+.ctg[data-paying] .ctg-make, .ctg:not([data-paying]) .ctg-till { display:none; }
+.ctg-row { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:4px; }
+.ctg-btn { position:relative; display:inline-flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; min-height:46px; padding:3px 4px; border:2.5px solid var(--ink); border-radius:12px; background:#fff; font-size:13px; font-weight:800; line-height:1.1; text-align:center; box-shadow:0 3px 0 var(--ink); }
+.ctg-icon { flex:none; width:24px; height:24px; background:center / contain no-repeat; }
+${iconRules}
+.ctg-btn[hidden], .ctg-coin[hidden], .ctg-take[hidden] { display:none; }
+.ctg-btn:active:not(:disabled), .ctg-pour.on, .ctg-coin:active:not(:disabled) { transform:translateY(2px); box-shadow:0 1px 0 var(--ink); }
+.ctg-btn[aria-pressed="true"] { background:var(--mint); }
+.ctg-btn:disabled { opacity:.4; cursor:default; box-shadow:0 3px 0 rgba(38,63,53,.5); }
+.ctg-cup-hot { background:#FFE9D6; }
+.ctg-cup-iced { background:#DDF3FF; }
+.ctg-shot { background:#E8D5C4; }
+.ctg-pump-sugar { background:#FFF1C4; }
+.ctg-pump-caramel { background:#F6CF9A; }
+.ctg-pump-chocolate { background:#D9B8A3; }
+.ctg-pour { min-height:58px; font-size:14px; touch-action:none; }
+.ctg-pour-water { background:#D6EEF9; }
+.ctg-pour-milk { background:#FFFDF6; }
+.ctg-pour-brew { background:#C9B5A6; }
+.ctg-pour.on { outline:3px solid var(--pink); outline-offset:1px; }
+/* How many times a button has been pressed for this cup. */
+/* On the corner, so a count never widens a button that four share a row with. */
+.ctg-count { position:absolute; top:-8px; right:-5px; z-index:1; display:grid; place-items:center; min-width:24px; height:22px; padding:0 5px; border:2px solid var(--cream); border-radius:999px; background:var(--ink); color:#fff; font-size:12px; font-weight:900; animation:ctg-bump .22s ease-out; }
+.ctg-count[hidden] { display:none; }
+.ctg-hand { min-height:52px; border:3px solid var(--ink); border-radius:14px; background:var(--pink); font-size:18px; font-weight:900; box-shadow:0 4px 0 var(--ink); }
+.ctg-hand:active:not(:disabled) { transform:translateY(3px); box-shadow:0 1px 0 var(--ink); }
+.ctg-hand:disabled { opacity:.45; cursor:default; }
+/* What to do next, said large over the picture, where the eyes already are. */
+.ctg-foot { position:absolute; left:8px; right:8px; bottom:8px; z-index:1; display:grid; justify-items:center; gap:6px; pointer-events:none; }
+.ctg-hint { margin:0; max-width:100%; padding:6px 14px; border:3px solid var(--ink); border-radius:14px; background:var(--gold); box-shadow:0 3px 0 rgba(38,63,53,.35); font-size:16px; font-weight:900; line-height:1.25; text-align:center; color:var(--ink); animation:ctg-nudge 1.6s ease-in-out infinite; }
+.ctg-hint[data-tone="bad"] { background:#FFC9B8; }
+.ctg-hint[data-tone="go"] { background:var(--mint); }
+@keyframes ctg-nudge { 0%, 100% { transform:translateY(0); } 50% { transform:translateY(-3px); } }
+
+/* The order under the cup, as steps that tick off. */
+.ctg-ticket { display:flex; flex-wrap:wrap; justify-content:center; gap:4px; pointer-events:none; }
+.ctg-ticket:empty { display:none; }
+.ctg-step { display:inline-flex; align-items:center; gap:5px; min-height:30px; padding:2px 11px; border:2.5px solid var(--ink); border-radius:999px; background:var(--cream); font-size:14px; font-weight:800; white-space:nowrap; }
+.ctg-step.done { background:#BDF5D3; animation:ctg-bump .3s ease-out; }
+.ctg-step.wrong { background:#FFC9B8; border-color:#B23A16; color:#7A2208; }
+.ctg-step.bonus { border-style:dashed; background:#FFE3EC; }
+.ctg-step.note { background:rgba(255,248,231,.92); }
+.ctg-step b { font-weight:900; }
+.ctg-pips { display:inline-flex; gap:3px; }
+.ctg-pips i { width:12px; height:12px; border:2px solid var(--ink); border-radius:50%; background:#fff; }
+.ctg-pips i.on { background:var(--espresso); }
+.ctg-pips i.over { background:var(--red); border-color:#7A2208; }
+.ctg-step[data-kind="pumps"] .ctg-pips i.on { background:#E0A030; }
+.ctg-step[data-kind="pour"] .ctg-pips i.on { background:#3E9BD1; }
+
+/* The meter beside the cup: a tube that fills as the cup does, with the bands the drink should stop in. */
+.ctg-meter { position:absolute; right:12px; top:46%; z-index:1; width:24px; height:46%; min-height:96px; overflow:hidden; border:3px solid var(--ink); border-radius:12px; background:rgba(255,248,236,.88); box-shadow:0 3px 0 rgba(38,63,53,.35); transform:translateY(-50%); pointer-events:none; }
+.ctg-meter[hidden], .ctg-meter-band[hidden] { display:none; }
+.ctg-meter-fill { position:absolute; left:0; right:0; bottom:0; height:var(--fill,0%); background:var(--bean); transition:height .08s linear; }
+.ctg-meter-band { position:absolute; left:0; right:0; bottom:var(--from,0%); height:calc(var(--to,0%) - var(--from,0%)); box-sizing:border-box; border-block:2.5px solid #FF5C8A; background:rgba(255,92,138,.4); }
+.ctg-meter-band[data-state="ahead"] { border-color:rgba(255,92,138,.5); background:rgba(255,92,138,.14); }
+.ctg-meter-band[data-state="past"] { border-color:rgba(38,63,53,.35); background:rgba(38,63,53,.12); }
+.ctg-meter-band[data-state="right"] { border-color:#178A4C; background:rgba(47,191,113,.7); }
+.ctg-meter-band[data-state="over"] { border-color:#B23A16; background:rgba(224,87,47,.55); }
+.ctg-meter[data-reach="over"] .ctg-meter-fill { background:#B23A16; }
+
+/* Latte art: a marker that swings along a bar, to be stopped in the middle. */
+.ctg-swing { position:absolute; left:50%; top:27%; z-index:2; width:min(240px, 70%); height:26px; border:3px solid var(--ink); border-radius:999px; background:rgba(255,248,236,.94); box-shadow:0 3px 0 rgba(38,63,53,.35); transform:translateX(-50%); pointer-events:none; }
+.ctg-swing[hidden] { display:none; }
+.ctg-swing-zone { position:absolute; top:0; bottom:0; left:39%; width:22%; background:rgba(255,92,138,.55); }
+.ctg-swing-zone::after { content:'♥'; position:absolute; inset:0; display:grid; place-items:center; font-style:normal; font-size:14px; color:#fff; }
+.ctg-swing-mark { position:absolute; top:-5px; bottom:-5px; left:calc(var(--pos,.5) * 100%); width:6px; margin-left:-3px; border-radius:3px; background:var(--ink); }
+
+/* The till, while a guest pays. */
+.ctg-bill { display:grid; gap:4px; margin:0; padding:8px 12px; border:2.5px solid var(--ink); border-radius:12px; background:#fff; }
+.ctg-bill div { display:flex; justify-content:space-between; gap:12px; font-size:15px; }
+.ctg-bill dt { font-weight:700; }
+.ctg-bill dd { margin:0; font-weight:900; font-variant-numeric:tabular-nums; }
+.ctg-bill .ctg-change dd { color:#B23A16; font-size:17px; }
+.ctg-coins { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:6px; align-items:center; }
+.ctg-coin { justify-self:center; width:62px; height:62px; border:3px solid var(--ink); border-radius:50%; background:radial-gradient(circle at 35% 30%, #FFE9A6, #F2B632); font-size:19px; font-weight:900; box-shadow:0 4px 0 var(--ink); }
+.ctg-coin:first-child { width:86px; border-radius:10px; background:linear-gradient(135deg, #CDEFD8, #7FCF9E); }
+.ctg-coin:disabled { opacity:.35; cursor:default; }
+
+.ctg-scrim { position:absolute; inset:0; z-index:5; display:grid; place-items:center; padding:14px; background:rgba(38,63,53,.6); overflow:auto; }
+.ctg-scrim[hidden] { display:none; }
+.ctg-card { display:grid; gap:10px; width:min(360px,100%); padding:18px; border:3px solid var(--ink); border-radius:22px; background:var(--cream); text-align:center; box-shadow:0 6px 0 var(--ink); animation:ctg-pop .25s ease-out; }
+.ctg-card h2 { margin:0; font-size:24px; font-weight:900; }
+.ctg-card-sub { margin:0; font-size:15px; font-weight:800; color:var(--bean); }
+.ctg-card-glyph { font-size:40px; line-height:1; }
+.ctg-card-rows { display:grid; gap:4px; margin:0; padding:8px 12px; border-radius:12px; background:rgba(138,90,60,.12); }
+.ctg-card-rows div { display:flex; justify-content:space-between; gap:12px; font-size:15px; }
+.ctg-card-rows dt { font-weight:700; }
+.ctg-card-rows dd { margin:0; font-weight:900; }
+.ctg-card-note { margin:0; font-size:14px; font-weight:700; }
+/* The shop on the closing card. */
+.ctg-shop { display:grid; gap:6px; padding:8px; border:2.5px solid var(--ink); border-radius:12px; background:#FFF3C9; text-align:left; }
+.ctg-shop-head { display:flex; justify-content:space-between; gap:8px; font-size:13px; }
+.ctg-shop ul { display:grid; gap:5px; margin:0; padding:0; list-style:none; }
+.ctg-shop-item { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:8px; }
+.ctg-shop-item div { display:grid; font-size:12px; line-height:1.2; }
+.ctg-shop-item b { font-size:14px; }
+.ctg-shop-item.owned { opacity:.7; }
+.ctg-buy { min-width:74px; min-height:40px; padding:0 8px; border:2.5px solid var(--ink); border-radius:10px; background:var(--mint); font-weight:900; box-shadow:0 3px 0 var(--ink); }
+.ctg-buy:disabled { background:#E7E2D6; box-shadow:none; cursor:default; }
+.ctg-buy:not(:disabled):active { transform:translateY(2px); box-shadow:0 1px 0 var(--ink); }
+.ctg-card-flash { margin:0; font-size:16px; font-weight:900; color:var(--pink); }
+.ctg-card-bar { height:14px; overflow:hidden; border:2.5px solid var(--ink); border-radius:999px; background:#fff; }
+.ctg-card-bar i { display:block; width:calc(var(--ratio,0) * 100%); height:100%; background:var(--gold); }
+.ctg-card-bar.made i { background:#2FBF71; }
+.ctg-go { min-height:52px; border:3px solid var(--ink); border-radius:14px; background:var(--pink); font-size:18px; font-weight:900; box-shadow:0 4px 0 var(--ink); }
+.ctg-go:active { transform:translateY(3px); box-shadow:0 1px 0 var(--ink); }
+
+.ctg-notebook { display:grid; gap:10px; width:min(420px,100%); max-height:100%; overflow:auto; padding:14px; border:3px solid var(--ink); border-radius:22px; background:var(--cream); box-shadow:0 6px 0 var(--ink); animation:ctg-pop .25s ease-out; }
+.ctg-notebook-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.ctg-notebook h2 { margin:0; font-size:20px; font-weight:900; }
+.ctg-x { min-width:44px; min-height:44px; border:2.5px solid var(--ink); border-radius:12px; background:#fff; font-size:15px; font-weight:900; box-shadow:0 3px 0 var(--ink); }
+.ctg-recipe { display:grid; gap:6px; padding:10px; border:2.5px solid var(--ink); border-radius:16px; background:#fff; }
+.ctg-recipe-head { display:flex; justify-content:space-between; gap:10px; font-size:16px; }
+.ctg-recipe-head b { font-weight:900; }
+.ctg-recipe-head span { font-weight:800; color:var(--bean); }
+.ctg-recipe-steps { display:flex; flex-wrap:wrap; gap:4px; }
+.ctg-empty { margin:0; font-size:13px; color:var(--bean); font-weight:700; }
+
+@media (min-width:860px) {
+  .ctg { grid-template-columns:minmax(0,1.3fr) minmax(340px,430px); grid-template-rows:auto minmax(0,1fr); column-gap:14px; align-items:stretch; }
+  .ctg-hud { grid-column:1 / -1; }
+  .ctg-bench { align-self:center; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .ctg *, .ctg *::before, .ctg *::after { animation:none !important; transition:none !important; }
+}
+`;
+
+/** Puts the stylesheet into the document, once. */
+export function installStyle() {
+  if (document.getElementById(STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = STYLE_ID; style.textContent = css;
+  document.head.appendChild(style);
+}
