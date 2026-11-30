@@ -47,8 +47,6 @@ class Figure {
 type Walker = {
   key: string; look: AtlasLook; figure: Figure | null; x: number; z: number; tx: number; tz: number; pose: Pose; later: { pose: Pose; at: number } | null;
   leaving: boolean; since: number; gone: boolean;
-  /** The number a rider has come for, and the box on their back that shows it. A guest who walked up has 0 and no box. */
-  rider: number; box: THREE.Group | null;
   /** Has waited past their patience; and when their cheer began, for the jump that goes with it. */
   late: boolean; cheered: number;
   /** A guest who has been served stays where they are until this time, while the cup comes across. */
@@ -95,21 +93,6 @@ export class Crowd {
   private attach(walker: Walker) {
     if (walker.figure || !this.material) return;
     walker.figure = this.figure();
-    if (walker.rider) { walker.box = this.boxOf(walker.rider); this.group.add(walker.box); }
-  }
-
-  /** A rider's delivery box, with the number they have come for on the side that faces the kiosk. */
-  private boxOf(number: number) {
-    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
-    const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#2FA36B'; ctx.fillRect(0, 0, 128, 128);
-    ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.roundRect(14, 26, 100, 76, 14); ctx.fill();
-    ctx.fillStyle = '#263F35'; ctx.font = '900 62px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(number), 64, 68);
-    const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
-    const side = new THREE.MeshBasicMaterial({ color: '#2FA36B' }), face = new THREE.MeshBasicMaterial({ map: texture });
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.44, 0.34), [side, side, side, side, face, side]);
-    const group = new THREE.Group(); group.add(box);
-    return group;
   }
 
   /** The mark over the head of a guest who has waited too long: drawn once, and shown over whoever it is. */
@@ -158,11 +141,6 @@ export class Crowd {
     this.group.remove(figure.mesh, figure.blob); figure.mesh.geometry.dispose();
     walker.figure = null;
     if (walker.mood) { this.group.remove(walker.mood); walker.mood = null; }
-    if (walker.box) {
-      const mesh = walker.box.children[0] as THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial[]>;
-      this.group.remove(walker.box); mesh.geometry.dispose(); mesh.material[4].map?.dispose(); mesh.material[0].dispose(); mesh.material[4].dispose();
-      walker.box = null;
-    }
   }
 
   line(queued: readonly Queued[]) {
@@ -170,7 +148,7 @@ export class Crowd {
       const at = places[place] ?? { x: ENTRY.x, z: ENTRY.z };
       const walker = this.walkers.find(other => other.key === guest.key && !other.leaving);
       if (walker) { walker.tx = at.x; walker.tz = at.z; walker.late = guest.late; return; }
-      const made: Walker = { key: guest.key, look: guest.look, figure: null, x: ENTRY.x, z: ENTRY.z, tx: at.x, tz: at.z, pose: 'stand', later: null, leaving: false, since: this.now, gone: false, go: 0, rider: guest.rider, box: null, late: guest.late, cheered: 0, mood: null, moodAt: 0, sips: false };
+      const made: Walker = { key: guest.key, look: guest.look, figure: null, x: ENTRY.x, z: ENTRY.z, tx: at.x, tz: at.z, pose: 'stand', later: null, leaving: false, since: this.now, gone: false, go: 0, late: guest.late, cheered: 0, mood: null, moodAt: 0, sips: false };
       this.attach(made);
       this.walkers.push(made);
     });
@@ -245,7 +223,6 @@ export class Crowd {
       }
       figure.at(walker.x + aside, hop, walker.z, lean, breath);
       figure.mesh.visible = figure.blob.visible = walker.x > HIDDEN;
-      if (walker.box) { walker.box.position.set(walker.x + aside - 0.36, 1.02 + hop, walker.z - 0.06); walker.box.rotation.z = lean; walker.box.visible = walker.x > HIDDEN; }
       if (walker.mood) {
         const k = (now - walker.moodAt) / MOOD_MS;
         walker.mood.visible = k >= 0 && k < 1 && walker.x > HIDDEN;

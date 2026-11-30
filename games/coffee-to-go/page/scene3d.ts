@@ -216,7 +216,7 @@ class Scene3d implements Picture {
     this.flight = { kind: 'keep', key: '', since: this.now };
   }
 
-  shelf(carried: number, bags: readonly { number: number; full: boolean }[]) { this.kiosk.shelf(carried, bags); }
+  shelf(carried: number) { this.kiosk.shelf(carried); }
 
   served(key: string, stars: 0 | 1 | 2 | 3, cup: Cup) {
     this.crowd.served(key, stars, this.now);

@@ -8,7 +8,7 @@ import type { UpgradeId } from '../upgrades.ts';
 import type { Look } from './sprites.ts';
 
 /** Someone in the line: who, the number they have come to pick up (0 for a guest who orders at the window), and whether they have waited past their patience. */
-export type Queued = { key: string; look: Look; rider: number; late: boolean };
+export type Queued = { key: string; look: Look; late: boolean };
 /** Where something on the picture is on the canvas, in CSS pixels, and whether it can be seen. */
 export type Spot = { x: number; y: number; on: boolean };
 
@@ -27,8 +27,8 @@ export interface Picture {
   served(key: string, stars: 0 | 1 | 2 | 3, cup: Cup): void;
   /** The cup on the bench was set aside, in a carrier or a bag: it goes to the side of the bench, and not into the bin. */
   kept(cup: Cup): void;
-  /** What stands ready at the side of the bench: how many cups wait in the carrier, and the bags of the online orders in hand. */
-  shelf(carried: number, bags: readonly { number: number; full: boolean }[]): void;
+  /** How many cups wait in the carrier at the side of the bench. */
+  shelf(carried: number): void;
   /** Set from the user's choice of calm: the camera cuts instead of easing, and nothing sways, flickers or falls. */
   calm: boolean;
   /** Above the front guest's head once they stand at the window, and above the head of the guest who has just left. Updated by `draw`. */

@@ -5,7 +5,6 @@ import { planDay, togoTuning as T, type Cup } from '../rules.ts';
 import { installTogoHost } from './host.ts';
 import { playTogo, SWING_MS, type TogoGame } from './game.ts';
 import type { Picture, Queued } from './picture.ts';
-import { orderSays } from './ui.ts';
 
 let root: HTMLElement, game: TogoGame, seed = 7;
 const button = (label: string) => [...root.querySelectorAll('button')].find(node => node.textContent === label || node.getAttribute('aria-label')?.endsWith(label)) as HTMLButtonElement;
@@ -15,10 +14,10 @@ const steps = () => [...root.querySelectorAll('.ctg-step')].map(node => `${(node
 
 /** A stand-in for the scene: it remembers what it was told, and says where heads are when it is told to. There is no WebGL here. */
 function standIn() {
-  const told = { weather: [] as string[], line: [] as (readonly Queued[])[], bench: [] as { cup: Cup | null; pouring: LiquidId | null }[], served: [] as { key: string; stars: number; cup: Cup }[], kept: [] as Cup[], shelf: [] as { carried: number; bags: readonly { number: number; full: boolean }[] }[], tools: [] as number[], owned: [] as (readonly string[])[], light: [] as number[], disposed: 0, resized: 0 };
+  const told = { weather: [] as string[], line: [] as (readonly Queued[])[], bench: [] as { cup: Cup | null; pouring: LiquidId | null }[], served: [] as { key: string; stars: number; cup: Cup }[], kept: [] as Cup[], shelf: [] as number[], tools: [] as number[], owned: [] as (readonly string[])[], light: [] as number[], disposed: 0, resized: 0 };
   const picture: Picture = {
     resize: () => { told.resized++; }, start: (weather, tools, owned) => { told.weather.push(weather); told.tools.push(tools); told.owned.push(owned); }, daylight: share => { told.light.push(share); }, line: queued => { told.line.push(queued); }, bench: (cup, pouring) => { told.bench.push({ cup, pouring }); },
-    served: (key, stars, cup) => { told.served.push({ key, stars, cup }); }, kept: cup => { told.kept.push(cup); }, shelf: (carried, bags) => { told.shelf.push({ carried, bags }); }, calm: false,
+    served: (key, stars, cup) => { told.served.push({ key, stars, cup }); }, kept: cup => { told.kept.push(cup); }, shelf: carried => { told.shelf.push(carried); }, calm: false,
     heads: { front: { x: 150, y: 120, on: true }, leaving: { x: 200, y: 120, on: true } },
     draw() {}, dispose: () => { told.disposed++; },
   };
@@ -65,25 +64,15 @@ function pay() {
   frame();
 }
 
-/** Plays a whole day as well as it can be played: every cup as asked, into the carrier or a bag when that is where it goes, the right bag to each rider, and the till. */
+/** Plays a whole day as well as it can be played: every cup as asked, in the order the guests come, into the carrier while more are to come, and the till. */
 function playDay(plan: ReturnType<typeof planDay>) {
-  const served = new Set<number>();
+  let next = 0, made = 0;
   for (let guard = 0; guard < 4000 && $('.ctg-scrim').hasAttribute('hidden'); guard++) {
     vi.advanceTimersByTime(100); frame();
     if ($('.ctg').hasAttribute('data-paying')) { pay(); continue; }
-    const calling = root.querySelector('.ctg-order.online.full.calling');
-    if (calling) { press(calling); frame(); continue; }
-    const picked = root.querySelector<HTMLElement>('.ctg-order[aria-pressed="true"]');
-    if (picked) {
-      const index = Number(picked.dataset.index), made = Number(/(\d+)\/\d+$/.exec(picked.getAttribute('aria-label')!)![1]);
-      make(plan[index].orders[made]);
-      if (!plan[index].number && made + 1 === plan[index].orders.length) served.add(index);
-      continue;
-    }
-    if ($('.ctg-bubble').hidden || /^Pickup/.test($('.ctg-says').textContent!)) continue;
-    const index = plan.findIndex((arrival, at) => !arrival.number && !served.has(at));
-    if (index < 0 || plan[index].orders.length > 1) continue;
-    make(plan[index].orders[0]); served.add(index);
+    if ($('.ctg-bubble').hidden || next >= plan.length) continue;
+    make(plan[next].orders[made]);
+    if (++made === plan[next].orders.length) { next++; made = 0; }
   }
 }
 
@@ -378,60 +367,17 @@ describe('COFFEE TO GO page', () => {
     untilGuest();
     expect($('.ctg-says').textContent).toMatch(/^2 cups, please\.\n・ .+\n・ /);
     expect($('button.ctg-hand:not(.ctg-take)').textContent).toBe('Into the carrier');
-    expect(root.querySelectorAll('.ctg-order')).toHaveLength(1);
     make(plan[1].orders[0]);
     expect(scene.told.kept).toHaveLength(1);
-    expect(scene.told.shelf.at(-1)).toEqual({ carried: 1, bags: [] });
+    expect(scene.told.shelf.at(-1)).toBe(1);
     expect($('.ctg-verdict').textContent).toContain('In the carrier. 1 of 2.');
     expect($('.ctg-says').textContent).toMatch(/\n✓ .+\n・ /);
     expect($('button.ctg-hand:not(.ctg-take)').textContent).toBe('Hand it over');
     make(plan[1].orders[1]);
     expect(scene.told.served.length - before).toBe(2);
-    expect(scene.told.shelf.at(-1)).toEqual({ carried: 0, bags: [] });
+    expect(scene.told.shelf.at(-1)).toBe(0);
     expect($('.ctg').hasAttribute('data-paying')).toBe(true);
     expect($('.ctg-bill').textContent).toContain(String(plan[1].orders.reduce((sum, order) => sum + drinkOf(order.drink).price, 0)));
-  });
-
-  it('bags an online order ahead by its number, and gives the bag to the rider who comes for it', async () => {
-    const online = () => planDay(seed, 3, 2).findIndex(arrival => arrival.number > 0);
-    while (online() < 0) seed++;
-    game.dispose(); scene = standIn(); open(); await settle();
-    press(button('Open the window')); playDay(planDay(seed, 1, 0));
-    press(button('Next day')); press(button('Open the window')); playDay(planDay(seed, 2, 1));
-    press(button('Next day'));
-    expect($('.ctg-card h2').textContent).toBe('Day 3');
-    expect($('.ctg-card').textContent).toContain('online');
-    press(button('Open the window'));
-    const plan = planDay(seed, 3, 2), before = scene.told.served.length;
-    playDay(plan);
-    expect($('.ctg-card-flash').textContent).toBe('Goal made!');
-    const numbers = plan.filter(arrival => arrival.number).map(arrival => arrival.number);
-    expect(scene.told.shelf.some(shelf => shelf.bags.some(bag => bag.number === numbers[0] && bag.full))).toBe(true);
-    expect(scene.told.line.flat().filter(guest => guest.rider).map(guest => guest.rider)).toEqual(expect.arrayContaining(numbers));
-    expect(scene.told.served.length - before).toBe(plan.length);
-    expect(scene.told.tools).toEqual([0, 1, 2]);
-  });
-
-  it('keeps a cup for the online order it was started for when a guest steps up meanwhile', async () => {
-    // The first online order of day 3, printed while nobody is at the window yet.
-    const early = () => { const plan = planDay(seed, 3, 2), at = plan.findIndex(arrival => arrival.number > 0); return at > 0 && plan[at].printed + T.hz * 3 < plan[0].at + T.walk ? at : -1; };
-    while (early() < 0) seed++;
-    game.dispose(); scene = standIn(); open(); await settle();
-    press(button('Open the window')); playDay(planDay(seed, 1, 0));
-    press(button('Next day')); press(button('Open the window')); playDay(planDay(seed, 2, 1));
-    press(button('Next day')); press(button('Open the window'));
-    const plan = planDay(seed, 3, 2), number = plan[early()].number;
-    for (let guard = 0; guard < 600 && !root.querySelector('.ctg-order.online'); guard++) { vi.advanceTimersByTime(50); frame(); }
-    expect($('.ctg-bubble').hidden).toBe(true);
-    expect($('button.ctg-hand:not(.ctg-take)').textContent).toBe(`Bag it for #${number}`);
-    // Nobody is at the window to say what the online order is: the slip under the rail says it.
-    expect($('.ctg-slip').hidden).toBe(false);
-    expect($('.ctg-slip').textContent).toContain(`#${number}`);
-    expect($('.ctg-slip').textContent).toContain(orderSays(plan[early()].orders[0], 'en'));
-    press(button(plan[early()].orders[0].temp === 'hot' ? 'Hot cup' : 'Iced cup'));
-    untilGuest();
-    expect($('.ctg-bubble').hidden).toBe(false);
-    expect($('button.ctg-hand:not(.ctg-take)').textContent).toBe(`Bag it for #${number}`);
   });
 
   it('sells upgrades from the till at closing, and sets off a fever every fourth perfect cup in a row', async () => {

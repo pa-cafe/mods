@@ -11,7 +11,7 @@ const every: Move[] = [
   { action: 'open' }, { action: 'cup', temp: 'hot' }, { action: 'cup', temp: 'iced' }, { action: 'dripper' }, { action: 'shot' },
   ...liquidIds.map((liquid): Move => ({ action: 'pour', liquid, amount: 37 })), { action: 'rest' },
   ...syrupIds.map((syrup): Move => ({ action: 'pump', syrup })), { action: 'art', quality: 0 }, { action: 'art', quality: 2 },
-  { action: 'lid' }, { action: 'toss' }, { action: 'hand' }, { action: 'bag', index: 12 }, { action: 'give', index: 3 },
+  { action: 'lid' }, { action: 'toss' }, { action: 'hand' },
   ...T.coins.map((value): Move => ({ action: 'coin', value })), { action: 'change' }, { action: 'clear' }, { action: 'take' },
   { action: 'tick', steps: 600 }, ...upgradeIds.map((upgrade): Move => ({ action: 'buy', upgrade })), { action: 'next' },
 ];

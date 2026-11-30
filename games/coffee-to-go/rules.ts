@@ -8,7 +8,7 @@ import { guestIds, guests, type GuestId } from './guests.ts';
 import type { Mark, Temp } from './types.ts';
 import { upgradeIds, upgrades, type UpgradeId } from './upgrades.ts';
 
-export const TOGO_VERSION = 3;
+export const TOGO_VERSION = 4;
 
 export const togoTuning = {
   /** Steps a second. The clock is kept in whole steps. */
@@ -45,22 +45,18 @@ export const togoTuning = {
   goalStep: 0.05, goalMax: 1.45,
   /** From this day on a guest may ask for more than one cup, which go out together in a carrier; `multi` of them do. */
   multiFrom: 2, multi: 0.28,
-  /** From this day on orders also come in online; `online` of the guests are riders who come for one, by its number. */
-  onlineFrom: 3, online: 0.3,
-  /** An online order's ticket prints this many steps before its rider comes up the street. */
-  lead: 200,
   /** Seconds more before the next guest for every cup past the first, and the share of patience each such cup adds. */
   extra: 8, more: 0.6,
-  /** Steps of the rider's patience that reaching for the wrong bag costs. */
-  fumble: 50,
   /** What change is given in. */
   coins: [100, 10, 5],
   /** Seconds between one guest coming up the street and the next: at least this, and up to `spread` more. */
-  gap: 9, spread: 6,
+  gap: 11, spread: 6,
   /** This many perfect cups in a row set off a fever: for `feverSteps` steps every tip is multiplied by `feverTip`. */
   feverAt: 4, feverSteps: 100, feverTip: 2,
   /** From this day on a stretch in the middle of the day comes quick: from and to as shares of the day's guests, and what the gaps shrink to. */
   rushFrom: 2, rush: [0.4, 0.7], rushGap: 0.45,
+  /** Seconds of nobody coming after the rush: a breath to catch up the line in. */
+  calm: 25,
   /** Seconds the window stays open after last call. At closing, everyone still waiting behind the window goes home. */
   grace: 35,
 } as const;
@@ -131,10 +127,9 @@ export function judge(order: Order, cup: Cup, patience: number, waited: number, 
 
 /**
  * One guest of a day's plan: who, the cups they ask for, when in steps they come up the street, and the cash they pay
- * with (0 is a card). An online order has a `number`, is paid for already, and its ticket is `printed` before its
- * rider comes; a guest who walks up has number 0.
+ * with (0 is a card).
  */
-export type Arrival = { guest: GuestId; orders: readonly Order[]; at: number; cash: number; number: number; printed: number; rush: boolean };
+export type Arrival = { guest: GuestId; orders: readonly Order[]; at: number; cash: number; rush: boolean };
 /** How long this guest will stand at the window before waiting counts against their cups: longer for more cups, and under an awning. */
 export const patienceOf = (arrival: Arrival, owned: readonly UpgradeId[] = []) =>
   guests[arrival.guest].patience * (1 + T.more * (arrival.orders.length - 1)) * (owned.includes('awning') ? upgrades.awning.patience : 1);
@@ -174,15 +169,12 @@ export function planDay(seed: number, day: number, toolCount: number): readonly 
       const more = pick(menu), row = drinkOf(more);
       orders.push({ drink: more, temp: row.temps.length === 1 ? row.temps[0] : roll() < hot ? 'hot' : 'iced', shots: pick(row.shots), pumps: pick(row.pumps) });
     }
-    const online = index > 0 && day >= T.onlineFrom && roll() < T.online;
-    let number = online ? 10 + Math.floor(roll() * 90) : 0;
-    while (number && plan.some(arrival => arrival.number === number)) number = number === 99 ? 10 : number + 1;
     const price = orders.reduce((sum, order) => sum + drinkOf(order.drink).price, 0), note = Math.ceil((price + 1) / 100) * 100;
-    const cash = plain || online || paid < 0.35 ? 0 : paid < 0.5 ? price : paid < 0.9 ? note : note + 100;
-    plan.push({ guest, orders, at: at * T.hz, cash, number, printed: Math.max(0, at * T.hz - T.lead), rush: rushing(index) });
+    const cash = plain || paid < 0.35 ? 0 : paid < 0.5 ? price : paid < 0.9 ? note : note + 100;
+    plan.push({ guest, orders, at: at * T.hz, cash, rush: rushing(index) });
     last = guest;
-    // In the rush the next guest is close behind.
-    at += Math.round((T.gap + Math.floor(roll() * T.spread)) * (rushing(index + 1) ? T.rushGap : 1)) + (cups - 1) * T.extra;
+    // In the rush the next guest is close behind, and after it the street is quiet for a while.
+    at += Math.round((T.gap + Math.floor(roll() * T.spread)) * (rushing(index + 1) ? T.rushGap : 1)) + (cups - 1) * T.extra + (rushing(index) && !rushing(index + 1) ? T.calm : 0);
   }
   return plan;
 }
@@ -207,7 +199,7 @@ const WALKED: Verdict = { misses: ['wait'], stars: 0, tip: 0, art: false, streak
 export type Book = { seed: number; till: number; tools: number; streak: number; met: number; log: readonly Served[]; owned: readonly UpgradeId[]; spent: number };
 /** What is in the till to spend. */
 export const purseOf = (book: Book) => book.till - book.spent;
-/** A cup that is made and set aside for the order it is for: in the carrier of the guest at the window, or in an online order's bag. */
+/** A cup that is made and set aside for the order it is for, in the carrier of the guest at the window. */
 export type Made = { order: Order; cup: Cup };
 /**
  * The guest at the window is paying for the cups they took: what they handed over (0 for a card), and the change
@@ -254,14 +246,8 @@ export function matchOf(orders: readonly Order[], cup: Cup) {
   orders.forEach((order, at) => { const { stars, misses } = judge(order, cup, 1, 0); const here = stars * 10 - misses.length; if (here > score) { score = here; best = at; } });
   return best;
 }
-/** The online orders whose ticket is out and whose rider has not gone: which of the day's arrivals they are, oldest first. */
-export const ticketsOf = (shift: Serving): number[] => {
-  const gone = shift.line[0]?.index ?? shift.arrived;
-  return shift.plan.flatMap((arrival, index) => arrival.number && arrival.printed <= shift.clock && index >= gone ? [index] : []);
-};
-
-/** A lull: nobody in the line, no cup on the bench and no online order waiting for a cup. The page runs the clock faster through one. */
-export const lull = (shift: Serving) => !shift.line.length && !shift.cup && !ticketsOf(shift).some(index => wanting(shift.plan[index], shift.trays[index] ?? []).length > 0);
+/** A lull: nobody in the line and no cup on the bench. The page runs the clock faster through one. */
+export const lull = (shift: Serving) => !shift.line.length && !shift.cup;
 
 export type Move =
   | { action: 'open' }
@@ -280,10 +266,6 @@ export type Move =
   | { action: 'toss' }
   /** The cup goes to the guest at the window: into their carrier while they wait for more, and out of the window with the last. */
   | { action: 'hand' }
-  /** The cup goes into the bag of the online order that is arrival `index` of the day. */
-  | { action: 'bag'; index: number }
-  /** The bag of arrival `index` goes to the rider at the window. The wrong bag costs them patience. */
-  | { action: 'give'; index: number }
   /** Counts one coin of change out. Nothing stops a coin too many: the change is checked when it is handed over. */
   | { action: 'coin'; value: number }
   /** Hands the change counted out to the guest. Too little and they ask for the rest; too much is gone from the till. */
@@ -401,7 +383,7 @@ function tick(shift: Serving, steps: number): Shift {
   return now;
 }
 
-/** The guest at the window takes everything made for them: each cup is judged, and they pay unless it was paid for online. */
+/** The guest at the window takes everything made for them: each cup is judged, and they pay. */
 function settle(shift: Serving): Shift {
   const front = shift.line[0], arrival = shift.plan[front.index], waited = front.waited / T.hz, { owned } = shift.book, patience = patienceOf(arrival, owned);
   // A fever doubles the tip, and the neon sign adds to it.
@@ -412,33 +394,19 @@ function settle(shift: Serving): Shift {
     streak = verdict.stars === 3 ? streak + 1 : 0;
     return { day: shift.day, guest: arrival.guest, order, cup, waited, verdict, paid: verdict.stars > 0 ? drinkOf(order.drink).price + verdict.tip : 0 };
   });
-  if (arrival.number || billOf(served) === 0) return leave(shift, served);
+  if (billOf(served) === 0) return leave(shift, served);
   return { ...shift, paying: { served, cash: arrival.cash, given: 0, short: false } };
 }
 
-/** The cup on the bench is set aside for arrival `index`: the guest at the window, or an online order whose ticket is out. */
-function put(shift: Serving, index: number): Shift {
+/** The cup on the bench goes to the guest at the window: into their carrier, and out of the window with the last of their cups. */
+function hand(shift: Serving): Shift {
   const { cup, line, paying } = shift, front = line[0];
-  if (paying || !cup || fillOf(cup) === 0 || spilled(cup)) return shift;
-  const atWindow = front !== undefined && front.index === index && front.waited >= 0;
-  if (!atWindow && !ticketsOf(shift).includes(index)) return shift;
-  const arrival = shift.plan[index], made = shift.trays[index] ?? [], left = wanting(arrival, made);
+  if (paying || !cup || fillOf(cup) === 0 || spilled(cup) || !front || front.waited < 0) return shift;
+  const index = front.index, arrival = shift.plan[index], made = shift.trays[index] ?? [], left = wanting(arrival, made);
   if (!left.length) return shift;
   const tray = [...made, { order: left[matchOf(left, cup)], cup }];
   const set: Serving = { ...shift, cup: null, trays: { ...shift.trays, [index]: tray } };
-  return atWindow && tray.length === arrival.orders.length ? settle(set) : set;
-}
-
-/** A bag goes out of the window to the rider there. */
-function give(shift: Serving, index: number): Shift {
-  const { line, paying, plan, trays } = shift, front = line[0];
-  if (paying || !front || front.waited < 0 || !plan[front.index].number) return shift;
-  const full = (at: number) => (trays[at]?.length ?? 0) === plan[at]?.orders.length;
-  if (!full(index)) return shift;
-  if (index === front.index) return settle(shift);
-  // Somebody else's bag. The rider hands it back, and has waited the longer for it.
-  if (!ticketsOf(shift).includes(index)) return shift;
-  return { ...shift, book: { ...shift.book, streak: 0 }, line: [{ ...front, waited: front.waited + T.fumble }, ...line.slice(1)] };
+  return tray.length === arrival.orders.length ? settle(set) : set;
 }
 
 function pay(shift: Serving, move: Move): Shift {
@@ -479,9 +447,7 @@ export function stepTogo(shift: Shift, move: Move): Shift {
     case 'done': return shift;
     case 'serving':
       if (move.action === 'tick') return tick(shift, move.steps);
-      if (move.action === 'hand') return shift.line.length ? put(shift, shift.line[0].index) : shift;
-      if (move.action === 'bag') return put(shift, move.index);
-      if (move.action === 'give') return give(shift, move.index);
+      if (move.action === 'hand') return hand(shift);
       if (move.action === 'coin' || move.action === 'clear' || move.action === 'change' || move.action === 'take') return pay(shift, move);
       // The hands are on the till while a guest pays.
       if (shift.paying) return shift;
