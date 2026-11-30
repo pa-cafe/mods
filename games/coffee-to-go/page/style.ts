@@ -253,6 +253,13 @@ ${iconRules}
 .ctg-empty { margin:0; font-size:13px; color:var(--bean); font-weight:700; }
 
 @media (max-width:520px) {
+  /* What to do next and the order's steps sit low and small on a phone, so the guest above them stays in sight. */
+  .ctg-foot { left:6px; right:6px; bottom:6px; gap:4px; }
+  .ctg-hint { padding:3px 10px; border-width:2.5px; border-radius:11px; font-size:13px; }
+  .ctg-ticket { gap:3px; }
+  .ctg-step { min-height:24px; gap:3px; padding:1px 7px; border-width:2px; font-size:12px; }
+  .ctg-pips { gap:2px; }
+  .ctg-pips i { width:9px; height:9px; border-width:1.5px; }
   .ctg-day-word { display:none; }
   .ctg-hud { gap:5px; }
 }
