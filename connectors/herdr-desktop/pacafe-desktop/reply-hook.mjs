@@ -28,6 +28,14 @@ export function codexHookArguments(executable, script, folder) {
   return ['-c', `hooks.UserPromptSubmit=${handler}`, '-c', `hooks.Stop=${handler}`];
 }
 
+// The Codex conversation a task's terminal pinned at its first prompt. The
+// cafe matches it to the usage Tokscale uploads for that conversation.
+export function boundThread(state, session, binding) {
+  const row = replyId(session) ? state?.sessions?.find(row => row.id === session) : null;
+  return row?.replyPolicy === 1 && row.replyLifecycle === 'codex' && replyId(row.replyNonce) &&
+    binding?.nonce === row.replyNonce && replyId(binding.thread) ? binding.thread : null;
+}
+
 export function finalReply(input, session, nonce) {
   if (!replyId(session) || !replyId(nonce) || input?.session_id !== session || input?.hook_event_name !== 'Stop' ||
       typeof input.last_assistant_message !== 'string') return null;

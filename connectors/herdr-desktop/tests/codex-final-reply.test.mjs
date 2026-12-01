@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { codexHookArguments, codexBindingName, replyName } from '../pacafe-desktop/reply-hook.mjs';
+import { boundThread, codexHookArguments, codexBindingName, replyName } from '../pacafe-desktop/reply-hook.mjs';
 
 const sessionId = '12345678-1234-1234-1234-123456789abc';
 const nonce = 'abcdef12-1111-2222-3333-abcdef123456';
@@ -95,6 +95,10 @@ test('only the final Chinese assistant message from the pinned Codex turn reache
   await send(final);
   assert.equal(JSON.parse(readFileSync(spool, 'utf8')).id, first.id);
   assert.equal(JSON.parse(readFileSync(binding, 'utf8')).thread, thread);
+  // The cafe finds this task's Tokscale usage by the conversation it pinned.
+  const threads = (sessions, paired = url) => run(helper, ['codex-threads', home, paired, JSON.stringify(sessions)]);
+  assert.deepEqual(await threads([sessionId, otherThread, 'not-a-session']), { [sessionId]: thread });
+  assert.deepEqual(await threads([sessionId], origin + '/api/herdr/desktop/device/other'), {}, 'another pairing learns nothing');
   updateNative('working');
   assert.deepEqual(await upload(), { retry: true });
   assert.deepEqual(seen, []);
@@ -107,4 +111,17 @@ test('only the final Chinese assistant message from the pinned Codex turn reache
   state(false);
   assert.equal(await upload(), null);
   assert.equal(seen.length, 1);
+  assert.deepEqual(await threads([sessionId]), {}, 'a task that no longer captures replies names no conversation');
+});
+
+test('a pinned conversation counts only for the Codex task and capture that pinned it', () => {
+  const row = { id: sessionId, replyPolicy: 1, replyLifecycle: 'codex', replyNonce: nonce };
+  const state = rows => ({ sessions: rows });
+  assert.equal(boundThread(state([row]), sessionId, { thread, nonce }), thread);
+  assert.equal(boundThread(state([row]), sessionId, { thread, nonce: otherThread }), null, 'an earlier capture of the same task');
+  assert.equal(boundThread(state([{ ...row, replyLifecycle: 'claude' }]), sessionId, { thread, nonce }), null);
+  assert.equal(boundThread(state([row]), sessionId, { thread: 'rollout-1', nonce }), null);
+  assert.equal(boundThread(state([row]), otherThread, { thread, nonce }), null);
+  assert.equal(boundThread(null, sessionId, { thread, nonce }), null);
+  assert.equal(boundThread(state([row]), sessionId, null), null);
 });

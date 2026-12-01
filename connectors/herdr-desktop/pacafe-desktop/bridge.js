@@ -19,6 +19,9 @@ const captureLifetime = 45_000;
 const heldReplyDelay = 30_000;
 const discoveryInterval = 15_000;
 const placementDelays = [2500, 5000, 10_000];
+// A Codex task that has not pinned its conversation yet (it may wait at a
+// first-run screen) is looked up again after this long.
+const agentSessionRetry = 30_000;
 const watchesStandby = status => status === 'turn-finished' || status === 'unavailable';
 // Leads are the CLIs the mod starts with the task; OpenCode starts by hand,
 // so it can only be a helper.
@@ -37,6 +40,15 @@ const displayProfile = ({ id, machine, workspace, agent, lifecycle }) => ({ id, 
 // eslint-disable-next-line no-control-regex
 const validPrompt = value => typeof value === 'string' && value.trim() && value.length <= 4000 && !/[\x00-\x08\x0b-\x1f\x7f]/.test(value);
 
+// The agent's own session, which Tokscale names its usage after. Claude Code
+// was started with `--session-id` set to the task's session when replies are
+// captured; Codex picks its own and the helper reads it from the hook's pin.
+export function agentSessionOf(session) {
+  if (session.replyPolicy !== 1 || !session.replyNonce) return null;
+  if (session.replyLifecycle === 'claude') return uuid(session.id) ? session.id : null;
+  return session.replyLifecycle === 'codex' && uuid(session.agentSession) ? session.agentSession : null;
+}
+
 export class DispatchBridge {
   profiles = [];
   sessions = [];
@@ -47,6 +59,7 @@ export class DispatchBridge {
   replyTurns = new Map();
   reportedTerminalSignatures = new Map();
   placementAttempts = new Map();
+  agentSessionChecks = new Map();
   // First-run checks: when each one started, why the last one failed, and
   // how often a launch was refused. Core's labels say which terminals are open.
   checkStarts = new Map();
@@ -326,6 +339,8 @@ export class DispatchBridge {
     this.approvals = false;
     this.teamReports = false;
     this.detailReports = false;
+    this.agentSessionReports = false;
+    this.agentSessionChecks.clear();
     this.replyCapture = undefined;
     this.checkStarts.clear();
     this.checkAttempts.clear();
@@ -351,7 +366,7 @@ export class DispatchBridge {
     if (!this.connection || this.closed) return;
     this.unsaved = true;
     // Manual prompts live only in this bridge.
-    const sessions = this.sessions.map(({ task, profile, id, command, address, shown, recoveryReleased, replyNonce, replyLifecycle, replyPolicy, ownedSpace }) => ({ task, profile, id, command, address, ...(isOwnedSpace(ownedSpace, null) ? { ownedSpace } : {}), ...(shown ? { shown } : {}), ...(recoveryReleased ? { recoveryReleased } : {}), ...(replyPolicy === 1 && replyNonce ? { replyNonce, replyLifecycle, replyPolicy } : {}) }));
+    const sessions = this.sessions.map(({ task, profile, id, command, address, shown, recoveryReleased, replyNonce, replyLifecycle, replyPolicy, ownedSpace, agentSession }) => ({ task, profile, id, command, address, ...(isOwnedSpace(ownedSpace, null) ? { ownedSpace } : {}), ...(shown ? { shown } : {}), ...(recoveryReleased ? { recoveryReleased } : {}), ...(replyPolicy === 1 && replyNonce ? { replyNonce, replyLifecycle, replyPolicy } : {}), ...(uuid(agentSession) ? { agentSession } : {}) }));
     const state = { permissions: this.permissions, profiles: this.profiles, sessions, keepAwake: this.keepAwake };
     await helper('save-state', this.connection.url, JSON.stringify(state));
     this.unsaved = false;
@@ -411,7 +426,7 @@ export class DispatchBridge {
     return JSON.stringify(negotiated ? [available, offline] : available);
   }
 
-  async advertise(connection, profiles, reports, nativeTurns, teams = new Map()) {
+  async advertise(connection, profiles, reports, nativeTurns, teams = new Map(), agents = new Map()) {
     // An older cafe refuses the prompt field, so the plain body never has it.
     // The same goes for the error's reason.
     const plain = reports.map(row => {
@@ -440,18 +455,22 @@ export class DispatchBridge {
     });
     // A cafe that has not said `teammates: true` refuses the field.
     const teamReports = this.teamReports === true;
-    const observed = teamReports ? observedTurns.map(row => teams.has(row.session) ? { ...row, teammates: teams.get(row.session) } : row) : observedTurns;
+    const withTeams = teamReports ? observedTurns.map(row => teams.has(row.session) ? { ...row, teammates: teams.get(row.session) } : row) : observedTurns;
+    // A cafe that has not said `agentSessions: true` refuses the field too.
+    const agentSessions = this.agentSessionReports === true;
+    const observed = agentSessions ? withTeams.map(row => agents.has(row.session) ? { ...row, agentSession: agents.get(row.session) } : row) : withTeams;
     let result;
     try {
       result = await this.post({ ...body, reports: observed, ...(extended && { offlineProfiles: offline }),
         ...(history && { terminalHistory: true }) }, connection);
     } catch (error) {
-      if ((!extended && !history && !turnReports && !approvals && !teamReports && !details) || error.status !== 400 || this.closed || this.connection !== connection) throw error;
+      if ((!extended && !history && !turnReports && !approvals && !teamReports && !details && !agentSessions) || error.status !== 400 || this.closed || this.connection !== connection) throw error;
       this.profileAvailability = false;
       this.turnReports = false;
       this.approvals = false;
       this.teamReports = false;
       this.detailReports = false;
+      this.agentSessionReports = false;
       this.historySupported = false;
       this.stopHistory();
       result = await this.post(body, connection);
@@ -468,6 +487,7 @@ export class DispatchBridge {
     const terminalSignatures = new Map();
     const teams = new Map();
     const family = this.teamReports ? await this.family([...live.values()]) : [];
+    if (this.agentSessionReports && await this.pinAgentSessions(connection)) recovered = true;
     const reports = (await Promise.all(this.sessions.map(async session => {
       const profile = this.usable(session.profile);
       if (!profile) return null;
@@ -530,7 +550,8 @@ export class DispatchBridge {
     if (this.closed || this.busy) return;
     const settledSignature = this.settledSignature();
     const advertised = profiles.filter(profile => this.usable(profile.id));
-    const { result, signature, compatible } = await this.advertise(connection, advertised, reports, reportTurns, teams);
+    const agents = new Map(this.sessions.map(session => [session.id, agentSessionOf(session)]).filter(([, agent]) => agent));
+    const { result, signature, compatible } = await this.advertise(connection, advertised, reports, reportTurns, teams, agents);
     if (!result || this.closed || connection !== this.connection) return;
     this.lastAdvertisedProfiles = signature;
     this.profileAvailability = !compatible && result.profileAvailability === true;
@@ -542,6 +563,7 @@ export class DispatchBridge {
     this.approvals = !compatible && result.approvals === true;
     this.teamReports = !compatible && result.teammates === true;
     this.detailReports = !compatible && result.details === true;
+    this.agentSessionReports = !compatible && result.agentSessions === true;
     // A first-run check starts Codex with the reply hooks only where a task would.
     this.replyCapture = result.replyCapture === true;
     // A finished terminal may go straight into standby after the capability
@@ -730,6 +752,25 @@ export class DispatchBridge {
     const delay = placementDelays[attempt - 1] ?? placementDelays[0];
     this.placementAttempts.set(session.id, { attempt, next: now + delay });
     return false;
+  }
+
+  // Reads the conversation each Codex task pinned at its first prompt. Claude
+  // Code needs no lookup: it runs under the task's own session id.
+  async pinAgentSessions(connection) {
+    const now = Date.now();
+    const waiting = this.sessions.filter(session => session.replyPolicy === 1 && session.replyLifecycle === 'codex' &&
+      session.replyNonce && !uuid(session.agentSession) && (this.agentSessionChecks.get(session.id) ?? 0) <= now);
+    if (!waiting.length) return false;
+    const threads = await helper('codex-threads', connection.url, JSON.stringify(waiting.map(session => session.id))).catch(() => null);
+    if (connection !== this.connection || this.closed) return false;
+    let pinned = false;
+    for (const session of waiting) {
+      const thread = threads?.[session.id];
+      if (uuid(thread)) { session.agentSession = thread; this.agentSessionChecks.delete(session.id); pinned = true; }
+      else this.agentSessionChecks.set(session.id, now + agentSessionRetry);
+    }
+    for (const id of this.agentSessionChecks.keys()) if (!this.sessions.some(session => session.id === id)) this.agentSessionChecks.delete(id);
+    return pinned;
   }
 
   targetFor(offer, reports) {

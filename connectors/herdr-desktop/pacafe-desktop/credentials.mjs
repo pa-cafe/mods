@@ -16,7 +16,7 @@ import { setTimeout, clearTimeout } from 'node:timers';
 import { addressMatches, agentMessage, approvesOnce, liveBinding, localAliasCandidate, pendingPermission, permissionKeys, sameMachine, sendStatus, validMessage } from './session.js';
 
 import { permittedProfiles, readPermissions } from './dispatch-permissions.js';
-import { codexBindingName, codexHookArguments, hookArguments, replyId, replyName } from './reply-hook.mjs';
+import { boundThread, codexBindingName, codexHookArguments, hookArguments, replyId, replyName } from './reply-hook.mjs';
 import { syncTokscale, usageHelperAvailable } from './tokscale.mjs';
 
 const [action, home, ...args] = process.argv.slice(2);
@@ -614,6 +614,21 @@ switch (action) {
     const nonce = randomUUID();
     const hook = lifecycle === 'codex' ? codexHookArguments : hookArguments;
     emit({ nonce, args: hook(process.execPath, join(home, 'mods', 'pacafe-desktop', 'reply-hook.mjs'), folder, session, nonce) });
+    break;
+  }
+  case 'codex-threads': {
+    const value = connection(read('connection.json'));
+    const state = read('dispatch.json');
+    const sessions = JSON.parse(args[1] ?? '[]');
+    if (!value || value.url !== args[0] || state?.device !== value.url || !Array.isArray(sessions)) { emit({}); break; }
+    const threads = {};
+    for (const session of sessions.slice(0, 100)) {
+      let binding = null;
+      try { binding = replyId(session) ? read(codexBindingName(session)) : null; } catch { /* A torn binding names no conversation. */ }
+      const thread = boundThread(state, session, binding);
+      if (thread) threads[session] = thread;
+    }
+    emit(threads);
     break;
   }
   case 'reply-upload': {

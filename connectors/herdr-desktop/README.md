@@ -73,6 +73,8 @@ For a key binding in `keys.json`, `pacafe-desktop.confirm-next` brings the next 
 
 When a dispatched agent reports an error, a compatible cafe (its sync answer says `details: true`) also gets the agent's own one-line reason, at most 200 characters with the pairing secret removed, and shows it with the task.
 
+When the cafe counts tokens per task (its sync answer says `agentSessions: true`), each report also names the agent's own session, the name Tokscale gives that session's usage, so the cafe can add it to the computer's row on the work board. It is known only for tasks whose replies are captured: Claude Code runs under the task's session id, and for Codex the helper reads the conversation the hook pinned at the first prompt (looked up again every 30 seconds until Codex gets that far). The usage itself still arrives from Tokscale; no transcript or count leaves the computer with the report.
+
 ### Teams
 
 When the cafe stores helpers (its sync answer says `teammates: true`), a Claude Code or Codex agent leads the task and may start helpers with Herdr's own `hc run`, on the approved Claude Code, Codex and OpenCode profiles for the same machine, Space and folder. Older cafes get no team; the agent works alone, as before.
