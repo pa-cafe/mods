@@ -5,7 +5,7 @@ import { checkLabel, checkName, checkRow, checkTries, checkable, firstRunOutcome
 import { agentDetail, detailLimit } from '../pacafe-desktop/session.js';
 
 // Stub only the native SDK; the check, launch and bridge code run as shipped.
-const native = { calls: [], live: [], notes: [], run: null, helperCalls: [] };
+const native = { calls: [], live: [], notes: [], run: null, helperCalls: [], threads: null };
 globalThis.__herdrFirstRunTest = native;
 const sdk = `
   const host = globalThis.__herdrFirstRunTest;
@@ -25,6 +25,7 @@ const sdk = `
     host.helperCalls.push(args.slice(1));
     if (args[1] === 'id') return { code: 0, stdout: JSON.stringify('1a2b3c4d-0000-4000-8000-000000000001') };
     if (args[1] === 'reply-args') return { code: 0, stdout: JSON.stringify({ nonce: 'n', args: ['-c', 'hooks.Stop=[stop]'] }) };
+    if (args[1] === 'codex-threads') return host.threads ? { code: 0, stdout: JSON.stringify(host.threads(JSON.parse(args[4]))) } : { code: 1, stdout: '' };
     return { code: 1, stdout: '' };
   };
   export const run = () => null;
@@ -58,7 +59,7 @@ function fixture(t, profiles, options) {
 
 // A bridge as Herdr Desktop builds it at start, from the saved choices.
 function started(profiles, { replyCapture = true } = {}) {
-  Object.assign(native, { calls: [], live: [], notes: [], run: null, helperCalls: [] });
+  Object.assign(native, { calls: [], live: [], notes: [], run: null, helperCalls: [], threads: null });
   const bridge = new DispatchBridge();
   bridge.activate({ url: 'fixture' });
   bridge.profiles = profiles;
@@ -475,6 +476,68 @@ test('the error reason is sent only after the cafe says details: true', async t 
   assert.ok(!('detail' in sent(5)));
   await bridge.sync([]);
   assert.equal(sent(6).detail, limit);
+});
+
+// Tokscale names usage after the agent's own session; the cafe matches it to the task.
+const captured = (lifecycle, fields = {}) => ({ id: '5e55104e-0000-4000-8000-000000000001', task, profile: 'p1', address: 't1',
+  command: '/bin/' + lifecycle, replyNonce: '3a2b1c0d-0000-4000-8000-000000000009', replyLifecycle: lifecycle, replyPolicy: 1, ...fields });
+const capturedTerminal = (app, session) => taskTerminal({ ...reported(app, 'working'), labels: { 'pacafe.task': task, 'pacafe.session': session.id, 'pacafe.profile': 'p1' } });
+
+test('a Claude Code task names its session only to a cafe that says agentSessions: true', async t => {
+  const refused = Object.assign(new Error('HTTP 400'), { status: 400 });
+  const session = captured('claude');
+  const bridge = syncFixture(t, [{ agentSessions: true }, {}, { agentSessions: true }, refused, {}, {}], capturedTerminal('claude-code', session), choice('p1', 'claude', { firstRun: 'ready' }));
+  bridge.sessions = [session];
+  const sent = index => bridge.posts[index].reports[0];
+  await bridge.sync([]);
+  assert.ok(!('agentSession' in sent(0)), 'an unknown cafe never sees the field');
+  await bridge.sync([]);
+  assert.equal(sent(1).agentSession, session.id, 'Claude Code runs under the task session');
+  await bridge.sync([]);
+  assert.ok(!('agentSession' in sent(2)), 'the cafe stopped advertising it');
+  await bridge.sync([]);
+  assert.equal(sent(3).agentSession, session.id);
+  assert.ok(!('agentSession' in sent(4)), 'the retry after a refusal is plain');
+  assert.equal(bridge.agentSessionReports, false);
+  await bridge.sync([]);
+  assert.ok(!('agentSession' in sent(5)));
+  assert.ok(!native.helperCalls.some(call => call[0] === 'codex-threads'), 'Claude Code needs no lookup');
+});
+
+test('a task without captured replies names no session: its agent picked one the mod does not know', async t => {
+  const session = captured('claude');
+  delete session.replyPolicy;
+  const bridge = syncFixture(t, [{ agentSessions: true }, {}], capturedTerminal('claude-code', session), choice('p1', 'claude', { firstRun: 'ready' }));
+  bridge.sessions = [session];
+  await bridge.sync([]);
+  await bridge.sync([]);
+  assert.ok(!('agentSession' in bridge.posts[1].reports[0]));
+});
+
+test('a Codex task names the conversation its hook pinned, looked up again at most every 30 seconds until then', async t => {
+  const session = captured('codex');
+  const thread = '019a0000-1111-7222-8333-444455556666';
+  const bridge = syncFixture(t, Array.from({ length: 5 }, () => ({ agentSessions: true })), capturedTerminal('codex', session), choice('p1', 'codex', { firstRun: 'ready' }));
+  bridge.sessions = [session];
+  let pinned = null;
+  native.threads = ids => (pinned && ids.includes(session.id) ? { [session.id]: pinned, other: thread } : {});
+  const lookups = () => native.helperCalls.filter(call => call[0] === 'codex-threads');
+  await bridge.sync([]);
+  assert.equal(lookups().length, 0, 'nothing is looked up before the cafe asks');
+  await bridge.sync([]);
+  assert.deepEqual(lookups().map(call => JSON.parse(call[3])), [[session.id]]);
+  assert.ok(!('agentSession' in bridge.posts[1].reports[0]), 'Codex has not pinned a conversation yet');
+  pinned = thread;
+  await bridge.sync([]);
+  assert.equal(lookups().length, 1, 'not again within 30 seconds');
+  t.mock.timers.tick(30_000);
+  await bridge.sync([]);
+  assert.equal(lookups().length, 2);
+  assert.equal(bridge.posts[3].reports[0].agentSession, thread);
+  assert.equal(bridge.sessions[0].agentSession, thread, 'kept with the session');
+  await bridge.sync([]);
+  assert.equal(lookups().length, 2, 'a pinned conversation is not looked up again');
+  assert.equal(bridge.posts[4].reports[0].agentSession, thread);
 });
 
 test('a status other than an error never carries a reason', async t => {
