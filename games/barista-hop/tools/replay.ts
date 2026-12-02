@@ -3,10 +3,12 @@
 // a climb ended where it ended.
 // node games/barista-hop/tools/replay.ts run.json
 import { readRecord } from '../../barista-blast/tools/record.ts';
+import { HOP_VERSION } from '../rules.ts';
 import { hopRules, hopVersions } from '../versions.ts';
 
 const record = readRecord(process.argv[2]);
-const rules = hopRules[record.version as keyof typeof hopRules], check = hopVersions[record.version];
+// Each version starts and steps its own run; their runs differ only in fields this tool never reads.
+const rules = hopRules[record.version as keyof typeof hopRules] as typeof hopRules[typeof HOP_VERSION] | undefined, check = hopVersions[record.version];
 if (!rules || !check) {
   process.stdout.write(`rules version ${record.version} cannot be replayed: try ${Object.keys(hopRules).join(', ')}\n`);
   process.exit(1);
