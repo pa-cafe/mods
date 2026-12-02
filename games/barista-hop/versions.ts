@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import type { RulesVersion } from '../kit/play.ts';
 import * as live from './rules.ts';
+import * as v1 from './v1.ts';
 
 export type HopAnswer = { steer: [number, live.HopSteer][]; taps: number[] };
 /** What the cafe keeps of a replayed climb besides its score, the metres climbed. */
@@ -12,7 +13,7 @@ export type HopDetail = { meters: number; steps: number; end: live.HopEnd | null
 export const HOP_STEER_MAX = 2000, HOP_TAPS_MAX = 600;
 const rising = (steps: readonly number[]) => steps.every((step, index) => index === 0 || step > steps[index - 1]);
 
-function version(rules: typeof live): RulesVersion<HopAnswer, HopDetail> {
+function version(rules: typeof live | typeof v1): RulesVersion<HopAnswer, HopDetail> {
   const step = z.number().int().min(0).max(rules.hopTuning.maxSteps);
   return {
     inputs: z.object({
@@ -31,9 +32,9 @@ function version(rules: typeof live): RulesVersion<HopAnswer, HopDetail> {
 }
 
 /** The file of each version's rules, under games/: what resident code is handed as `rules`. */
-export const hopRuleFiles = { [live.HOP_VERSION]: 'barista-hop/rules.ts' } as const;
+export const hopRuleFiles = { [v1.HOP_VERSION]: 'barista-hop/v1.ts', [live.HOP_VERSION]: 'barista-hop/rules.ts' } as const;
 
 /** Each version's whole rules module, for tools and hosts that need more than the score. */
-export const hopRules = { [live.HOP_VERSION]: live } as const;
+export const hopRules = { [v1.HOP_VERSION]: v1, [live.HOP_VERSION]: live } as const;
 
-export const hopVersions: Readonly<Record<number, RulesVersion<HopAnswer, HopDetail>>> = { [live.HOP_VERSION]: version(live) };
+export const hopVersions: Readonly<Record<number, RulesVersion<HopAnswer, HopDetail>>> = { [v1.HOP_VERSION]: version(v1), [live.HOP_VERSION]: version(live) };

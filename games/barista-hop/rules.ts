@@ -4,7 +4,7 @@
 import { seeded } from '../kit/random.ts';
 
 /** Goes on every run. Change it with any number below: a run recorded under other numbers replays differently. */
-export const HOP_VERSION = 1;
+export const HOP_VERSION = 2;
 export const HOP_HZ = 60;
 const DT = 1 / HOP_HZ;
 
@@ -21,23 +21,31 @@ export const hopTuning = {
   /** A cup drunk in the air lifts this fast. */
   cupUp: 14,
   cups: 3,
-  /** Sideways: the top speed, and how fast it is reached. */
+  /** Sideways: the top speed, how fast it is reached, and how fast it stops when the lean lets go. */
   run: 8,
   grip: 50,
+  brake: 120,
+  /** The share of sideways speed kept through a landing, so one hop's lean does not carry the next past its saucer. */
+  landKeep: 0.4,
+  /** A tap on the way up is held this many steps and drunk as soon as the barista starts down. */
+  cupHold: 15,
   /** A rocket climbs at `rocketSpeed` for this many steps, through everything. */
   rocketSteps: 150,
   rocketSpeed: 20,
   /** Falling this far below the highest point reached ends the climb: it is off the screen. */
   drop: 9,
   /** The gap between rows, at the bottom and from `gapRamp` metres up. */
-  gapMin: 1.3,
-  gapMax: 2.3,
+  gapMin: 1.5,
+  gapMax: 2.0,
   gapRamp: 600,
-  /** Each row's sure saucer is at most this far sideways from the last row's. */
+  /** Each row's sure saucer is at least `step` and at most `reach` sideways from the last row's, so no two sit one over the other. */
+  step: 1.4,
   reach: 3.2,
   saucer: 1.8,
-  /** How far each side of a saucer the feet still catch it. */
+  /** How far each side of a saucer the feet still catch it: more below `footUntil` metres. */
   foot: 0.35,
+  footLow: 0.6,
+  footUntil: 100,
   /** A takeaway counter spans the shaft every this many metres, and refills the cups. */
   counterEvery: 100,
   /** Nothing that breaks, moves or hurts below this height. */
@@ -97,6 +105,8 @@ export interface HopRun {
   /** The highest the feet have been. */
   top: number;
   cups: number;
+  /** Steps left of a tap made on the way up, waiting to be drunk. */
+  held: number;
   /** Steps of rocket left. */
   rocket: number;
   /** The rows still in play, lowest first. */
@@ -136,7 +146,7 @@ function lay(run: HopRun) {
     row.spots.push({ kind: 'counter', x: T.width / 2, width: T.width, phase: 0, who: null, gone: false });
   } else {
     const wild = y >= T.safeUntil, hard = ramp(y, T.safeUntil, 500);
-    const x = wrap(run.path + (unit() * 2 - 1) * T.reach);
+    const off = T.step + unit() * (T.reach - T.step), x = wrap(run.path + (unit() < 0.5 ? -off : off));
     const sure: HopSpot = { kind: wild && unit() < 0.1 + 0.25 * hard ? 'cart' : 'saucer', x, width: T.saucer, phase: rng() % T.cartSteps, who: null, gone: false };
     const lucky = unit();
     if (y >= 30 && lucky < 0.025) sure.who = { look: 'grok', deed: 'rocket', met: false };
@@ -163,7 +173,7 @@ function lay(run: HopRun) {
 
 export function startHop(seed: number): HopRun {
   const run: HopRun = {
-    seed: seed >>> 0, step: 0, x: T.width / 2, y: 0, vx: 0, vy: T.jump, top: 0, cups: T.cups, rocket: 0,
+    seed: seed >>> 0, step: 0, x: T.width / 2, y: 0, vx: 0, vy: T.jump, top: 0, cups: T.cups, held: 0, rocket: 0,
     rows: [{ index: 0, y: 0, spots: [{ kind: 'counter', x: T.width / 2, width: T.width, phase: 0, who: null, gone: false }], cloud: null }],
     next: 1, laid: 0, path: T.width / 2, event: null, hops: 0, tosses: 0, rockets: 0, cupsDrunk: 0, end: null,
   };
@@ -174,6 +184,7 @@ export function startHop(seed: number): HopRun {
 function land(run: HopRun, row: HopRow, spot: HopSpot) {
   run.y = row.y;
   run.vy = T.jump;
+  run.vx *= T.landKeep;
   run.event = 'hop';
   run.hops++;
   if (spot.kind === 'foam') spot.gone = true;
@@ -189,13 +200,18 @@ function land(run: HopRun, row: HopRow, spot: HopSpot) {
 
 /**
  * One step, a sixtieth of a second. `steer` leans left or right. `tap` drinks a cup, which lifts the barista: only on
- * the way down, and only while there are cups.
+ * the way down, and only while there are cups. A tap a little before the top is held and drunk as she starts down.
  */
 export function stepHop(run: HopRun, steer: HopSteer, tap: boolean) {
   if (run.end) return;
   run.event = null;
-  if (tap && run.cups > 0 && run.vy <= 0 && run.rocket === 0) { run.cups--; run.cupsDrunk++; run.vy = T.cupUp; run.event = 'cup'; }
-  const want = steer * T.run, push = T.grip * DT;
+  if (tap) run.held = T.cupHold;
+  if (run.held > 0) {
+    if (run.cups > 0 && run.vy <= 0 && run.rocket === 0) { run.held = 0; run.cups--; run.cupsDrunk++; run.vy = T.cupUp; run.event = 'cup'; }
+    else run.held--;
+  }
+  // Leaning on speeds up at the grip; letting go, or leaning back, stops at the brake.
+  const want = steer * T.run, push = (want === 0 || want * run.vx < 0 ? T.brake : T.grip) * DT;
   run.vx = run.vx < want ? Math.min(want, run.vx + push) : Math.max(want, run.vx - push);
   run.x = wrap(run.x + run.vx * DT);
   const rodeRocket = run.rocket > 0;
@@ -208,7 +224,7 @@ export function stepHop(run: HopRun, steer: HopSteer, tap: boolean) {
       const row = run.rows[at];
       if (row.y > from || row.y <= run.y) continue;
       for (const spot of row.spots) {
-        if (spot.gone || Math.abs(hopAcross(run.x, hopSpotX(spot, run.step))) > spot.width / 2 + T.foot) continue;
+        if (spot.gone || Math.abs(hopAcross(run.x, hopSpotX(spot, run.step))) > spot.width / 2 + (row.y < T.footUntil ? T.footLow : T.foot)) continue;
         land(run, row, spot);
         break landing;
       }
@@ -255,7 +271,7 @@ export function hopAhead(run: HopRun, metres = 12): HopSight[] {
   return seen.sort((a, b) => a.up - b.up);
 }
 
-/** What the player did: each `[step, steer]` leans that way from that step on, and each tap drinks a cup on that step. */
+/** What the player did: each `[step, steer]` leans that way from that step on, and each tap presses the cup control on that step. */
 export interface HopInputs { steer: readonly (readonly [number, HopSteer])[]; taps: readonly number[] }
 
 /** Plays a whole climb from its inputs. Steps must rise in both lists. */
