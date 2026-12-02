@@ -271,7 +271,7 @@ export function hopAhead(run: HopRun, metres = 12): HopSight[] {
   return seen.sort((a, b) => a.up - b.up);
 }
 
-/** What the player did: each `[step, steer]` leans that way from that step on, and each tap drinks a cup on that step. */
+/** What the player did: each `[step, steer]` leans that way from that step on, and each tap presses the cup control on that step. */
 export interface HopInputs { steer: readonly (readonly [number, HopSteer])[]; taps: readonly number[] }
 
 /** Plays a whole climb from its inputs. Steps must rise in both lists. */

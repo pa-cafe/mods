@@ -51,6 +51,7 @@ export function playHop(canvas: HTMLCanvasElement, options: HopOptions = {}): Ho
   let look: HopLook = options.look && hopLooks.includes(options.look) ? options.look : 'dots';
   let seed = 0, run: HopRun = startHop(0), phase: 'ready' | 'climbing' | 'over' = 'ready';
   let steer: [number, HopSteer][] = [], taps: number[] = [], lean: HopSteer = 0, tap = false, whole = true;
+  let cupPressedAt = -1;
   let over: HopOver | null = null, overAt = 0, best = read(BEST);
   let last = 0, owed = 0, paused = false, frame = 0, touch = matchMedia('(pointer: coarse)').matches;
   const keys = new Set<string>(), pointers = new Map<number, number>();
@@ -59,7 +60,7 @@ export function playHop(canvas: HTMLCanvasElement, options: HopOptions = {}): Ho
 
   function fresh() {
     seed = (options.seed?.() ?? Math.floor(Math.random() * 4_294_967_296)) >>> 0;
-    run = startHop(seed); phase = 'ready'; steer = []; taps = []; lean = 0; tap = false; whole = true; over = null; owed = 0;
+    run = startHop(seed); phase = 'ready'; steer = []; taps = []; lean = 0; tap = false; whole = true; cupPressedAt = -1; over = null; owed = 0;
     view.reset();
     if (watching) { seed = watching.seed >>> 0; run = startHop(seed); phase = 'climbing'; turn = 0; sip = 0; }
   }
@@ -99,11 +100,14 @@ export function playHop(canvas: HTMLCanvasElement, options: HopOptions = {}): Ho
     }
     const want = leaning();
     if (want !== lean) { lean = want; if (steer.length < HOP_STEER_MAX) steer.push([run.step, lean]); else whole = false; }
-    // A tap counts only where the rules would take it, so a mashed key does not fill the record with taps that did nothing.
-    const drink = tap && run.cups > 0 && run.vy <= 0 && run.rocket === 0;
+    const drunk = run.cupsDrunk;
+    if (tap) cupPressedAt = run.step;
+    stepHop(run, lean, tap);
     tap = false;
-    if (drink) { if (taps.length < HOP_TAPS_MAX) taps.push(run.step); else whole = false; }
-    stepHop(run, lean, drink);
+    // Keep the press that the rules actually drank, not an expired press or the later sip step.
+    if (run.cupsDrunk > drunk) {
+      if (taps.length < HOP_TAPS_MAX) taps.push(cupPressedAt); else whole = false;
+    }
     view.feel(run, now);
     if (run.end) finish();
   }
