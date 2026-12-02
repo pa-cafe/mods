@@ -20,6 +20,8 @@ export function play({ seed, cast }, rules) {
     if (run.boost) return run.boost.left < T.boostWindow - 12;
     // A press does nothing while held or gliding: send none, the answer has a size limit.
     if (run.frozen || run.glide) return false;
+    // No reaction below can spend a cup or dive on these steps.
+    if (run.vy > 0 ? run.step < run.diveAt || run.y <= 4 : run.refills === 0) return false;
     const ahead = blastAhead(run, 40)[0], gap = ahead ? ahead.x - run.x : Infinity, near = gap < 12;
     const charged = run.caffeine >= T.caffeine;
     // A ban or a wall ahead: refill now if that clears its top and the current arc would not.
