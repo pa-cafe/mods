@@ -133,7 +133,10 @@ export function playHop(canvas: HTMLCanvasElement, options: HopOptions = {}): Ho
 
   const sideOf = (code: string) => code === 'ArrowLeft' || code === 'KeyA' ? 'left' : code === 'ArrowRight' || code === 'KeyD' ? 'right' : null;
   function keydown(event: KeyboardEvent) {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.defaultPrevented || paused || event.metaKey || event.ctrlKey || event.altKey) return;
+    // Keep the page shortcuts when nothing is focused, but don't steal native button or link activation.
+    const target = event.target;
+    if (target !== canvas && target !== document.body && target !== document.documentElement && target !== document && target !== window) return;
     const side = sideOf(event.code), cup = event.code === 'Space' || event.code === 'ArrowUp' || event.code === 'KeyW';
     if (!side && !cup && event.code !== 'Enter') return;
     event.preventDefault();
@@ -145,6 +148,7 @@ export function playHop(canvas: HTMLCanvasElement, options: HopOptions = {}): Ho
   function keyup(event: KeyboardEvent) { const side = sideOf(event.code); if (side) keys.delete(side); }
   function pointerdown(event: PointerEvent) {
     if (event.pointerType === 'touch') touch = true;
+    if (event.pointerType === 'mouse') canvas.focus({ preventScroll: true });
     event.preventDefault();
     if (press()) return;
     const box = canvas.getBoundingClientRect(), x = event.clientX - box.left, y = event.clientY - box.top, button = view.cupButton();
