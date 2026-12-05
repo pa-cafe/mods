@@ -9,7 +9,7 @@ const temps = ['hot', 'iced'] as const;
 /** Each liquid has a letter of its own, as a pour carries the amount as its number. */
 const pours: Readonly<Record<LiquidId, string>> = { water: 'w', milk: 'm', brew: 'b' };
 const bare = { open: 'o', dripper: 'd', shot: 's', rest: 'r', lid: 'l', toss: 'x', hand: 'h', change: 'e', clear: 'z', take: 'y', next: 'n' } as const;
-const counted = { art: 'a', bag: 'g', give: 'v', coin: 'k', tick: 't' } as const;
+const counted = { art: 'a', coin: 'k', tick: 't' } as const;
 
 /** The longest log the cafe takes, in characters: inside what a hand-in may weigh. A day of good play writes about a thousand. */
 export const TOGO_LOG_MAX = 32_000;
@@ -21,7 +21,6 @@ function letter(move: Move): string {
     case 'pump': return `p${syrupIds.indexOf(move.syrup)}`;
     case 'buy': return `u${upgradeIds.indexOf(move.upgrade)}`;
     case 'art': return `a${move.quality}`;
-    case 'bag': case 'give': return `${counted[move.action]}${move.index}`;
     case 'coin': return `k${move.value}`;
     case 'tick': return `t${move.steps}`;
     default: return bare[move.action];
@@ -63,7 +62,6 @@ function moveOf(key: string, number: number | null): Move | null {
   if (number === null) return null;
   switch (action) {
     case 'art': return number <= 2 ? { action, quality: number as 0 | 1 | 2 } : null;
-    case 'bag': case 'give': return { action, index: number };
     case 'coin': return { action, value: number };
     case 'tick': return { action, steps: number };
   }

@@ -17,9 +17,6 @@ const icons: Record<string, string> = {
   brew: `<path d='M3.5 6h10a3.5 3.5 0 0 1 3.5 3.5v3h-4.5V10.5h-9z' fill='#C9CED3'/><path d='M8.5 6V2.5M6 2.5h5'/>${drop(14.8, 14.5, '#2A1A12')}`,
   art: `<circle cx='12' cy='12' r='9.2' fill='#D9A77A'/><path d='M12 17.3c-4-2.8-5.5-4.6-5.5-6.6A2.700 2.700 0 0 1 12 9.2a2.700 2.700 0 0 1 5.5 1.5c0 2-1.5 3.8-5.5 6.6z' fill='#fff' stroke='none'/>`,
   lid: `<path d='M5.5 14.5c0-5 2.8-8 6.5-8s6.5 3 6.5 8z' fill='#fff'/><path d='M3 14.5h18v3.5H3z' fill='#fff'/><path d='M10.5 9.5h3'/>`,
-  guest: `<circle cx='12' cy='8' r='3.6' fill='#F6D9B8'/><path d='M4.5 21c.6-5 3.4-7.5 7.5-7.5s6.9 2.5 7.5 7.5z' fill='#FF8FA3'/>`,
-  online: `<rect x='6.5' y='2.5' width='11' height='19' rx='2.2' fill='#fff'/><path d='M10.5 18.5h3'/><path d='M9.5 7.5h5M9.5 10.5h5M9.5 13.5h3' stroke-width='1.3'/>`,
-  bag: `<path d='M5.5 9h13l-1 12.5h-11z' fill='#D9B98C'/><path d='M9 9V6.5a3 3 0 0 1 6 0V9'/><path d='M9.5 15.5l1.8 1.8 3.4-3.600' stroke='#2FA36B' stroke-width='2.2'/>`,
   toss: `<path d='M6 8.5h12l-1 13H7z' fill='#E7E2D6'/><path d='M4 8.5h16M9.5 8.5V5h5v3.5M10 12v6M14 12v6'/>`,
   // What the shop sells.
   awning: `<path d='M2.5 6.5h19l-1.5 5h-16z' fill='#FF8FA3'/><path d='M7.5 6.5l-1 5M12 6.5v5M16.5 6.5l1 5'/><path d='M5 11.5v9M19 11.5v9'/>`,
@@ -111,18 +108,6 @@ const css = `
 .ctg-verdict-pay { font-weight:900; }
 .ctg-verdict-note { font-size:12px; font-weight:800; color:var(--bean); }
 .ctg-says { white-space:pre-line; }
-.ctg-rail { display:flex; gap:8px; margin:-5px -5px 2px; padding:5px 5px 8px; overflow-x:auto; scrollbar-width:none; }
-.ctg-rail[hidden] { display:none; }
-.ctg-order { flex:1 1 0; min-width:74px; max-width:150px; min-height:44px; display:grid; grid-template-columns:auto 1fr; align-items:center; gap:0 6px; padding:4px 8px; border:3px solid var(--ink); border-radius:12px; background:#fff; color:var(--ink); font:inherit; font-size:14px; font-weight:900; text-align:left; box-shadow:0 3px 0 var(--ink); cursor:pointer; }
-.ctg-order .ctg-icon { grid-row:1 / span 2; width:26px; height:26px; }
-.ctg-order b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1.1; }
-.ctg-order .ctg-pips { justify-content:flex-start; }
-.ctg-order.online { background:#E4F5EC; }
-.ctg-order.full { background:#FFF3C9; }
-.ctg-order[aria-pressed="true"] { outline:3px solid var(--gold, #FFC83D); outline-offset:1px; transform:translateY(-1px); }
-.ctg-order.calling { animation:ctg-call .7s ease-in-out infinite alternate; }
-@keyframes ctg-call { from { box-shadow:0 3px 0 var(--ink); } to { box-shadow:0 3px 0 var(--ink), 0 0 0 5px rgba(224,87,47,.55); } }
-@media (prefers-reduced-motion: reduce) { .ctg-order.calling { animation:none; box-shadow:0 3px 0 var(--ink), 0 0 0 4px rgba(224,87,47,.7); } }
 @keyframes ctg-pop { from { opacity:0; transform:translateY(-6px) scale(.96); } to { opacity:1; transform:none; } }
 
 .ctg-bench { padding:6px; border:3px solid var(--ink); border-radius:18px; background:var(--cream); }

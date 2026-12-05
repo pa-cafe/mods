@@ -1,9 +1,9 @@
 // A barista who plays a whole game the plain way, for tests and tools: makes each order as asked, now and then a cup a
-// little over, pours a few at a time as a hand does, bags online orders, counts the change and buys what the till can pay
+// little over, pours a few at a time as a hand does, counts the change and buys what the till can pay
 // for. It never plays a page; it only says which moves to make, in the order a person might.
 import { drinkOf, type Order } from './drinks.ts';
 import { tape } from './log.ts';
-import { owed, startTogo, stepTogo, ticketsOf, togoTuning as T, wanting, type Move, type Shift } from './rules.ts';
+import { owed, startTogo, stepTogo, togoTuning as T, wanting, type Move, type Shift } from './rules.ts';
 import { upgradeIds, upgrades } from './upgrades.ts';
 
 /** A pour the way a hand pours it: a few at a time, with the clock running now and then. */
@@ -24,7 +24,7 @@ function made(order: Order, slop: number): Move[] {
 
 /**
  * A barista who plays a whole game through `step`, and so through the log: makes each order, now and then a cup a little
- * over, bags online orders, counts the change, buys what the till can pay for, and gives up after `days` days.
+ * over, counts the change, buys what the till can pay for, and gives up after `days` days.
  */
 export function season(seed: number, days: number, step: (move: Move) => Shift): Shift {
   let shift = startTogo(seed), cups = 0;
@@ -44,13 +44,11 @@ export function season(seed: number, days: number, step: (move: Move) => Shift):
       go(coin ? { action: 'coin', value: coin } : live.paying.given ? { action: 'change' } : { action: 'take' });
       continue;
     }
-    const front = live.line[0], here = front && front.waited >= 0, full = (index: number) => (live.trays[index]?.length ?? 0) === live.plan[index].orders.length;
-    if (here && live.plan[front.index].number && full(front.index)) { go({ action: 'give', index: front.index }); continue; }
-    const target = here && !live.plan[front.index].number ? front.index : ticketsOf(live).find(index => !full(index));
-    if (target === undefined) { go({ action: 'tick', steps: 1 }); continue; }
-    const order = wanting(live.plan[target], live.trays[target] ?? [])[0];
+    const front = live.line[0];
+    if (!front || front.waited < 0) { go({ action: 'tick', steps: 1 }); continue; }
+    const order = wanting(live.plan[front.index], live.trays[front.index] ?? [])[0];
     for (const move of making(order, ++cups % 5 === 0 ? 4 : 0)) go(move);
-    go(target === front?.index && here ? { action: 'hand' } : { action: 'bag', index: target });
+    go({ action: 'hand' });
     go({ action: 'tick', steps: 3 });
   }
   return shift;

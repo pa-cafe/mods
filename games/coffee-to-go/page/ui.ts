@@ -42,7 +42,7 @@ export interface Ui {
   cups: Map<Temp, HTMLButtonElement>; dripper: HTMLButtonElement; shot: HTMLButtonElement; pumps: Map<SyrupId, HTMLButtonElement>; pours: Map<LiquidId, HTMLButtonElement>;
   art: HTMLButtonElement; lid: HTMLButtonElement; toss: HTMLButtonElement; hand: HTMLButtonElement;
   /** Under the cup: the order as steps, or a line about the cup when nobody has ordered. */
-  ticket: HTMLElement; hint: HTMLElement; rail: HTMLElement;
+  ticket: HTMLElement; hint: HTMLElement;
   /** Beside the cup: how full it is against the bands it should stop in. */
   meter: HTMLElement; bands: HTMLElement[];
   /** Over the cup while a heart is being poured: a marker that swings, to be stopped in the middle. */
@@ -71,7 +71,7 @@ export function buildUi(root: HTMLElement): Ui {
   const bands = T.stages.map(() => h('i', { class: 'ctg-meter-band' }));
   const meter = h('div', { class: 'ctg-meter', 'aria-hidden': 'true', hidden: '' }, h('i', { class: 'ctg-meter-fill' }), ...bands);
   const swing = h('div', { class: 'ctg-swing', 'aria-hidden': 'true', hidden: '' }, h('i', { class: 'ctg-swing-zone' }), h('i', { class: 'ctg-swing-mark' }));
-  const hint = h('p', { class: 'ctg-hint' }), rail = h('div', { class: 'ctg-rail', role: 'group', hidden: '' });
+  const hint = h('p', { class: 'ctg-hint' });
   const scrim = h('div', { class: 'ctg-scrim', hidden: '' });
 
   const coins = new Map<number, HTMLButtonElement>(T.coins.map(value => [value, button('ctg-coin', String(value))]));
@@ -84,7 +84,6 @@ export function buildUi(root: HTMLElement): Ui {
     h('section', { class: 'ctg-window' }, view, hud, bubble, thanks, more, quiet, meter, swing, banner, verdict, h('div', { class: 'ctg-foot' }, hint, ticket), status),
     h('section', { class: 'ctg-bench' },
       h('div', { class: 'ctg-make' },
-        rail,
         group('ctg-cups', 'Cups', ...cups.values(), dripper),
         group('ctg-machine', 'Machine', shot, ...pumps.values()),
         group('ctg-pours', 'Pour', ...pours.values()),
@@ -94,7 +93,7 @@ export function buildUi(root: HTMLElement): Ui {
     fx,
     scrim);
   root.replaceChildren(frame);
-  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, rail, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim };
+  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim };
 }
 
 const weatherWord: Record<Weather, TextKey> = { sunny: 'Sunny', rain: 'Rain', dusk: 'Dusk' };
@@ -221,22 +220,6 @@ function stepChip(step: Step, locale: Locale) {
       return chip(t('Not asked for: {thing}', { thing }));
     }
   }
-}
-
-/** One order the bench can work on: the guest at the window, or an online order by its number. */
-export type RailEntry = { index: number; number: number; name: string; want: number; made: number; selected: boolean; calling: boolean };
-/** The orders in hand, above the bench: tap one to make its cups, and tap a full bag to give it to the rider at the window. */
-export function setRail(ui: Ui, entries: readonly RailEntry[]) {
-  ui.rail.hidden = entries.length === 0;
-  ui.rail.replaceChildren(...entries.map(entry => {
-    const full = entry.made >= entry.want, label = entry.number ? `#${entry.number}` : entry.name;
-    const node = button(`ctg-order${entry.number ? ' online' : ''}${full ? ' full' : ''}${entry.calling ? ' calling' : ''}`,
-      h('i', { class: `ctg-icon ctg-icon-${entry.number ? (full ? 'bag' : 'online') : 'guest'}`, 'aria-hidden': 'true' }), h('b', {}, label), pips(entry.want, entry.made));
-    node.dataset.index = String(entry.index);
-    node.setAttribute('aria-pressed', String(entry.selected));
-    node.setAttribute('aria-label', `${entry.number ? t('Online order {number}', { number: entry.number }) : label}, ${entry.made}/${entry.want}`);
-    return node;
-  }));
 }
 
 /** Under the cup: the order's steps, or one line when there is no order to show them for. */
