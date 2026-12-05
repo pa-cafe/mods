@@ -25,7 +25,7 @@ export interface Picture {
   bench(cup: Cup | null, pouring: LiquidId | null, leaning: boolean): void;
   /** The front guest took `cup` through the window, with the face their stars earned. They go off when they are out of the line. */
   served(key: string, stars: 0 | 1 | 2 | 3, cup: Cup): void;
-  /** The cup on the bench was set aside, in a carrier or a bag: it goes to the side of the bench, and not into the bin. */
+  /** The cup on the bench was set aside in the carrier: it goes to the side of the bench, and not into the bin. */
   kept(cup: Cup): void;
   /** How many cups wait in the carrier at the side of the bench. */
   shelf(carried: number): void;

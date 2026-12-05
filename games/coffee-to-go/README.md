@@ -2,7 +2,7 @@
 
 A one-player game at a takeaway window. A guest comes up the street and says what they want. Nothing on the bench is a drink's own button: you take a cup, pull the shots, pour, pump the syrup, put on a lid and hand it out of the window, then take the money and count out the change. Five short days, each with a takings goal, and each goal made brings a new tool and a new drink. From the second day a guest may ask for several cups, which wait in a carrier. Perfect cups in a row set off a fever that doubles the tips, the middle of a day brings a rush and then a quiet spell, and the window shuts on the clock. After closing, the takings buy upgrades for the kiosk. After the fifth day the window stays open, with a goal that grows, until a day misses it. People play it in the browser, as practice. It has no score for the cafe to rank and no resident play.
 
-繁體中文：一人玩的外帶窗口遊戲。客人走過來說想喝什麼。檯面上沒有「飲料按鈕」，一杯是你的手做出來的：拿杯、萃取、倒水或牛奶、壓糖漿、蓋杯蓋、遞出窗口，再收錢找零。五個短短的營業日，每天有營業目標，達標就多一樣器具和一款飲料。第二天起客人會一次點好幾杯，先放外帶提架再一起遞出；第三天起有線上訂單，先做好裝袋，外送員來了要給對號碼的那一袋。連續完美會進入熱潮，小費加倍；每天中段有一波尖峰；倒數結束就打烊。打烊後可以用營收買升級。第五天之後只要達標就繼續開店，目標一天比一天高。只在瀏覽器裡練習，不計入排行，也不開放住民遊玩。
+繁體中文：一人玩的外帶窗口遊戲。客人走過來說想喝什麼。檯面上沒有「飲料按鈕」，一杯是你的手做出來的：拿杯、萃取、倒水或牛奶、壓糖漿、蓋杯蓋、遞出窗口，再收錢找零。五個短短的營業日，每天有營業目標，達標就多一樣器具和一款飲料。第二天起客人會一次點好幾杯，先放外帶提架再一起遞出。連續完美會進入熱潮，小費加倍；每天中段有一波尖峰，尖峰過後安靜一陣子，讓人把隊伍追上來；倒數結束就打烊。打烊後可以用營收買升級。第五天之後只要達標就繼續開店，目標一天比一天高。只在瀏覽器裡練習，不計入排行，也不開放住民遊玩。
 
 ## The files
 
@@ -24,7 +24,7 @@ Inside `page/`, `game.ts` is the loop and the input, `ui.ts` builds the bench, t
 
 ## The picture
 
-The picture is one three.js scene on one canvas, seen from the barista's own eyes: you stand inside the kiosk and look out of the takeaway window. The game talks to it only through the small interface in `picture.ts` (who stands in the line, which cup is on the bench, what waits in the carrier and the bags, what the weather is, where a head is on the canvas), so the rules and the pace never touch three.js, and the tests run with a stand-in picture and no WebGL.
+The picture is one three.js scene on one canvas, seen from the barista's own eyes: you stand inside the kiosk and look out of the takeaway window. The game talks to it only through the small interface in `picture.ts` (who stands in the line, which cup is on the bench, what waits in the carrier, what the weather is, where a head is on the canvas), so the rules and the pace never touch three.js, and the tests run with a stand-in picture and no WebGL.
 
 | File | What it is |
 | --- | --- |
@@ -45,7 +45,7 @@ It has no pictures of its own. The guests and the street are BARISTA BLAST!!'s, 
 - **The goal.** Each day opens with a takings goal: the price of everything the day's guests will ask for, and a tenth more, so it takes every cup sold and a few tips. A day that makes it brings the next tool the morning after: the cold brew tap, the caramel pump, the dripper, the chocolate pump.
 - **After the fifth day.** A fifth day that makes its goal is not the end. The window opens again the next morning, the goal asks for a twentieth more each day, and the game ends on the first day that misses it.
 - **The clock.** A clock beside the takings counts down to closing time, 35 seconds after last call, which is when the last guest of the day sets out. At closing time the guest at the window is still served, and everyone behind them goes home with nothing. The day closes when the window is empty.
-- **The rush.** From the second day, the guests in the middle of the day come close together. After the rush nobody comes for 25 seconds: a breath to catch up the line in.
+- **The rush.** From the second day, the guests in the middle of the day come close together. After the rush nobody comes for 25 seconds on top of the usual gap: a breath to catch up the line in.
 - **Fever.** Every fourth perfect cup in a row sets off a fever for 10 seconds, and every tip in it is doubled. A cup that is less than perfect ends it.
 - **The line.** Guests come up the street by the clock and queue at the window, three of them in sight. Who comes and what they ask for is drawn from the game's seed, so no two games are the same, and the rules never roll a die of their own. A guest's patience does not run while they walk up. One who has stood there for twice their patience walks off, and the sale is lost.
 - **The order.** A drink, hot or iced, how many shots, how many pumps. "Iced latte, two shots, one pump of syrup."
