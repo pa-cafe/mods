@@ -3,6 +3,8 @@ import type { webcrypto } from 'node:crypto';
 export type Connection = { url: string; secret: string; cafe: string | null; house: string | null; connectedAt?: string };
 export const DEFAULT_ORIGIN: string;
 export const DISCONNECT_BODY: string;
+export function validateCafeOrigin(input: string): string;
+export function validateConnectionUrl(input: string, expectedOrigin?: string): string;
 export function connectionPath(env: NodeJS.ProcessEnv): string | null;
 export function readConnection(env?: NodeJS.ProcessEnv): Connection | null;
 export function saveConnection(env: NodeJS.ProcessEnv, connection: Omit<Connection, 'connectedAt'>): void;

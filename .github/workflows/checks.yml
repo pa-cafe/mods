@@ -23,4 +23,5 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      - run: node --test connectors/herdr/tests/
       - run: node --test connectors/herdr-desktop/tests/
