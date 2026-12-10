@@ -45,9 +45,11 @@ export const lookPackSchema = z.strictObject({
 });
 type LookPack = z.infer<typeof lookPackSchema>;
 
+const characterFile = z.string().regex(/^(?:[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.pacafe-character\.json$/, 'must be a relative .pacafe-character.json path');
+
 export const characterIndexSchema = z.strictObject({
   format: z.literal('pa-cafe-character-index'), version: z.literal(1),
-  characters: z.array(z.strictObject({ id: provenance.id, name: text(60), nameEn: text(60).optional(), page: z.number().int().nonnegative().optional(), file: z.string().regex(/^[\w./-]+\.pacafe-character\.json$/), bytes: z.number().int().positive() })),
+  characters: z.array(z.strictObject({ id: provenance.id, name: text(60), nameEn: text(60).optional(), page: z.number().int().nonnegative().optional(), file: characterFile, bytes: z.number().int().positive() })),
 });
 
 /** The pixel size a PNG data URL declares in its header, or null when it is not a PNG. */
