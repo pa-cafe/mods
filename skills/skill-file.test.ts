@@ -29,8 +29,60 @@ describe('where a skill is imported from', () => {
     expect(() => parseGithubSkill(repo, '')).toThrow(why);
   });
 
+  it('keeps valid branch names with slashes and dots, tags, and commit SHAs', () => {
+    expect(parseGithubSkill('acme/skills', 'brew', 'release/v1.0')).toEqual({ owner: 'acme', name: 'skills', path: 'brew', ref: 'release/v1.0' });
+    expect(parseGithubSkill('acme/skills', 'brew', 'feat/v1.2')).toEqual({ owner: 'acme', name: 'skills', path: 'brew', ref: 'feat/v1.2' });
+    expect(parseGithubSkill('acme/skills', 'brew', 'v1.2.3')).toEqual({ owner: 'acme', name: 'skills', path: 'brew', ref: 'v1.2.3' });
+    const sha = '0123456789abcdef0123456789abcdef01234567';
+    expect(parseGithubSkill('acme/skills', 'brew', sha)).toEqual({ owner: 'acme', name: 'skills', path: 'brew', ref: sha });
+  });
+
   it('turns away a folder that climbs out of the repo', () => {
     expect(() => parseGithubSkill('acme/skills', 'brew/../../secrets')).toThrow('skill folder path is not valid');
+  });
+
+  it.each([
+    ['traversal in ref', 'octocat/hello-world', 'skills/latte', '../../../other-owner/other-repo/commits/main'],
+    ['leading-dash flag in ref', 'octocat/hello-world', 'skills', '--upload-pack=inert'],
+    ['leading slash in ref', 'octocat/hello-world', 'skills', '/main'],
+    ['trailing slash in ref', 'octocat/hello-world', 'skills', 'main/'],
+    ['trailing dot in ref', 'octocat/hello-world', 'skills', 'main.'],
+    ['.lock suffix in ref', 'octocat/hello-world', 'skills', 'main.lock'],
+    ['empty ref', 'octocat/hello-world', 'skills', ''],
+    ['double slash in ref', 'octocat/hello-world', 'skills', 'release//v1'],
+    ['reflog syntax in ref', 'octocat/hello-world', 'skills', 'main@{0}'],
+    ['CRLF control characters in ref', 'octocat/hello-world', 'skills', 'main\r\ninert'],
+    ['whitespace in ref', 'octocat/hello-world', 'skills', 'main branch'],
+    ['percent-encoded ref', 'octocat/hello-world', 'skills', 'main%2fother'],
+    ['query or fragment in ref', 'octocat/hello-world', 'skills', 'main?foo=1#bar'],
+    ['backslash in ref', 'octocat/hello-world', 'skills', 'main\\other'],
+    ['dot segment in ref', 'octocat/hello-world', 'skills', 'release/./v1'],
+  ])('turns away %s', (_what, repo, path, ref) => {
+    expect(() => parseGithubSkill(repo, path, ref)).toThrow('git ref is not valid');
+  });
+
+  it.each([
+    ['percent-encoded dot segments in path', 'octocat/hello-world', 'skills/%2e%2e/secret', 'main'],
+    ['malformed percent-encoding in path', 'octocat/hello-world', 'skills/%ZZ/secret', 'main'],
+    ['query and fragment delimiters in path', 'octocat/hello-world', 'skills?ref=other#frag', 'main'],
+    ['query delimiter in path', 'octocat/hello-world', 'skills?ref=other', 'main'],
+    ['fragment delimiter in path', 'octocat/hello-world', 'skills#frag', 'main'],
+  ])('turns away %s', (_what, repo, path, ref) => {
+    expect(() => parseGithubSkill(repo, path, ref)).toThrow('skill folder path is not valid');
+  });
+
+  it.each([
+    ['percent-encoded treeRef', 'https://github.com/octocat/hello-world/tree/..%2f..%2fother/skills'],
+    ['percent-encoded dot segment in URL', 'https://github.com/octocat/hello-world/tree/main/%2e%2e/secret'],
+    ['percent-encoded backslash in URL', 'https://github.com/octocat/hello-world/tree/main/%5csecret'],
+    ['query string in URL', 'https://github.com/octocat/hello-world/tree/main/skills?ref=other'],
+    ['fragment in URL', 'https://github.com/octocat/hello-world/tree/main/skills#frag'],
+  ])('turns away %s', (_what, repo) => {
+    expect(() => parseGithubSkill(repo, '')).toThrow('GitHub link is not valid');
+  });
+
+  it('turns away combined invalid path and ref', () => {
+    expect(() => parseGithubSkill('octocat/hello-world', 'skills?ref=other#frag', '--upload-pack=inert')).toThrow();
   });
 });
 
