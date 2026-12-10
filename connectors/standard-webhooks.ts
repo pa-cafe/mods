@@ -20,11 +20,20 @@ function fromBase64(text: string): Bytes | null {
   }
 }
 
+const MAX_SIGNATURES = 5;
+const SIGNATURE_BYTES = 32;
+const MAX_SIGNATURE_B64_LEN = 64;
+
+const validId = (id: string) => id.length > 0 && !id.includes('.');
+const validTimestamp = (timestamp: string) => /^\d+$/.test(timestamp);
+
 /** Whether `timestamp` is whole seconds within `toleranceS` of `now` (milliseconds). */
 export const freshTimestamp = (timestamp: string, now: number, toleranceS: number) => /^\d{1,12}$/.test(timestamp) && Math.abs(now / 1000 - Number(timestamp)) <= toleranceS;
 
 /** The bytes that get signed: `{id}.{timestamp}.{body}`. */
 export function signedContent(id: string, timestamp: string, body: string | Bytes): Bytes {
+  if (!validId(id)) throw new Error('Standard Webhooks id must be non-empty and must not contain "."');
+  if (!validTimestamp(timestamp)) throw new Error('Standard Webhooks timestamp must contain only digits');
   const head = utf8(`${id}.${timestamp}.`), tail = utf8(body);
   const out = new Uint8Array(head.byteLength + tail.byteLength);
   out.set(head);
@@ -38,12 +47,23 @@ export const signStandardWebhook = async (key: Bytes, id: string, timestamp: str
 
 /** True when any `v1,` entry in the header was made with any of `keys`. Several keys let a secret be rotated. */
 export async function verifyStandardWebhook(keys: readonly Bytes[], id: string, timestamp: string, body: string | Bytes, header: string) {
+  if (!validId(id) || !validTimestamp(timestamp) || keys.length === 0) return false;
+  const given: Bytes[] = [];
+  let seen = 0;
+  for (const part of header.split(' ')) {
+    if (!part.startsWith('v1,')) continue;
+    if (++seen > MAX_SIGNATURES) break;
+    const encoded = part.slice(3);
+    if (encoded.length > MAX_SIGNATURE_B64_LEN) continue;
+    const bytes = fromBase64(encoded);
+    if (bytes && bytes.byteLength === SIGNATURE_BYTES) given.push(bytes);
+  }
+  if (given.length === 0) return false;
   const content = signedContent(id, timestamp, body);
-  const given = header.split(' ').flatMap((part) => {
-    const bytes = part.startsWith('v1,') ? fromBase64(part.slice(3)) : null;
-    return bytes ? [bytes] : [];
-  });
   // WebCrypto's verify compares in constant time.
-  for (const key of keys) for (const signature of given) if (await crypto.subtle.verify('HMAC', await hmacKey(key, 'verify'), signature, content)) return true;
+  for (const key of keys) {
+    const cryptoKey = await hmacKey(key, 'verify');
+    for (const signature of given) if (await crypto.subtle.verify('HMAC', cryptoKey, signature, content)) return true;
+  }
   return false;
 }
