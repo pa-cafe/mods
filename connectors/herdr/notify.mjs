@@ -6,7 +6,7 @@ import { mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, sta
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { readConnection, signDelivery } from './link.mjs';
+import { readConnection, signDelivery, validateConnectionUrl } from './link.mjs';
 
 const execFile = promisify(execFileCallback);
 const STATUSES = new Set(['idle', 'working', 'blocked', 'done', 'unknown']);
@@ -54,6 +54,8 @@ export async function notifyHerdrEvent(input, dependencies) {
   const event = parseEvent(input);
   if (!event) return { sent: false, reason: 'invalid_event' };
   if (!dependencies.socketPath || !dependencies.stateDir || !dependencies.endpoint || !dependencies.secret) return { sent: false, reason: 'missing_config' };
+  let endpoint;
+  try { endpoint = validateConnectionUrl(dependencies.endpoint); } catch { return { sent: false, reason: 'missing_config' }; }
   const first = await snapshot(event, dependencies.readAgent);
   if (!first.agent) return { sent: false, reason: first.reason };
   const candidate = first.agent, status = event.agent_status;
@@ -86,8 +88,9 @@ export async function notifyHerdrEvent(input, dependencies) {
   const signature = signDelivery(dependencies.secret, deliveryId, timestamp, body);
   if (!signature) { releaseDelivery(claims, claimKey, owner); return { sent: false, reason: 'missing_config' }; }
   try {
-    const response = await (dependencies.fetcher ?? fetch)(dependencies.endpoint, {
+    const response = await (dependencies.fetcher ?? fetch)(endpoint, {
       method: 'POST',
+      redirect: 'error',
       headers: { 'content-type': 'application/json', 'webhook-id': deliveryId, 'webhook-timestamp': timestamp, 'webhook-signature': `v1,${signature}` },
       body,
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
