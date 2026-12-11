@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { signDelivery } from './herdr/link.mjs';
 import { freshTimestamp, signStandardWebhook, signedContent, verifyStandardWebhook } from './standard-webhooks.ts';
 
 const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+
+afterEach(() => vi.restoreAllMocks());
 
 describe('Standard Webhooks deliveries', () => {
   it('signs the way the published Standard Webhooks example does', async () => {
@@ -46,5 +48,71 @@ describe('Standard Webhooks deliveries', () => {
     const secret = `whsec_${btoa(String.fromCharCode(...new Uint8Array(32).fill(3)))}`;
     const signature = signDelivery(secret, 'delivery-1', '1700000000', '{"type":"pane.agent_status_changed"}');
     expect(await verifyStandardWebhook([new Uint8Array(32).fill(3)], 'delivery-1', '1700000000', '{"type":"pane.agent_status_changed"}', `v1,${signature}`)).toBe(true);
+  });
+
+  it('rejects dot-shifted or empty ids and non-digit timestamps', async () => {
+    const key1 = new Uint8Array(32).fill(7);
+    const sig = await signStandardWebhook(key1, 'msg_1', '1000000000', '1799999999.hello');
+    const importSpy = vi.spyOn(crypto.subtle, 'importKey');
+    const verifySpy = vi.spyOn(crypto.subtle, 'verify');
+
+    expect(await verifyStandardWebhook([key1], 'msg_1.1000000000', '1799999999', 'hello', `v1,${sig}`)).toBe(false);
+    expect(await verifyStandardWebhook([key1], '', '1700000000', 'hello', `v1,${sig}`)).toBe(false);
+    for (const badTimestamp of ['', '10.5', '-5', 'abc', '100.200']) {
+      expect(await verifyStandardWebhook([key1], 'msg_1', badTimestamp, 'hello', `v1,${sig}`)).toBe(false);
+    }
+    expect(importSpy).not.toHaveBeenCalled();
+    expect(verifySpy).not.toHaveBeenCalled();
+
+    expect(() => signedContent('msg_1.2', '100', 'body')).toThrow();
+    expect(() => signedContent('', '100', 'body')).toThrow();
+    expect(() => signedContent('msg_1', '10.5', 'body')).toThrow();
+    await expect(signStandardWebhook(key1, 'msg_1.2', '100', 'body')).rejects.toThrow();
+  });
+
+  it('ignores non-32-byte v1 signatures without importing keys', async () => {
+    const key1 = new Uint8Array(32).fill(7), key2 = new Uint8Array(32).fill(9);
+    const importSpy = vi.spyOn(crypto.subtle, 'importKey');
+    const verifySpy = vi.spyOn(crypto.subtle, 'verify');
+
+    const short = `v1,${btoa(String.fromCharCode(...new Uint8Array(16).fill(1)))}`;
+    const long = `v1,${btoa(String.fromCharCode(...new Uint8Array(33).fill(1)))}`;
+    const flooded = Array(200).fill('v1,AA==').join(' ');
+
+    expect(await verifyStandardWebhook([key1, key2], 'msg_1', '1700000000', 'hello', `${short} ${long}`)).toBe(false);
+    expect(await verifyStandardWebhook([key1, key2], 'msg_1', '1700000000', 'hello', flooded)).toBe(false);
+    expect(importSpy).not.toHaveBeenCalled();
+    expect(verifySpy).not.toHaveBeenCalled();
+  });
+
+  it('bounds candidate v1 signatures and imports each key at most once', async () => {
+    const key1 = new Uint8Array(32).fill(7), key2 = new Uint8Array(32).fill(9);
+    const valid = await signStandardWebhook(key2, 'msg_1', '1700000000', 'hello');
+    const wrong = btoa(String.fromCharCode(...new Uint8Array(32).fill(1)));
+
+    const importSpy = vi.spyOn(crypto.subtle, 'importKey');
+    const verifySpy = vi.spyOn(crypto.subtle, 'verify');
+
+    const flooded32 = Array(200).fill(`v1,${wrong}`).join(' ');
+    expect(await verifyStandardWebhook([key1, key2], 'msg_1', '1700000000', 'hello', flooded32)).toBe(false);
+    expect(importSpy).toHaveBeenCalledTimes(2);
+    expect(verifySpy).toHaveBeenCalledTimes(5 * 2);
+
+    // A valid signature past the 5-entry cap is ignored, while one within the cap succeeds.
+    const beyondCap = [...Array(5).fill(`v1,${wrong}`), `v1,${valid}`].join(' ');
+    const withinCap = [...Array(4).fill(`v1,${wrong}`), `v1,${valid}`].join(' ');
+    expect(await verifyStandardWebhook([key1, key2], 'msg_1', '1700000000', 'hello', beyondCap)).toBe(false);
+    expect(await verifyStandardWebhook([key1, key2], 'msg_1', '1700000000', 'hello', withinCap)).toBe(true);
+  });
+
+  it('ignores non-v1 tokens before applying the candidate cap and skips key import when none match', async () => {
+    const key = new Uint8Array(32).fill(7);
+    const valid = await signStandardWebhook(key, 'msg_1', '1700000000', 'hello');
+    const mixed = [...Array(10).fill('v2,ignored'), `v1,${valid}`].join(' ');
+    expect(await verifyStandardWebhook([key], 'msg_1', '1700000000', 'hello', mixed)).toBe(true);
+
+    const importSpy = vi.spyOn(crypto.subtle, 'importKey');
+    expect(await verifyStandardWebhook([key], 'msg_1', '1700000000', 'hello', 'v2,ignored v3,also-ignored')).toBe(false);
+    expect(importSpy).not.toHaveBeenCalled();
   });
 });
