@@ -65,10 +65,33 @@ describe('a look pack file', () => {
 });
 
 describe('a character index', () => {
-  it('lists the character files a repo offers', () => {
-    const index = { format: 'pa-cafe-character-index', version: 1, characters: [{ id: 'claude', name: 'Claude 娘', nameEn: 'Claude girl', page: 2, file: 'packs/claude.pacafe-character.json', bytes: 4704142 }] };
-    expect(characterIndexSchema.parse(index)).toEqual(index);
-    expect(characterIndexSchema.safeParse({ ...index, characters: [{ ...index.characters[0], file: '../../etc/passwd' }] }).success).toBe(false);
+  const index = (file = 'packs/claude.pacafe-character.json') => ({
+    format: 'pa-cafe-character-index',
+    version: 1,
+    characters: [{ id: 'claude', name: 'Claude 娘', nameEn: 'Claude girl', page: 2, file, bytes: 4704142 }],
+  });
+
+  it.each([
+    'claude.pacafe-character.json',
+    'packs/claude.pacafe-character.json',
+    'v1.2/claude.v2.pacafe-character.json',
+  ])('lists valid relative character file %s', (file) => {
+    const raw = index(file);
+    expect(characterIndexSchema.parse(raw)).toEqual(raw);
+  });
+
+  it.each([
+    '../../etc/passwd',
+    '../../outside.pacafe-character.json',
+    'packs/../../outside.pacafe-character.json',
+    './claude.pacafe-character.json',
+    'packs/./claude.pacafe-character.json',
+    '/outside.pacafe-character.json',
+    'packs//claude.pacafe-character.json',
+    '//example.invalid/x.pacafe-character.json',
+    '.pacafe-character.json',
+  ])('rejects unsafe character file path %s', (file) => {
+    expect(characterIndexSchema.safeParse(index(file)).success).toBe(false);
   });
 });
 
