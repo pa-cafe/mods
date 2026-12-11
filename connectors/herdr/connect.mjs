@@ -5,7 +5,7 @@ import { accessSync, constants, mkdirSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_ORIGIN, deviceKey, openHandover, readConnection, revokeConnection, saveConnection } from './link.mjs';
+import { DEFAULT_ORIGIN, deviceKey, openHandover, readConnection, revokeConnection, saveConnection, validateCafeOrigin, validateConnectionUrl } from './link.mjs';
 
 const zh = /^zh/i.test(process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || '');
 const say = (en, tw) => zh ? tw : en;
@@ -22,7 +22,7 @@ function notify(title, body) {
 }
 
 async function post(origin, path, body) {
-  const response = await fetch(`${origin}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
+  const response = await fetch(`${origin}${path}`, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
   const data = await response.json().catch(() => ({}));
   if (response.status === 503 && data?.error?.code === 'VERSION_SKEW') return { retry: true };
   if (!response.ok) throw new Error(data?.error?.message ?? `HTTP ${response.status}`);
@@ -52,8 +52,8 @@ function checkConfigDir(env) {
   accessSync(dir, constants.W_OK);
 }
 
-async function connect(env = process.env) {
-  const origin = (env.PACAFE_ORIGIN || DEFAULT_ORIGIN).replace(/\/+$/, '');
+export async function connect(env = process.env) {
+  const origin = validateCafeOrigin(env.PACAFE_ORIGIN || DEFAULT_ORIGIN);
   checkConfigDir(env);
   const existing = readConnection(env);
   console.log(bold('PA Cafe × Herdr'));
@@ -80,7 +80,8 @@ async function connect(env = process.env) {
     if (polled.retry || polled.status === 'pending') continue;
     if (polled.status === 'approved') {
       const handover = await openHandover(key.privateKey, polled.sealed);
-      const connection = { url: handover.url, secret: handover.secret, cafe: handover.cafe, house: handover.house };
+      const url = validateConnectionUrl(handover?.url, origin);
+      const connection = { url, secret: handover.secret, cafe: handover.cafe, house: handover.house };
       saveConnection(env, connection);
       if (existing?.house && existing.url !== connection.url && !await revokeConnection(existing)) console.log(say(`Could not remove the previous Herdr source from ${existing.cafe ?? 'the old cafe'}. Remove it in that cafe's settings.`, `沒能移除「${existing.cafe ?? '舊小屋'}」裡原本的 Herdr 來源，請到那間小屋的設定移除。`));
       console.log('');
