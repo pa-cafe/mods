@@ -13,6 +13,25 @@ export const PACK_FILE_MAX = 256 * 1024;
 /** or when it holds more files than this. */
 export const PACK_FILES_MAX = 500;
 
+const gitRefAllowed = /^[A-Za-z0-9._/+@-]{1,120}$/;
+
+function isValidGitRef(value: string): boolean {
+  if (!gitRefAllowed.test(value) || value === '@') return false;
+  if (value.startsWith('-') || value.startsWith('/') || value.endsWith('/') || value.endsWith('.') || value.endsWith('.lock')) return false;
+  if (value.includes('..') || value.includes('//') || value.includes('@{') || /\p{Cc}/u.test(value)) return false;
+  return value.split('/').every(part => part.length > 0 && part !== '.' && part !== '..' && !part.startsWith('.') && !part.endsWith('.') && !part.endsWith('.lock'));
+}
+
+function isInvalidFolderSegment(part: string): boolean {
+  if (part === '.' || part === '..' || /[%?#\\\p{Cc}]/u.test(part)) return true;
+  try {
+    const decoded = decodeURIComponent(part);
+    return decoded === '.' || decoded === '..' || decoded.includes('/') || decoded.includes('\\');
+  } catch {
+    return true;
+  }
+}
+
 /** Reads `owner/name`, or a github.com link to a repo, a folder or a SKILL.md, into the repo, folder and ref to import. */
 export function parseGithubSkill(repo: string, path: string, ref?: string): { owner: string; name: string; path: string; ref: string | undefined } {
   let owner: string, name: string, treePath = '', treeRef: string | undefined;
@@ -20,6 +39,12 @@ export function parseGithubSkill(repo: string, path: string, ref?: string): { ow
   if (/^https?:\/\//i.test(text)) {
     let url: URL; try { url = new URL(text); } catch { throw new Error('That is not a GitHub address'); }
     if (url.protocol !== 'https:' || !/^(www\.)?github\.com$/i.test(url.hostname)) throw new Error('Only github.com repos can be imported');
+    if (url.search || url.hash || /[?#]/.test(text)) throw new Error('The GitHub link is not valid');
+    const pathStart = text.indexOf('/', text.indexOf('://') + 3);
+    const rawPath = pathStart === -1 ? '' : text.slice(pathStart);
+    if (/%(2e|2f|5c)/i.test(rawPath) || /%(2e|2f|5c)/i.test(url.pathname) || rawPath.split('/').some(part => part === '.' || part === '..')) {
+      throw new Error('The GitHub link is not valid');
+    }
     const parts = url.pathname.split('/').filter(Boolean);
     if (parts.length < 2) throw new Error('Use owner/name or a link to a repo');
     [owner, name] = parts; name = name.replace(/\.git$/, '');
@@ -33,8 +58,11 @@ export function parseGithubSkill(repo: string, path: string, ref?: string): { ow
   if (!segment.test(owner) || !segment.test(name) || owner === '.' || owner === '..' || name === '.' || name === '..') throw new Error('That repo name has characters GitHub does not allow');
   const folder = (path || treePath).split('/').filter(Boolean);
   if (folder.at(-1)?.toLowerCase() === 'skill.md') folder.pop();
-  if (folder.some(part => part === '.' || part === '..' || /[\\\p{Cc}]/u.test(part))) throw new Error('The skill folder path is not valid');
-  return { owner, name, path: folder.join('/'), ref: ref ?? treeRef };
+  if (folder.some(isInvalidFolderSegment)) throw new Error('The skill folder path is not valid');
+  if (treeRef !== undefined && !isValidGitRef(treeRef)) throw new Error('The git ref is not valid');
+  const resolvedRef = ref ?? treeRef;
+  if (resolvedRef !== undefined && !isValidGitRef(resolvedRef)) throw new Error('The git ref is not valid');
+  return { owner, name, path: folder.join('/'), ref: resolvedRef };
 }
 
 /** The front matter of a SKILL.md. `fields` holds every key the block gave, as text. */
