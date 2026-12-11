@@ -234,3 +234,59 @@ chmod +x "$7/release/$name"
   assert.equal(f.install(['--with-usage'], { ...windows, PA_CARGO_FAIL: '1' }).status, 1);
   assert.equal(f.read(winScanner), '#!/bin/sh\n');
 });
+
+test('installer prints self-contained open-desktop.mjs recovery commands that work after temporary checkout is removed', { skip: process.platform === 'win32' }, t => {
+  const f = fixture(t);
+  copyFileSync(new URL('../pacafe-desktop/open-desktop.mjs', import.meta.url), path.join(f.mod, 'open-desktop.mjs'));
+  f.commit('add open-desktop helper');
+
+  // Case 1: Herdr Desktop is missing during install (no herdr-app on PATH)
+  const noHerdrBin = path.join(f.root, 'no-herdr-bin');
+  mkdirSync(noHerdrBin);
+  const minimalTools = ['git', 'tar', 'grep', 'mktemp', 'uname', 'dirname', 'mkdir', 'rm', 'mv', 'rmdir', 'node'];
+  for (const tool of minimalTools) {
+    const executable = f.checked(f.call('/bin/bash', ['-c', 'command -v "$1"', 'bash', tool]));
+    symlinkSync(executable, path.join(noHerdrBin, tool));
+  }
+  const missingResult = f.install([], { PATH: noHerdrBin });
+  assert.equal(missingResult.status, 0, missingResult.stderr);
+  assert.equal(missingResult.stdout.includes('./install.sh --show'), false);
+  assert.match(missingResult.stdout, /PA Cafe Settings/);
+  assert.match(missingResult.stdout, /open-desktop\.mjs/);
+
+  // Case 2: One-paste install where Herdr Desktop fails to auto-open, then $tmp is deleted
+  const callsLog = path.join(f.root, 'herdr-recovery-calls');
+  writeFileSync(path.join(f.bin, 'herdr-app'), `#!/bin/bash
+set -eu
+if [[ "$1" == check ]]; then
+  exit 0
+fi
+if [[ "$1" == status ]]; then
+  if [[ "\${PA_FAIL_OPEN-0}" == 1 ]]; then
+    exit 1
+  fi
+  printf '{"overlays":[]}\\n'
+  exit 0
+fi
+printf '%s\\n' "$*" >> "${callsLog}"
+printf '{}\\n'
+`, { mode: 0o700 });
+
+  const openFail = f.install(['--open'], { PA_FAIL_OPEN: '1' });
+  assert.equal(openFail.status, 0);
+  assert.equal(openFail.stderr.includes('./install.sh --show'), false);
+  assert.match(openFail.stderr, /PA Cafe Settings/);
+  const match = openFail.stderr.match(/or run: (node .+)$/m);
+  assert.ok(match, `Expected self-contained recovery command in stderr:\n${openFail.stderr}`);
+  const recoveryCmd = match[1];
+  assert.match(recoveryCmd, /mods\/pacafe-desktop\/open-desktop\.mjs/);
+
+  // Remove the source checkout to simulate ephemeral one-paste $tmp cleanup
+  rmSync(f.repo, { recursive: true, force: true });
+
+  // Execute the printed recovery command after $tmp is gone and Herdr is available
+  const recovered = f.call('/bin/bash', ['-c', recoveryCmd], { cwd: f.root, env: { ...f.env, PA_FAIL_OPEN: '0' } });
+  assert.equal(recovered.status, 0, recovered.stderr);
+  assert.match(f.read(callsLog), /do mod\.open \{"name":"pacafe-desktop"\}/);
+});
+

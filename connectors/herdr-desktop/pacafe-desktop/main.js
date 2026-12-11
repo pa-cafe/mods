@@ -5,6 +5,7 @@ import { DispatchBridge } from './bridge.js';
 import { placeInMain, terminalFor, verifyWorkspace } from './core.js';
 import { liveBinding } from './session.js';
 import { changePermissionChoices, dispatchProfileLimit, editablePermissions, permissionSelected, planPermissions } from './dispatch-permissions.js';
+import { onboardingState } from './onboarding.js';
 import { receiverTabCommand } from './receiver-tab.js';
 
 /** @param {string} value @returns {`#${string}`} */
@@ -136,7 +137,7 @@ export default class PACafeDesktop extends View {
     return true;
   }
 
-  permissionPicker(bridge) {
+  permissionPicker(bridge, onboarding) {
     const t = theme();
     const options = bridge.permissionOptions();
     const saved = editablePermissions(bridge.permissions, options.spaces);
@@ -148,6 +149,7 @@ export default class PACafeDesktop extends View {
     const preview = planPermissions(selection, bridge.profiles, options.discovered);
     const disabled = !bridge.connection || !bridge.catalog || bridge.busy;
     const dirty = JSON.stringify(preview.permissions) !== JSON.stringify(saved) || preview.added.length > 0 || preview.removed.length > 0;
+    const activeMenu = this.permissionOpen === undefined && onboarding?.showAgentCallout ? 'agents' : this.permissionOpen;
     const change = (kind, keys, enabled, cx) => {
       if (disabled) return;
       const current = this.permissionDraft.selection;
@@ -156,7 +158,7 @@ export default class PACafeDesktop extends View {
       cx.notify();
     };
     const list = (heading, kind, choices, empty) => {
-      const isOpen = this.permissionOpen === kind;
+      const isOpen = activeMenu === kind;
       const selected = choices.filter(row => permissionSelected(selection, kind, row.key));
       const allSpaces = kind === 'spaces' && selected.length > 0 && selection.excludedSpaces.length === 0;
       const control = name => Button.new(`permission-${kind}-${name}`);
@@ -192,6 +194,10 @@ export default class PACafeDesktop extends View {
       .child(h_flex().items_center().child(div().font_semibold().text_size(15).flex_1().child('派工權限'))
         .child(button('refresh', '重新整理', cx => this.action(cx, bridge => bridge.refresh()))))
       .when(!bridge.connection, section => section.child(div().text_color(hex(t.muted)).child('請先配對。')))
+      .when(Boolean(onboarding?.showAgentCallout), section => section.child(v_flex().w_full().gap(4).p(8).rounded(6)
+        .border_1().border_color(hex(t.working)).bg(hex(t.raised))
+        .child(div().w_full().whitespace_normal().text_size(12).text_color(hex(t.working))
+          .child('尚未開放任何 Agent，手機目前無法派工。請在下方勾選至少一個 Agent，再點擊「套用權限」。'))))
       .child(list('允許使用的 Spaces', 'spaces', options.spaces, bridge.catalog ? '沒有可用的 Space。' : '正在查詢 Spaces…'))
       .child(list('允許使用的 Agents', 'agents', options.agents, '沒有可用的 Agent。'))
       .child(div().w_full().whitespace_normal().text_color(hex(t.muted))
@@ -204,6 +210,153 @@ export default class PACafeDesktop extends View {
           .bg(hex(disabled || !dirty ? t.surface : t.raised))
           .on_click((_event, cx) => this.action(cx, bridge => bridge.applyPermissions(preview.permissions, preview.fingerprint)))
           .child('套用權限'))));
+  }
+
+  onboardingCard(bridge, onboarding) {
+    const t = theme();
+    if (onboarding.ready) {
+      return h_flex().w_full().items_center().justify_between().gap(8).px(10).py(8).rounded(8)
+        .border_1().border_color(hex(t.border)).bg(hex(t.raised))
+        .child(h_flex().items_center().gap(6)
+          .child(div().text_color(hex(t.done)).font_semibold().child('✓'))
+          .child(div().font_semibold().child('已完成設定，手機可以派工')))
+        .child(div().min_w(0).truncate().text_size(12).text_color(hex(t.muted)).child(onboarding.readySummary));
+    }
+    const activeMenu = this.permissionOpen === undefined && onboarding.showAgentCallout ? 'agents' : this.permissionOpen;
+    const renderAction = step => {
+      if (step.action === 'create-local-space') {
+        return Button.new('create-local-space').disabled(this.creatingSpace).px(10).py(6).rounded(6)
+          .bg(hex(t.raised)).hover(style => style.bg(hex(t.hover)))
+          .on_click((_event, cx) => cx.spawn(cx => this.createLocalSpace(cx)))
+          .child(step.actionLabel);
+      }
+      if (step.action === 'start-receiver') {
+        return button('start-receiver', step.actionLabel, cx => this.startReceiver(cx));
+      }
+      if (step.action === 'pair') {
+        const disabled = !bridge.target || Boolean(this.editingTarget) || bridge.busy;
+        return Button.new('onboarding-pair').disabled(disabled).px(10).py(6).rounded(6)
+          .bg(hex(disabled ? t.surface : t.raised)).hover(style => style.bg(hex(t.hover)))
+          .on_click((_event, cx) => this.action(cx, bridge => bridge.pair()))
+          .child(step.actionLabel);
+      }
+      if (step.action === 'open-approval') {
+        return button('onboarding-approval', step.actionLabel, cx => this.action(cx, bridge => bridge.openApproval()));
+      }
+      if (step.action === 'open-agents' && activeMenu !== 'agents') {
+        return button('onboarding-open-agents', step.actionLabel, cx => { this.permissionOpen = 'agents'; cx.notify(); });
+      }
+      return null;
+    };
+    const card = v_flex().w_full().gap(8).p(12).rounded(8).border_1().border_color(hex(t.border)).bg(hex(t.raised))
+      .child(div().font_semibold().text_size(14).child(`完成設定以開始派工 (${onboarding.completedCount}/${onboarding.totalSteps})`));
+    for (const step of onboarding.steps) {
+      const isActive = onboarding.activeStep?.id === step.id;
+      if (step.done) {
+        card.child(h_flex().w_full().items_center().justify_between().gap(8).px(8).py(6).rounded(6)
+          .border_1().border_color(hex(t.border)).bg(hex(t.surface))
+          .child(h_flex().items_center().gap(6)
+            .child(div().text_color(hex(t.done)).font_semibold().child('✓'))
+            .child(div().child(step.title)))
+          .child(div().min_w(0).truncate().text_size(12).text_color(hex(t.muted)).child(step.status)));
+      } else if (isActive) {
+        const actionButton = renderAction(step);
+        card.child(v_flex().w_full().gap(6).px(10).py(8).rounded(6)
+          .border_1().border_color(hex(t.working)).bg(hex(t.surface))
+          .child(h_flex().w_full().items_center().justify_between().gap(8)
+            .child(h_flex().items_center().gap(6)
+              .child(div().text_color(hex(t.working)).font_semibold().child('●'))
+              .child(div().font_semibold().text_color(hex(t.working)).child(step.title)))
+            .when(Boolean(actionButton), row => row.child(actionButton)))
+          .child(div().w_full().whitespace_normal().text_size(12).text_color(hex(t.muted)).child(step.status)));
+      } else {
+        card.child(h_flex().w_full().items_center().justify_between().gap(8).px(8).py(6).rounded(6)
+          .border_1().border_color(hex(t.border)).bg(hex(t.surface))
+          .child(h_flex().items_center().gap(6)
+            .child(div().text_color(hex(t.dim)).child('○'))
+            .child(div().text_color(hex(t.muted)).child(step.title)))
+          .child(div().min_w(0).truncate().text_size(12).text_color(hex(t.muted)).child('等候前一步驟')));
+      }
+    }
+    return card;
+  }
+
+  connectionSection(bridge, targetNames, onboarding) {
+    const t = theme();
+    const title = (text, size = 15) => div().font_semibold().text_size(size).child(text);
+    const step2Active = onboarding.activeStep?.id === 'pairing';
+    const section = v_flex().w_full().gap(8)
+      .child(v_flex().gap(6)
+        .child(title('連線目標', 14))
+        .child(div().text_color(hex(t.muted)).child(bridge.target ? `${targetNames[bridge.target.kind]} · ${bridge.target.origin}` : '正在讀取小屋網址…'))
+        .when(Boolean(bridge.target && !bridge.pairing && !bridge.connection && !this.editingTarget), row =>
+          row.child(button('edit-target', '變更網址', cx => {
+            this.targetInput.set_value(bridge.target.origin);
+            this.editingTarget = true;
+            cx.notify();
+            this.targetInput.focus();
+          })))
+        .when(Boolean(this.editingTarget), row => row.child(h_flex().gap(8).items_center()
+          .child(Input.new(this.targetInput).flex_1())
+          .child(button('save-target', '儲存', cx => {
+            const value = this.targetInput.value();
+            this.action(cx, async bridge => {
+              await bridge.saveTarget(value);
+              if (!this.closed) this.editingTarget = false;
+            });
+          }))
+          .child(button('cancel-target', '取消', cx => { this.editingTarget = false; cx.notify(); })))));
+    if (bridge.connection) {
+      section.child(h_flex().gap(8).items_center()
+        .child(div().flex_1().child(`Paired with ${bridge.connection.cafe}`))
+        .child(button('disconnect', 'Disconnect', cx => this.action(cx, bridge => bridge.disconnect()))));
+    } else {
+      if (!step2Active) {
+        section.child(h_flex().gap(8).items_center()
+          .child(div().flex_1().child(bridge.pairing ? `Approval code: ${bridge.pairing.userCode}` : 'Pair with your cafe to dispatch tasks from the phone.'))
+          .child(bridge.pairing ? button('approval', '前往小屋核准', cx => this.action(cx, bridge => bridge.openApproval()))
+            : bridge.target && !this.editingTarget ? button('pair', '取得配對碼', cx => this.action(cx, bridge => bridge.pair())) : div()));
+      }
+      if (bridge.pairing) {
+        section.child(h_flex().items_center().gap(8)
+          .child(div().flex_1().truncate().text_color(hex(t.muted)).child(bridge.pairing.verificationUrl))
+          .child(button('cancel-pairing', 'Cancel', cx => this.action(cx, bridge => bridge.cancelPairing()))));
+      }
+    }
+    return section;
+  }
+
+  optionalFeaturesSection(bridge) {
+    if (!bridge.connection) return null;
+    const t = theme();
+    const isMac = herdrWindow()?.platform === 'macos';
+    const isOpen = Boolean(this.optionalOpen);
+    const label = isMac ? '選用功能（保持待命、Tokscale 用量預覽）' : '選用功能（Tokscale 用量預覽）';
+    return v_flex().w_full().gap(8).p(8).rounded(8).border_1().border_color(hex(t.border))
+      .child(Button.new('toggle-optional-features').w_full().px(4).py(4).rounded(6)
+        .hover(style => style.bg(hex(t.hover)))
+        .accessibility_label(label)
+        .on_click((_event, cx) => { this.optionalOpen = !isOpen; cx.notify(); })
+        .child(h_flex().w_full().items_center().justify_between().gap(8)
+          .child(div().text_color(hex(t.muted)).child(label))
+          .child(div().text_color(hex(t.muted)).child(isOpen ? '⌃' : '›'))))
+      .when(isOpen, panel => panel.child(v_flex().w_full().gap(10).px(4).py(4)
+        .when(isMac, mac => mac.child(h_flex().gap(8).items_center()
+          .child(div().flex_1().whitespace_normal().child('接電時保持待命。螢幕可關閉，不會喚醒已休眠的 Mac。'))
+          .child(button('keep-awake', bridge.keepAwake ? '關閉待命' : '保持待命', cx => this.action(cx, async bridge => {
+            bridge.keepAwake = !bridge.keepAwake;
+            await bridge.save();
+            bridge.wakeMac();
+          })))))
+        .child(v_flex().w_full().min_w(0).gap(6)
+          .child(div().font_semibold().text_size(14).child('Tokscale 用量（預覽）'))
+          .child(div().w_full().whitespace_normal().text_color(hex(t.muted)).child('預覽完全在本機。只有按下上傳，且確認 Tokscale 登入屬於這間小屋的屋主，才會送出用量彙總和已有的額度讀數。不傳對話。'))
+          .child(!bridge.connection.usageHelperAvailable ? div().w_full().whitespace_normal().child('尚未安裝用量工具。若要啟用，請用安裝指令加上 --with-usage。')
+            : bridge.usageBusy ? div().child('正在處理 Tokscale…') : h_flex().gap(8)
+            .child(button('preview-usage', '在本機預覽', () => { void bridge.syncUsage('preview'); }))
+            .child(button('upload-usage', '上傳至配對小屋', () => { void bridge.syncUsage('upload'); })))
+          .when(Boolean(bridge.usageResult), usage => usage.child(div().w_full().whitespace_normal().child(
+            `歷史：${usageMessages[bridge.usageResult?.history] ?? usageMessages.unavailable}。額度：${usageMessages[bridge.usageResult?.quota] ?? usageMessages.unavailable}。${typeof bridge.usageResult?.days === 'number' ? `（本機：${bridge.usageResult.days} 天，${bridge.usageResult.accounts} 個額度帳號）` : ''}`))))));
   }
 
   // Brings the terminal of a first-run check forward so the barista can answer it.
@@ -291,7 +444,6 @@ export default class PACafeDesktop extends View {
     const home = appHome();
     const result = await exec('node', [`${home}/mods/pacafe-desktop/open-desktop.mjs`, 'consume', home], { timeout: 1500 }).catch(() => null);
     if (this.closed || result?.code !== 0 || result.stdout !== 'true') return;
-    this.bootstrap = true;
     await this.revealRequestedTab(cx);
   }
 
@@ -422,69 +574,38 @@ export default class PACafeDesktop extends View {
     if (!this.overlay || !bridge?.ready) {
       return root.child(div().child(bridge?.pollError ?? '正在讀取 PA Cafe 設定…'));
     }
-    root.child(h_flex().items_center().gap(8)
-      .child(div().flex_1().text_color(hex(activeBridge?.pollError ? t.blocked : t.muted)).child(this.receiverStatus()))
-      .when(!activeBridge, row => row.child(button('start-receiver', '開啟 PA Cafe 分頁', cx => this.startReceiver(cx)))));
-    if (this.receiverError && !activeBridge) root.child(v_flex().gap(6)
-      .child(div().text_color(hex(t.blocked)).child(this.receiverError))
-      .when(this.bootstrap && !spaces().some(space => space.machine === null), column => column
-        .child(Button.new('create-local-space').disabled(this.creatingSpace).px(10).py(6).rounded(6).bg(hex(t.raised))
-          .on_click((_event, cx) => cx.spawn(cx => this.createLocalSpace(cx))).child('選擇資料夾並開啟 PA Cafe'))));
     const targetNames = { official: '正式小屋', local: '本機測試', custom: '自訂小屋' };
-    root.child(v_flex().gap(6)
-      .child(title('連線目標'))
-      .child(div().text_color(hex(t.muted)).child(bridge.target ? `${targetNames[bridge.target.kind]} · ${bridge.target.origin}` : '正在讀取小屋網址…'))
-      .when(Boolean(bridge.target && !bridge.pairing && !bridge.connection && !this.editingTarget), row =>
-        row.child(button('edit-target', '變更網址', cx => {
-          this.targetInput.set_value(bridge.target.origin);
-          this.editingTarget = true;
-          cx.notify();
-          this.targetInput.focus();
-        })))
-      .when(Boolean(this.editingTarget), row => row.child(h_flex().gap(8).items_center()
-        .child(Input.new(this.targetInput).flex_1())
-        .child(button('save-target', '儲存', cx => {
-          const value = this.targetInput.value();
-          this.action(cx, async bridge => {
-            await bridge.saveTarget(value);
-            if (!this.closed) this.editingTarget = false;
-          });
-        }))
-        .child(button('cancel-target', '取消', cx => { this.editingTarget = false; cx.notify(); })))));
-    root.child(h_flex().gap(8).items_center()
-      .child(div().flex_1().child(bridge.connection ? `Paired with ${bridge.connection.cafe}` : bridge.pairing ? `Approval code: ${bridge.pairing.userCode}` : 'Pair with your cafe to dispatch tasks from the phone.'))
-      .child(bridge.connection ? button('disconnect', 'Disconnect', cx => this.action(cx, bridge => bridge.disconnect()))
-        : bridge.pairing ? button('approval', '前往小屋核准', cx => this.action(cx, bridge => bridge.openApproval()))
-        : bridge.target && !this.editingTarget ? button('pair', '取得配對碼', cx => this.action(cx, bridge => bridge.pair())) : div()));
-    if (bridge.pairing) root.child(h_flex().items_center().gap(8)
-      .child(div().flex_1().text_color(hex(t.muted)).child(bridge.pairing.verificationUrl))
-      .child(button('cancel-pairing', 'Cancel', cx => this.action(cx, bridge => bridge.cancelPairing()))));
+    const onboarding = onboardingState({
+      spaces: spaces(),
+      receiverActive: Boolean(activeBridge),
+      receiverStatus: this.receiverStatus(),
+      connection: bridge.connection,
+      pairing: bridge.pairing,
+      target: bridge.target,
+      targetNames,
+      permissions: bridge.permissions,
+    });
+    root.child(this.onboardingCard(bridge, onboarding));
+    if (this.receiverError && !activeBridge) {
+      root.child(div().w_full().whitespace_normal().text_color(hex(t.blocked)).child(this.receiverError));
+    }
     const message = this.openError || bridge.actionError || bridge.pollError;
-    if (message) root.child(div().text_color(hex(t.blocked)).child(message));
+    if (message) root.child(div().w_full().whitespace_normal().text_color(hex(t.blocked)).child(message));
     if (bridge.busy) root.child(div().text_color(hex(t.muted)).child('Updating PA Cafe…'));
     const attention = bridge.connection && this.firstRunAttention(bridge);
     if (attention) root.child(attention);
 
-    if (bridge.connection && herdrWindow()?.platform === 'macos') root.child(h_flex().gap(8).items_center()
-      .child(div().flex_1().child('接電時保持待命。螢幕可關閉，不會喚醒已休眠的 Mac。'))
-      .child(button('keep-awake', bridge.keepAwake ? '關閉待命' : '保持待命', cx => this.action(cx, async bridge => {
-        bridge.keepAwake = !bridge.keepAwake;
-        await bridge.save();
-        bridge.wakeMac();
-      }))));
-    if (bridge.connection) root.child(v_flex().w_full().min_w_0().gap(6)
-      .child(title('Tokscale 用量（預覽）', 14))
-      .child(div().w_full().whitespace_normal().child('預覽完全在本機。只有按下上傳，且確認 Tokscale 登入屬於這間小屋的屋主，才會送出用量彙總和已有的額度讀數。不傳對話。'))
-      .child(!bridge.connection.usageHelperAvailable ? div().w_full().whitespace_normal().child('尚未安裝用量工具。若要啟用，請用安裝指令加上 --with-usage。')
-        : bridge.usageBusy ? div().child('正在處理 Tokscale…') : h_flex().gap(8)
-        .child(button('preview-usage', '在本機預覽', () => { void bridge.syncUsage('preview'); }))
-        .child(button('upload-usage', '上傳至配對小屋', () => { void bridge.syncUsage('upload'); })))
-      .when(Boolean(bridge.usageResult), panel => panel.child(div().w_full().whitespace_normal().child(
-        `歷史：${usageMessages[bridge.usageResult?.history] ?? usageMessages.unavailable}。額度：${usageMessages[bridge.usageResult?.quota] ?? usageMessages.unavailable}。${typeof bridge.usageResult?.days === 'number' ? `（本機：${bridge.usageResult.days} 天，${bridge.usageResult.accounts} 個額度帳號）` : ''}`))));
-
-    root.child(this.permissionPicker(bridge));
-    const firstRun = bridge.connection && this.firstRunSection(bridge);
-    if (firstRun) root.child(firstRun);
+    if (!bridge.connection) {
+      root.child(this.connectionSection(bridge, targetNames, onboarding));
+      root.child(this.permissionPicker(bridge, onboarding));
+    } else {
+      root.child(this.permissionPicker(bridge, onboarding));
+      const optional = this.optionalFeaturesSection(bridge);
+      if (optional) root.child(optional);
+      const firstRun = this.firstRunSection(bridge);
+      if (firstRun) root.child(firstRun);
+      root.child(this.connectionSection(bridge, targetNames, onboarding));
+    }
 
     const visibleSessions = bridge.sessions.filter(session => session.prompt && bridge.usable(session.profile) && !['ended', 'unavailable', 'launch-failed'].includes(bridge.taskStatus.get(session.task)));
     if (visibleSessions.length) root.child(title('等待手動開始'));

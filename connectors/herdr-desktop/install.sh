@@ -252,16 +252,29 @@ if [[ -d "$target" ]]; then
 fi
 mv "$staged/pacafe-desktop" "$target"
 
+quote_arg() {
+  local sq="'"
+  local escaped="'\\''"
+  printf "'%s'" "${1//"$sq"/$escaped}"
+}
+helper_path=$(native_path "$target/open-desktop.mjs")
+app_home_path=$(native_path "$app_home")
+if [[ -n "$herdr" ]]; then
+  recovery_cmd="node $(quote_arg "$helper_path") open $(quote_arg "$app_home_path") $(quote_arg "$(native_path "$herdr")")"
+else
+  recovery_cmd="node $(quote_arg "$helper_path") open $(quote_arg "$app_home_path") \"\$(command -v herdr-app)\""
+fi
+
 printf 'Installed PA Cafe %s\n  %s\n' "$revision" "$target"
 if [[ -n "$backup" ]]; then printf 'Previous bundle: %s/pacafe-desktop\n' "$backup"; fi
 if "$open_tab" && [[ -n "$herdr" ]]; then
   if show_tab; then
     printf 'Opening PA Cafe in Herdr Desktop. If there is no local Space, follow the prompt in PA Cafe Settings.\n'
   else
-    warn 'The mod was installed, but the PA Cafe tab could not open. Try ./install.sh --show after opening Herdr.'
+    warn "The mod was installed, but the PA Cafe tab could not open. Open Herdr Desktop and choose \"PA Cafe Settings\" from the command palette, or run: $recovery_cmd"
   fi
 elif [[ -n "$herdr" ]]; then
-  printf 'Run ./install.sh --show to open the PA Cafe tab.\n'
+  printf 'Open "PA Cafe Settings" from Herdr'\''s command palette, or run:\n  %s\n' "$recovery_cmd"
 else
-  printf 'Install Herdr Desktop, then run ./install.sh --show to open the PA Cafe tab.\n'
+  printf 'Install Herdr Desktop, then open "PA Cafe Settings" from Herdr'\''s command palette, or run:\n  %s\n' "$recovery_cmd"
 fi
