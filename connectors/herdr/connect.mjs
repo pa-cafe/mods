@@ -5,16 +5,85 @@ import { accessSync, constants, mkdirSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_ORIGIN, deviceKey, openHandover, readConnection, revokeConnection, saveConnection, validateCafeOrigin, validateConnectionUrl } from './link.mjs';
+import { DEFAULT_ORIGIN, deviceKey, openHandover, readConnection, revokeConnection, saveConnection, validateConnectionUrl } from './link.mjs';
 
 const zh = /^zh/i.test(process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || '');
 const say = (en, tw) => zh ? tw : en;
 const bold = text => process.stdout.isTTY ? `\x1b[1m${text}\x1b[0m` : text;
 
-function openBrowser(url) {
-  if (process.env.PACAFE_NO_BROWSER) return;
-  const [command, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
-  execFile(command, args, () => undefined);
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+const USER_CODE_PATTERN = /^[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+const SHELL_META_OR_WHITESPACE = /[\s&|^<>`"';\\]/;
+
+function isLoopbackHost(hostname) {
+  return LOOPBACK_HOSTS.has(hostname.toLowerCase());
+}
+
+function hasUnsafeUrlChars(value) {
+  if (SHELL_META_OR_WHITESPACE.test(value)) return true;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function isAllowedScheme(url) {
+  return url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost(url.hostname));
+}
+
+export function validateOrigin(input) {
+  if (input instanceof URL) return validateOrigin(input.href);
+  if (typeof input !== 'string' || !input || hasUnsafeUrlChars(input)) throw new Error('Invalid cafe origin');
+  const trimmed = input.replace(/\/+$/, '');
+  if (!trimmed) throw new Error('Invalid cafe origin');
+  let url;
+  try { url = new URL(trimmed); } catch { throw new Error('Invalid cafe origin'); }
+  if (!isAllowedScheme(url) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error('Invalid cafe origin');
+  }
+  return url;
+}
+
+export function validateVerificationUrl(rawUrl, originInput, userCode) {
+  const baseOrigin = validateOrigin(originInput);
+  let parsed;
+  if (rawUrl == null || rawUrl === '') {
+    if (typeof userCode !== 'string' || !USER_CODE_PATTERN.test(userCode)) {
+      throw new Error('Invalid verification URL');
+    }
+    parsed = new URL(`/?herdr=${userCode}`, baseOrigin);
+  } else {
+    if (typeof rawUrl !== 'string' || hasUnsafeUrlChars(rawUrl)) {
+      throw new Error('Invalid verification URL');
+    }
+    try { parsed = new URL(rawUrl, baseOrigin); } catch { throw new Error('Invalid verification URL'); }
+  }
+  if (!isAllowedScheme(parsed) || parsed.origin !== baseOrigin.origin || parsed.username || parsed.password || hasUnsafeUrlChars(parsed.href)) {
+    throw new Error('Invalid verification URL');
+  }
+  return parsed.href;
+}
+
+export function browserLaunchCommand(url, platform = process.platform) {
+  const raw = url instanceof URL ? url.href : url;
+  if (typeof raw !== 'string' || !raw || hasUnsafeUrlChars(raw)) throw new Error('Invalid browser URL');
+  let parsed;
+  try { parsed = new URL(raw); } catch { throw new Error('Invalid browser URL'); }
+  if (!isAllowedScheme(parsed) || parsed.username || parsed.password || hasUnsafeUrlChars(parsed.href)) {
+    throw new Error('Invalid browser URL');
+  }
+  const href = parsed.href;
+  if (platform === 'darwin') return ['open', [href]];
+  if (platform === 'win32') return ['rundll32.exe', ['url.dll,FileProtocolHandler', href]];
+  return ['xdg-open', [href]];
+}
+
+export function openBrowser(url, { env = process.env, platform = process.platform, runner = execFile } = {}) {
+  if (env.PACAFE_NO_BROWSER) return false;
+  const [command, args] = browserLaunchCommand(url, platform);
+  runner(command, args, { shell: false }, () => undefined);
+  return true;
 }
 
 function notify(title, body) {
@@ -53,7 +122,8 @@ function checkConfigDir(env) {
 }
 
 export async function connect(env = process.env) {
-  const origin = validateCafeOrigin(env.PACAFE_ORIGIN || DEFAULT_ORIGIN);
+  const baseOrigin = validateOrigin(env.PACAFE_ORIGIN || DEFAULT_ORIGIN);
+  const origin = baseOrigin.origin;
   checkConfigDir(env);
   const existing = readConnection(env);
   console.log(bold('PA Cafe × Herdr'));
@@ -64,14 +134,15 @@ export async function connect(env = process.env) {
     started = await post(origin, '/api/herdr/link', { label: hostname().slice(0, 60), publicKey: key.publicKey });
     if (started.retry) await new Promise(done => setTimeout(done, 5000));
   }
+  const verificationUrl = validateVerificationUrl(started.verificationUrl, baseOrigin, started.userCode);
   console.log('');
   console.log(say('Approve this code in your cafe:', '到小屋同意這組代碼：'));
   console.log('');
   console.log(`    ${bold(started.userCode)}`);
   console.log('');
-  console.log(say('Opening', '正在打開'), started.verificationUrl);
+  console.log(say('Opening', '正在打開'), verificationUrl);
   console.log(say('(If the browser does not open, visit the address above.)', '（瀏覽器沒打開的話，自己前往上面的網址。）'));
-  openBrowser(started.verificationUrl);
+  openBrowser(verificationUrl, { env });
   const deadline = started.expiresAt;
   while (Date.now() < deadline) {
     await new Promise(done => setTimeout(done, (started.interval ?? 3) * 1000));
