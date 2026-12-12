@@ -85,6 +85,8 @@ async function fixture(t) {
     capture: () => JSON.parse(readFileSync(spool, 'utf8')),
     age: ms => { const reply = JSON.parse(readFileSync(spool, 'utf8')); writeFileSync(spool, JSON.stringify({ ...reply, time: reply.time - ms })); },
     upload: (turn, binding = target.terminal) => run(helper, ['reply-upload', home, url, JSON.stringify({ ...target, terminal: binding, turn })]),
+    requestHelp: (turn, binding = target.terminal) => run(helper, ['request', home, url,
+      JSON.stringify({ op: 'request-help', task: session.task, session: session.id, terminal: binding, turn, toAgent: 'another-resident', text: 'unsupported input' })]),
   };
 }
 
@@ -198,4 +200,16 @@ test('a capture without a known turn stays private with a numbered cafe and stil
   assert.deepEqual(await f.upload(), { retry: false });
   assert.equal(f.cafe.seen[0].text, '沒有輪次');
   assert.equal('turn' in f.cafe.seen[0], false);
+});
+
+test('native assistance is sent only for the live, finished turn and carries no recipient or text', { skip: process.platform === 'win32' }, async t => {
+  const f = await fixture(t);
+  f.terminal('working', 2);
+  assert.equal((await f.requestHelp(2)).status, 409);
+  f.terminal('done', 3);
+  assert.equal((await f.requestHelp(2)).status, 409);
+  assert.equal((await f.requestHelp(3, 'ta1:123:789')).status, 409);
+  assert.deepEqual(f.cafe.seen, []);
+  assert.deepEqual(await f.requestHelp(3), { status: 200, body: { ok: true } });
+  assert.deepEqual(f.cafe.seen, [{ op: 'request-help', task: sessionId, session: sessionId, terminal: 'ta1:123:456', turn: 3 }]);
 });

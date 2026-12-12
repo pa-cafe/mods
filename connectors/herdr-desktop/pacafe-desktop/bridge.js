@@ -57,6 +57,9 @@ export class DispatchBridge {
   viewing = false;
   replyUploads = new Map();
   replyTurns = new Map();
+  assistance = [];
+  assistanceSent = new Map();
+  assistanceNotice = '';
   reportedTerminalSignatures = new Map();
   placementAttempts = new Map();
   agentSessionChecks = new Map();
@@ -358,6 +361,9 @@ export class DispatchBridge {
     this.viewing = false;
     this.taskStatus.clear();
     this.replyTurns.clear();
+    this.assistance = [];
+    this.assistanceSent.clear();
+    this.assistanceNotice = '';
     this.reportedTerminalSignatures.clear();
     this.placementAttempts.clear();
     this.replyUploads.clear();
@@ -575,6 +581,7 @@ export class DispatchBridge {
     this.lastSettledSignature = learnedTurnReports &&
       reports.some(report => report.status === 'turn-finished' && report.terminal) ? undefined : settledSignature;
     this.reportedTerminalSignatures = terminalSignatures;
+    this.updateAssistance(result.assistance, reports, reportTurns);
 
     const finished = new Set(reports.filter(report => report.status === 'turn-finished').map(report => report.session));
     for (const [session, entry] of this.replyUploads) {
@@ -784,6 +791,34 @@ export class DispatchBridge {
     if (!profile) return null;
     const { id, address, task, command } = session;
     return { profile, session: { id, address, task, command } };
+  }
+
+  updateAssistance(offers, reports, turns) {
+    const choices = new Map();
+    const finished = reports.filter(row => row.status === 'turn-finished');
+    const sessions = new Set(this.sessions.map(row => row.id));
+    for (const id of this.assistanceSent.keys()) if (!sessions.has(id)) this.assistanceSent.delete(id);
+    for (const offer of Array.isArray(offers) ? offers.slice(0, 100) : []) {
+      if (!uuid(offer?.task) || !uuid(offer.session) || !Number.isSafeInteger(offer.turn) || offer.turn < 1 ||
+          turns.get(offer.session) !== offer.turn || this.assistanceSent.get(offer.session) === offer.turn) continue;
+      const target = this.targetFor(offer, finished);
+      if (target) choices.set(offer.task, { task: offer.task, session: offer.session, terminal: offer.terminal, turn: offer.turn,
+        workspace: target.profile.workspace });
+    }
+    this.assistance = [...choices.values()];
+  }
+
+  async requestHelp({ task, session, terminal, turn }) {
+    const connection = this.connection;
+    this.assistanceNotice = '';
+    const available = this.assistance.some(row => row.task === task && row.session === session && row.terminal === terminal && row.turn === turn);
+    if (!available || !connection || this.closed) throw new Error('這一輪已無法送出求助。');
+    const result = await this.post({ op: 'request-help', task, session, terminal, turn }, connection);
+    if (this.closed || this.connection !== connection) return;
+    if (result?.ok !== true) throw new Error('這一輪已無法送出求助。');
+    this.assistanceSent.set(session, turn);
+    this.assistance = this.assistance.filter(row => row.task !== task);
+    this.assistanceNotice = `工作 ${task.slice(-8)} 的求助已送到小屋，等負責住民查看。`;
   }
 
   async sendHistory(connection, target, view) {

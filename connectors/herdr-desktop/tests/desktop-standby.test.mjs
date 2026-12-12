@@ -536,6 +536,40 @@ test('adds a reply turn only when the paired cafe requests it', async () => {
   assert.equal(uploads[1].terminal, 'remote/t1:41:1234');
 });
 
+test('offers help only for a matching finished task and hides the action after the cafe queues it', async () => {
+  const bridge = fixture();
+  const task = '12345678-1234-4234-9234-123456789abc';
+  const id = '12345678-1234-4234-9234-123456789def';
+  const terminal = 'remote/t1:41:1234';
+  const offer = { task, session: id, terminal, turn: 7 };
+  bridge.usable = () => ({ ...profile, workspace: 'Approved space' });
+  bridge.sessions = [{ ...session, task, id }];
+  native.live = [{ ...boundTurn(7), labels: { 'pacafe.task': task, 'pacafe.session': id, 'pacafe.profile': profile.id } }];
+  const requests = [];
+  let accepted = false;
+  bridge.post = async op => {
+    if (op.op === 'sync') return { turnReports: true, assistance: [null, { ...offer, task: id }, { ...offer, turn: 8 }, offer] };
+    requests.push(op);
+    return accepted ? { ok: true } : null;
+  };
+  await bridge.sync();
+  assert.deepEqual(bridge.assistance, [{ ...offer, workspace: 'Approved space' }]);
+  assert.deepEqual(requests, []);
+  await assert.rejects(bridge.requestHelp({ ...offer, turn: 8 }));
+  assert.deepEqual(requests, []);
+  await assert.rejects(bridge.requestHelp(bridge.assistance[0]));
+  assert.equal(bridge.assistanceNotice, '');
+  assert.deepEqual(bridge.assistance, [{ ...offer, workspace: 'Approved space' }]);
+  accepted = true;
+  await bridge.requestHelp(bridge.assistance[0]);
+  assert.deepEqual(requests, [{ op: 'request-help', ...offer }, { op: 'request-help', ...offer }]);
+  assert.match(bridge.assistanceNotice, /已送到小屋/);
+  await bridge.sync();
+  assert.deepEqual(bridge.assistance, []);
+  await assert.rejects(bridge.requestHelp(offer));
+  assert.equal(requests.length, 2);
+});
+
 test('does not transmit counters after receiving no capability or without a valid terminal binding', async () => {
   const bridge = fixture();
   const posts = [];

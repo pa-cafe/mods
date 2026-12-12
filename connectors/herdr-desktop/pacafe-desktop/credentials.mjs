@@ -687,6 +687,18 @@ switch (action) {
     const value = connection(read('connection.json'));
     if (!value || value.url !== args[0]) { emit({ status: 403, body: null }); break; }
     const op = JSON.parse(args[1]);
+    if (op.op === 'request-help') {
+      const { terminal, turn } = op;
+      const state = read('dispatch.json');
+      const session = state?.sessions?.find(row => row.id === op.session && row.task === op.task);
+      const profile = session && state.profiles?.find(row => row.id === session.profile);
+      const live = profile && Number.isSafeInteger(turn) && turn > 0 &&
+        await liveTerminal(value, { profile, session, terminal }).catch(() => null);
+      const status = typeof live?.status === 'string' ? live.status : live?.status?.state;
+      if (status !== 'done' || live.turn !== turn) { emit({ status: 409, body: null }); break; }
+      emit(await post(value.url, { op: 'request-help', task: session.task, session: session.id, terminal, turn }, value.secret));
+      break;
+    }
     if (!['sync', 'claim', 'disconnect'].includes(op.op)) throw new Error('Invalid device request');
     if (op.op === 'sync' && Array.isArray(op.reports)) op.reports = await withPrompts(value, op.reports);
     emit(await post(value.url, op, value.secret));
