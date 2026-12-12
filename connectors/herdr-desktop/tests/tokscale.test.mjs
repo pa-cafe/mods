@@ -3,15 +3,15 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { historyEnvelope, observedQuota, sameOriginToken, stableDevice, syncTokscale } from '../pacafe-desktop/tokscale.mjs';
+import { historyEnvelope, observedQuota, stableDevice, syncTokscale } from '../pacafe-desktop/tokscale.mjs';
 
 const origin = 'https://fixture.example';
 const house = 'fixture-house';
-const token = 'tt_' + 'A'.repeat(43);
+const paired = { url: origin + '/api/herdr/desktop/device/00000000-0000-0000-0000-000000000001', house, secret: 'hdd_' + 'A'.repeat(43) };
 const now = 1_790_000_000_000;
 const day = { date: '2026-09-20', totals: { tokens: 7, cost: 0, messages: 1, costIsComplete: false },
   clients: [{ client: 'codex', modelId: 'model-fixture', providerId: 'openai', tokens: { input: 5, output: 2, cacheRead: 0, cacheWrite: 0, reasoning: 0 }, cost: 0, messages: 1 }] };
-const graph = { meta: { generatedAt: new Date(now).toISOString(), version: '4.20.1' }, contributions: [day] };
+const graph = { meta: { generatedAt: new Date(now).toISOString(), version: '4.25.0' }, contributions: [day] };
 const quota = { timestamp: now / 1000, data: [{ provider: 'Codex', email: 'do-not-send@example.test',
   account: { id: 'account-abcd', label: 'Do not send' }, metrics: [{ label: '5h', remaining_percent: 30,
     used_percent: 70, resets_at: '2026-09-21T00:00:00Z', remaining_label: 'private' }] }] };
@@ -22,13 +22,16 @@ async function fixture(t, extra = {}) {
   const config = join(home, '.config', 'tokscale');
   await mkdir(join(config, 'cache'), { recursive: true });
   const save = (file, body) => writeFile(join(config, file), JSON.stringify(body));
-  await save('credentials.json', { apiUrl: origin, token, username: 'Synthetic username' });
+  let source, sharing = { enabled: false, quota: false, revision: 0 };
   await save('device.json', { id: 'existing_device', name: 'Do not send' });
   await save('settings.json', { scanner: { bucketTimezone: 'Asia/Taipei' }, autosubmit: { enabled: false } });
   await save('cache/subscription-usage-cache.json', quota);
   const calls = [];
   const semaphore = { locked: false };
-  const opts = { env: { TOKSCALE_CONFIG_DIR: config, HOME: home }, home, house, lockFile: join(home, 'upload.lock'), now: () => now,
+  const opts = { env: { TOKSCALE_CONFIG_DIR: config, HOME: home }, home, paired,
+    readSource: () => source, saveSource: value => { source = value; },
+    readSharing: () => sharing, saveSharing: value => { sharing = { ...value, revision: sharing.revision + 1 }; },
+    lockFile: join(home, 'upload.lock'), now: () => now,
     lock: async () => {
       if (semaphore.locked) return { error: 'busy' };
       semaphore.locked = true;
@@ -37,35 +40,12 @@ async function fixture(t, extra = {}) {
     scan: async scanner => { assert.equal(scanner.bucketTimezone, 'Asia/Taipei'); return graph; },
     request: async (url, init) => {
       calls.push({ url, init });
-      const reply = url.pathname === '/api/auth/token' ? { ok: true, houseMatched: true, user: { username: 'Synthetic' } }
-        : url.pathname === '/api/quota' ? { pools: 1 } : { submissionId: 'fixture-submission' };
+      const reply = url.endsWith('/usage/check') ? { version: 1, houseMatched: true }
+        : url.endsWith('/usage/quota') ? { pools: 1 } : { submissionId: 'fixture-submission' };
       return Response.json(reply);
     }, ...extra };
-  return { opts, calls, save, config, semaphore };
+  return { opts, calls, save, config, semaphore, run: (mode, more = {}) => syncTokscale(origin, { ...opts, mode, ...more }) };
 }
-
-test('default preview uses no network nor login and only returns counts', async t => {
-  const f = await fixture(t);
-  await rm(join(f.config, 'credentials.json'));
-  assert.deepEqual(await syncTokscale(origin, f.opts), { history: 'preview', quota: 'preview', days: 1, accounts: 1 });
-  assert.deepEqual(f.calls, []);
-});
-
-test('explicit upload preserves the existing owner/device partition and scoped payloads', async t => {
-  const f = await fixture(t);
-  const before = await readFile(join(f.config, 'settings.json'), 'utf8');
-  assert.deepEqual(await syncTokscale(origin, { ...f.opts, mode: 'upload' }), { history: 'sent', quota: 'sent' });
-  assert.deepEqual(f.calls.map(({ url, init }) => [url.pathname, init.method]), [['/api/auth/token', 'GET'], ['/api/submit', 'POST'], ['/api/quota', 'POST']]);
-  assert.equal(f.calls[0].url.searchParams.get('house'), house);
-  assert.ok(f.calls.every(({ url, init }) => url.origin === origin && init.redirect === 'error' && init.headers.Authorization === 'Bearer ' + token));
-  const sent = JSON.parse(f.calls[1].init.body);
-  assert.deepEqual(sent, { ...graph, device: { id: 'existing_device' } });
-  const observed = JSON.parse(f.calls[2].init.body);
-  assert.equal(observed.timestamp, quota.timestamp);
-  assert.deepEqual(observed.data, [{ provider: 'Codex', account: { id: 'account-abcd' },
-    metrics: [{ label: '5h', used_percent: 70, remaining_percent: 30, resets_at: '2026-09-21T00:00:00Z' }] }]);
-  assert.equal(await readFile(join(f.config, 'settings.json'), 'utf8'), before);
-});
 
 test('history envelope never forwards new scanner fields, paths, or arbitrary cost details', () => {
   const incoming = { meta: { ...graph.meta, rawPrompt: 'private' }, contributions: [{ ...day, path: '/synthetic/private',
@@ -79,42 +59,102 @@ test('history envelope never forwards new scanner fields, paths, or arbitrary co
   incoming.contributions[0].clients[0].modelId = '/home/fixture/data';
   assert.equal(historyEnvelope(incoming, { id: 'fixture' }), null);
 });
-test('older host, different house, or absent owner match cannot receive usage', async t => {
+test('offline preview never sends, persists or queries quota even with sharing enabled', async t => {
   const f = await fixture(t);
-  for (const reply of [Response.json({ user: { username: 'Synthetic' } }), Response.json({}, { status: 403 }),
-    Response.json({ ok: true, houseMatched: false })]) {
-    const hits = [];
-    const result = await syncTokscale(origin, { ...f.opts, mode: 'upload', scan: () => assert.fail('must not scan'),
-      request: async url => { hits.push(url.pathname); return reply; } });
-    assert.deepEqual(result, { history: 'house-not-verified', quota: 'house-not-verified' });
-    assert.deepEqual(hits, ['/api/auth/token']);
-  }
-});
-
-test('another origin, stale quota and unstable device never produce those uploads', async t => {
-  const f = await fixture(t);
-  assert.equal(sameOriginToken({ apiUrl: 'https://wrong.example', token }, origin), null);
-  assert.equal(sameOriginToken({ apiUrl: origin + '/other', token }, origin), null);
-  assert.equal(stableDevice({ id: 'old' }, 'new'), null);
-  assert.equal(historyEnvelope({ ...graph, contributions: [{ clients: [{ client: 'cursor' }] }] }, { id: 'old' }), null);
-  assert.equal(observedQuota(quota, now + 301_000), null);
-  assert.equal(observedQuota({ ...quota, data: [{ ...quota.data[0], freshness: { stale: true, fetched_at: now / 1000 } }] }, now), null);
-  await f.save('credentials.json', { apiUrl: 'https://other.example', token });
-  assert.deepEqual(await syncTokscale(origin, { ...f.opts, mode: 'upload' }), { history: 'connect', quota: 'connect' });
+  f.opts.saveSharing({ enabled: true, quota: true });
+  assert.deepEqual(await f.run('preview'), { history: 'preview', quota: 'off', days: 1, tokens: 7, cost: 0 });
   assert.deepEqual(f.calls, []);
+  assert.equal(f.opts.readSource(), undefined);
 });
 
-test('does not overlap autosubmit or another local process and does not send after disconnect', async t => {
+test('one-time upload reuses the legacy device and timezone without enabling sharing', async t => {
+  const f = await fixture(t);
+  const before = await readFile(join(f.config, 'settings.json'), 'utf8');
+  assert.equal((await f.run('auto')).history, 'off');
+  assert.equal((await f.run('upload')).history, 'sent');
+  assert.equal((await f.run('auto')).history, 'off');
+  assert.deepEqual(f.calls.map(c => c.url), ['check', 'submit'].map(path => paired.url + '/usage/' + path));
+  for (const c of f.calls) {
+    assert.equal(c.init.headers.Authorization, 'Bearer ' + paired.secret);
+    assert.equal(c.init.headers['X-PA-Cafe-House'], house);
+    assert.equal(c.init.redirect, 'error');
+  }
+  assert.deepEqual(JSON.parse(f.calls[1].init.body).device, { id: 'existing_device' });
+  assert.deepEqual(f.opts.readSource(), { id: 'existing_device', zone: 'Asia/Taipei' });
+  assert.equal(await readFile(join(f.config, 'settings.json'), 'utf8'), before);
+  assert.equal(stableDevice({ id: 'one' }, 'two'), null);
+});
+
+test('a new install persists one source without any Tokscale profile or account', async t => {
+  const f = await fixture(t, { scan: async () => graph });
+  await rm(f.config, { recursive: true });
+  assert.equal((await f.run('enable')).history, 'sent');
+  assert.equal((await f.run('auto')).history, 'sent');
+  const id = JSON.parse(f.calls[1].init.body).device.id;
+  assert.match(id, /^[a-f0-9-]{36}$/);
+  assert.equal(JSON.parse(f.calls[3].init.body).device.id, id);
+  assert.ok(f.opts.readSource().zone);
+});
+
+test('only fresh quota with independent consent is sent, sanitized and revocable', async t => {
+  let refreshes = 0;
+  const f = await fixture(t, { refresh: async () => { refreshes++; return quota; } });
+  await f.save('cache/subscription-usage-cache.json', { ...quota, timestamp: now / 1000 - 301 });
+  assert.equal((await f.run('quota-on')).quota, 'off');
+  assert.equal((await f.run('enable')).quota, 'off');
+  assert.equal(refreshes, 0);
+  assert.equal((await f.run('quota-on')).quota, 'sent');
+  assert.equal(refreshes, 1);
+  assert.doesNotMatch(f.calls.at(-1).init.body, /do-not-send|Do not send|private/);
+  assert.deepEqual(JSON.parse(f.calls.at(-1).init.body), observedQuota(quota, now));
+  await f.run('quota-off');
+  assert.equal((await f.run('auto')).history, 'sent');
+  assert.equal(refreshes, 1);
+  await f.run('disable');
+  assert.equal((await f.run('auto')).history, 'off');
+  assert.equal(observedQuota({ ...quota, timestamp: now / 1000 + 1 }, now), null);
+  assert.equal(observedQuota({ ...quota, data: [{ ...quota.data[0], freshness: { stale: true } }] }, now), null);
+});
+
+test('only recent Herdr task sessions are included and no context is sent', async t => {
+  const id = '12345678-1234-1234-1234-123456789012';
+  const item = { ...day.clients[0], sessionId: 'rollout-fixture-' + id, firstSeen: now - 500, lastSeen: now,
+    models: [{ modelId: 'model', providerId: 'openai', path: 'private' }], cwd: 'private' };
+  const f = await fixture(t, { scan: async () => ({ ...graph, sessions: [item, { ...item, sessionId: 'private' },
+    { ...item, sessionId: id, firstSeen: 1, lastSeen: 2 }] }) });
+  await f.run('upload', { tracked: [{ replyPolicy: 1, replyNonce: 'fixture', replyLifecycle: 'codex', agentSession: id }] });
+  assert.equal(JSON.parse(f.calls[1].init.body).sessions.length, 1);
+  assert.doesNotMatch(f.calls[1].init.body, /private|cwd|path/);
+});
+
+test('no uploads to another origin, legacy host, mismatched house or after revocation', async t => {
+  const f = await fixture(t);
+  assert.equal((await f.run('upload', { paired: { ...paired, url: paired.url.replace('fixture', 'other') } })).history, 'disconnected');
+  for (const proof of [{}, { houseMatched: true }, { version: 1, houseMatched: false }]) {
+    assert.equal((await f.run('enable', { request: async (_url, init) => {
+      assert.equal(init.method, 'GET');
+      return Response.json(proof);
+    } })).history, 'house-not-verified');
+  }
+  assert.equal(f.opts.readSharing().enabled, false);
+  let permitted = true;
+  const reply = await f.run('upload', { permitted: () => permitted, scan: async () => { permitted = false; return graph; } });
+  assert.equal(reply.history, 'disconnected');
+  assert.equal(f.calls.length, 1);
+  assert.equal((await f.run('enable', { scan: async () => { await f.run('disable'); return graph; } })).history, 'disconnected');
+  assert.equal(f.calls.length, 2);
+});
+
+test('legacy conflicts, missing timezone, concurrent upload and autosubmit leave history untouched', async t => {
   const f = await fixture(t);
   f.semaphore.locked = true;
-  assert.deepEqual(await syncTokscale(origin, { ...f.opts, mode: 'upload' }), { history: 'busy', quota: 'busy' });
+  assert.equal((await f.run('upload')).history, 'busy');
   f.semaphore.locked = false;
-  await f.save('settings.json', { scanner: { bucketTimezone: 'Asia/Taipei' }, autosubmit: { enabled: true } });
-  assert.deepEqual(await syncTokscale(origin, { ...f.opts, mode: 'upload' }), { history: 'autosubmit', quota: 'autosubmit' });
+  await f.save('settings.json', { autosubmit: { enabled: true } });
+  assert.equal((await f.run('upload')).history, 'autosubmit');
+  await f.save('settings.json', {});
+  assert.equal((await f.run('upload')).history, 'no-timezone');
+  f.opts.saveSource({ id: 'different', zone: 'UTC' });
+  assert.equal((await f.run('upload')).history, 'no-device');
   assert.deepEqual(f.calls, []);
-  await f.save('settings.json', { scanner: { bucketTimezone: 'Asia/Taipei' }, autosubmit: { enabled: false } });
-  let paired = true;
-  const result = await syncTokscale(origin, { ...f.opts, mode: 'upload', permitted: () => paired, scan: async () => { paired = false; return graph; } });
-  assert.deepEqual(result, { history: 'disconnected', quota: 'disconnected' });
-  assert.deepEqual(f.calls.map(({ url }) => url.pathname), ['/api/auth/token']);
 });

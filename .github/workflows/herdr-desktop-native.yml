@@ -1,0 +1,73 @@
+name: Herdr Desktop native usage
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/herdr-desktop-native.yml'
+      - 'connectors/herdr-desktop/tools/tokscale-history/**'
+      - 'connectors/herdr-desktop/pacafe-desktop/*.mjs'
+      - 'connectors/herdr-desktop/tests/tokscale*.mjs'
+      - 'connectors/herdr-desktop/install.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Usage on ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, platform: darwin-arm64 }
+          - { runner: macos-15-intel, platform: darwin-x64 }
+          - { runner: ubuntu-22.04, platform: linux-x64 }
+          - { runner: ubuntu-24.04-arm, platform: linux-arm64 }
+          - { runner: windows-latest, platform: win32-x64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build locked scanner and test with isolated synthetic history
+        shell: bash
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          test "$(node -p "process.platform + '-' + process.arch")" = "$PLATFORM"
+          rustc --version
+          u=$(mktemp -d)
+          trap 'rm -rf -- "$u"' EXIT
+          profile="$u/PA Cafe profile"
+          export HERDR_APP_HOME="$profile"
+          suffix=''
+          if [[ "$PLATFORM" == win32-* ]]; then
+            export HERDR_APP_HOME="$(cygpath -aw "$profile")"
+            suffix=.exe
+          fi
+          mod="$profile/mods/pacafe-desktop"
+          exe="$mod/bin/pacafe-tokscale-history$suffix"
+          bash connectors/herdr-desktop/install.sh --without-usage
+          test -f "$mod/mod.json"
+          test ! -e "$exe"
+          bash connectors/herdr-desktop/install.sh --with-usage
+          test -f "$exe"
+          export PACAFE_TEST_USAGE_SCANNER="$exe"
+          if [[ "$PLATFORM" == win32-* ]]; then
+            export PACAFE_TEST_USAGE_SCANNER="$(cygpath -aw "$exe")"
+          fi
+          node --test connectors/herdr-desktop/tests/tokscale-native.test.mjs connectors/herdr-desktop/tests/tokscale.test.mjs
+          mkdir -p artifacts
+          cp "$exe" "artifacts/pacafe-tokscale-history-$PLATFORM$suffix"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: herdr-usage-${{ matrix.platform }}
+          path: artifacts/*
+          if-no-files-found: error

@@ -4,12 +4,13 @@ umask 077
 
 usage() {
   cat <<'USAGE'
-Usage: ./install.sh [--update | --ref <tag-or-commit>] [--open] [--with-usage]
+Usage: ./install.sh [--update | --ref <tag-or-commit>] [--open] [--with-usage | --without-usage]
        ./install.sh --show
   No flag   Install the checked-out commit (ignores working-tree edits).
   --update  Fetch and install origin/main without changing the checkout.
   --ref     Install a specific commit or locally available tag.
-  --with-usage  Explicitly build the optional, pinned Rust usage scanner (requires Cargo).
+  --with-usage  Build the pinned scanner locally with Cargo instead of downloading it.
+  --without-usage  Install dispatch and pairing without the usage scanner.
   --open    After installing, open Herdr Desktop and show the PA Cafe tab.
   --show    Show the installed PA Cafe tab without reinstalling; starts Herdr if needed.
 Quit Herdr Desktop first. Works on macOS, Linux and Git for Windows. Uses HERDR_APP_HOME when set.
@@ -21,7 +22,7 @@ ref=HEAD
 update=false
 open_tab=false
 show_only=false
-build_usage=false
+usage_mode=prebuilt
 if [[ "${1-}" == '--show' && $# -eq 1 ]]; then
   show_only=true
   shift
@@ -31,7 +32,8 @@ while [[ $# -gt 0 ]]; do
     --update) [[ "$ref" == HEAD && "$update" == false ]] || { usage >&2; exit 2; }; update=true ;;
     --ref) [[ $# -ge 2 && -n "$2" && "$ref" == HEAD && "$update" == false ]] || { usage >&2; exit 2; }; ref=$2; shift ;;
     --open) open_tab=true ;;
-    --with-usage) build_usage=true ;;
+    --with-usage) [[ "$usage_mode" == prebuilt ]] || exit 2; usage_mode=build ;;
+    --without-usage) [[ "$usage_mode" == prebuilt ]] || exit 2; usage_mode=skip ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
@@ -191,7 +193,7 @@ candidate="$check_home/$package"
 usage_binary=''
 usage_name='pacafe-tokscale-history'
 if "$windows"; then usage_name="$usage_name.exe"; fi
-if "$build_usage"; then
+if [[ "$usage_mode" == build ]]; then
   command -v cargo >/dev/null 2>&1 || fail 'Cargo (with a Rust 2024 toolchain) is required for --with-usage.'
   source_path="${prefix}tools/tokscale-history"
   source_objects=$(git -C "$repo" ls-tree -r "$revision" -- "$source_path")

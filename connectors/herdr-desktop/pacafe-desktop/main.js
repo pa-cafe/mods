@@ -35,18 +35,15 @@ let activeBridge = null;
 const mod = 'pacafe-desktop';
 const badge = `mods/${mod}/pa-cafe-badge.svg`;
 const usageMessages = {
-  sent: '已上傳', preview: '本機資料可用，未傳送', connect: '沒有這個小屋網址的 Tokscale 上傳登入',
-  autosubmit: '無法確認現有 Tokscale 自動上傳已停用，未上傳',
-  'no-device': '找不到既有裝置識別，未上傳',
-  'no-timezone': '找不到既有報表的時區，未上傳歷史',
-  provisional: '依目前裝置時區暫估，未傳送；上傳需確認既有報表的時區',
-  'no-observation': '沒有五分鐘內的可信額度讀數',
-  empty: '沒有可上傳的 Claude Code 或 Codex 歷史',
-  'too-large': '資料超過單次上傳上限',
-  rejected: '小屋沒有接受這份資料', busy: '另一個視窗正在上傳',
-  disconnected: '目前沒有可驗證的配對小屋',
-  'house-not-verified': '小屋未確認 Tokscale 登入屬於這間小屋的屋主，未上傳',
-  unavailable: '讀取或連線失敗，請檢查本機用量工具和小屋連線',
+  sent: '已上傳', preview: '僅在本機預覽', off: '未開啟', unchanged: '未變更', partial: '部分資料未採用',
+  autosubmit: '請先在本機執行 tokscale autosubmit disable，保留原有裝置與時區，再開啟同步',
+  'no-device': '裝置識別有衝突，請先確認原有裝置設定',
+  'no-timezone': '找不到原有統計時區，請先恢復舊版 Tokscale 的報表時區',
+  provisional: '依本機時區暫估，未傳送', 'no-observation': '還沒有新的額度讀數',
+  empty: '尚無使用紀錄，完成第一個任務後再看看', 'too-large': '資料超過上傳上限',
+  rejected: '小屋未接受這份資料', busy: '另一個視窗正在同步', disconnected: '配對已失效',
+  'house-not-verified': '小屋尚未支援用量同步或配對已失效',
+  unavailable: '無法讀取資料或連線，請稍後再試',
 };
 
 export default class PACafeDesktop extends View {
@@ -484,17 +481,34 @@ export default class PACafeDesktop extends View {
         await bridge.save();
         bridge.wakeMac();
       }))));
-    if (bridge.connection) root.child(v_flex().w_full().min_w_0().gap(6)
-      .child(title('Tokscale 用量（預覽）', 14))
-      .child(div().w_full().whitespace_normal().child('預覽完全在本機。只有按下上傳，且確認 Tokscale 登入屬於這間小屋的屋主，才會送出用量彙總和已有的額度讀數。不傳對話。'))
-      .child(!bridge.connection.usageHelperAvailable ? div().w_full().whitespace_normal().child('尚未安裝用量工具。若要啟用，請用安裝指令加上 --with-usage。')
-        : bridge.usageBusy ? div().child('正在處理 Tokscale…') : h_flex().gap(8)
-        .child(button('preview-usage', '在本機預覽', () => { void bridge.syncUsage('preview'); }))
-        .child(button('upload-usage', '上傳至配對小屋', () => { void bridge.syncUsage('upload'); })))
-      .when(Boolean(bridge.usageResult), panel => panel.child(div().w_full().whitespace_normal().child(
-        `歷史：${usageMessages[bridge.usageResult?.history] ?? usageMessages.unavailable}。額度：${usageMessages[bridge.usageResult?.quota] ?? usageMessages.unavailable}。${typeof bridge.usageResult?.days === 'number' ? `（本機：${bridge.usageResult.days} 天，${bridge.usageResult.accounts} 個額度帳號）` : ''}`))));
-
     root.child(this.permissionPicker(bridge));
+    if (bridge.connection) {
+      const sharing = bridge.connection.sharing;
+      const result = bridge.usageResult;
+      const usage = v_flex().w_full().min_w_0().gap(6)
+        .child(title('這台電腦的 AI 用量', 14))
+        .child(div().w_full().whitespace_normal().child('可略過，不影響派工。先在本機預覽 Claude Code 和 Codex。分享會送出每日用量、模型、估計費用及小屋任務的工作階段代碼與用量，不含對話與路徑。小屋成員可看到統計。'));
+      const choose = (id, label, mode) => button(id, label, () => { void bridge.syncUsage(mode); });
+      if (!bridge.connection.usageHelperAvailable) usage.child(div().w_full().whitespace_normal().child('未安裝用量工具，請更新 PA Cafe Mod。'));
+      else if (bridge.usageBusy) usage.child(div().child('正在處理用量…'));
+      else {
+        usage.child(h_flex().gap(8).child(choose('preview-usage', '在本機預覽', 'preview'))
+          .child(choose('upload-usage', '上傳一次', 'upload')));
+        usage.child(div().w_full().whitespace_normal().child('開啟同步後，接收器運作時每 45 分鐘和任務完成後會更新。'));
+        usage.child(sharing?.enabled ? choose('stop-usage', '停止用量同步', 'disable') : choose('start-usage', '開啟用量同步', 'enable'));
+        if (sharing?.enabled) {
+          usage.child(div().w_full().whitespace_normal().child('額度分享會用這台電腦已登入的 Claude 和 Codex 查詢餘額，送出帳號代碼、方案、比例及重置時間。'));
+          usage.child(sharing.quota ? choose('stop-quota', '停止分享額度', 'quota-off') : choose('start-quota', '另外開啟額度分享', 'quota-on'));
+        }
+        if (result) {
+          if (typeof result.days === 'number') usage.child(div().w_full().whitespace_normal().child(
+            '本機共 ' + result.days + ' 天，' + result.tokens.toLocaleString() + ' tokens，' + (result.cost > 0 ? '估計至少 US$' + result.cost.toFixed(2) : '無可用估價')));
+          usage.child(div().w_full().whitespace_normal().child('用量 ' + (usageMessages[result.history] ?? usageMessages.unavailable) +
+            (result.days === undefined ? '　額度 ' + (usageMessages[result.quota] ?? usageMessages.unavailable) : '')));
+        }
+      }
+      root.child(usage);
+    }
     const firstRun = bridge.connection && this.firstRunSection(bridge);
     if (firstRun) root.child(firstRun);
 
