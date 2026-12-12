@@ -9,7 +9,7 @@ import { leadPrompt, teamBrief, teammates } from './team.js';
 
 const helper = async (action, ...args) => {
   const home = appHome();
-  const result = await exec('node', [`${home}/mods/pacafe-desktop/credentials.mjs`, action, home, ...args], { timeout: action === 'wake' ? 100_000 : action === 'tokscale-usage' ? 50_000 : action === 'answer' ? 35_000 : 15_000 });
+  const result = await exec('node', [`${home}/mods/pacafe-desktop/credentials.mjs`, action, home, ...args], { timeout: action === 'wake' ? 100_000 : action === 'tokscale-usage' ? 115_000 : action === 'answer' ? 35_000 : 15_000 });
   if (result.code !== 0) throw new Error('The PA Cafe helper could not finish. Check that Node.js 18.17+ is on Herdr’s PATH.');
   return JSON.parse(result.stdout);
 };
@@ -77,20 +77,33 @@ export class DispatchBridge {
     this.dispatchEnabled = dispatchEnabled;
   }
 
+  nextUsageAt = 0;
+  lastUsageAt = 0;
+
   async syncUsage(mode) {
     if (!this.connection?.usageHelperAvailable || this.usageBusy || this.closed) return;
     const device = this.connection;
     this.usageBusy = true;
+    if (mode !== 'preview') {
+      this.lastUsageAt = Date.now();
+      this.nextUsageAt = this.lastUsageAt + 45 * 60_000;
+    }
     this.usageResult = null;
     this.changed();
     try {
       const result = await helper('tokscale-usage', device.url, mode);
-      if (this.connection === device) this.usageResult = result;
+      if (this.connection === device) {
+        this.usageResult = result;
+        if (result.sharing) device.sharing = result.sharing;
+        if (result.history === 'off') device.sharing = null;
+        if (mode === 'auto' && !['empty', 'sent', 'partial'].includes(result.history)) this.nextUsageAt = Date.now() + 5 * 60_000;
+      }
     } catch {
       if (this.connection === device) this.usageResult = { history: 'unavailable', quota: 'unavailable' };
     } finally {
       this.usageBusy = false;
       this.changed();
+      this.wake?.();
     }
   }
 
@@ -142,6 +155,8 @@ export class DispatchBridge {
       this.changed();
       cx.notify();
       if (this.pending) continue;
+      const automatic = this.dispatchEnabled && this.connection?.usageHelperAvailable && this.connection.sharing?.enabled;
+      if (automatic && !this.usageBusy && Date.now() >= this.nextUsageAt) void this.syncUsage('auto');
       const actionQueued = new Promise(resolve => { this.wake = () => resolve('action'); });
       const idle = Boolean(this.dispatchEnabled && this.connection && this.wakeMode !== 'legacy' && !this.viewing && !this.hasActiveSession());
       const settled = idle && this.sessions.some(session => this.usable(session.profile) && this.taskStatus.get(session.task) === 'turn-finished');
@@ -152,7 +167,9 @@ export class DispatchBridge {
       // A first-run check moves on its own clock, without asking the cafe.
       // While a task runs, the regular poll above already advances it.
       const checkTick = this.checkAgain && idle ? cx.sleep(this.checkAgain).then(() => 'check') : new Promise(() => {});
-      const result = await Promise.race([wait, actionQueued, localCheck, checkTick]);
+      const events = [wait, actionQueued, localCheck, checkTick];
+      if (automatic && idle && !this.usageBusy) events.push(cx.sleep(Math.max(1000, this.nextUsageAt - Date.now())).then(() => 'usage'));
+      const result = await Promise.race(events);
       const outcome = typeof result === 'string' ? result : result.outcome;
       this.wake = null;
       if (this.closed) return;
@@ -332,6 +349,8 @@ export class DispatchBridge {
     this.historySupported = false;
     this.justPaired = false;
     this.connection = connection;
+    this.nextUsageAt = 0;
+    this.lastUsageAt = 0;
     this.wakeWait = null;
     this.wakeMode = 'check';
     this.wakeIssue = false;
@@ -532,6 +551,9 @@ export class DispatchBridge {
       if (session.shown && !session.recoveryReleased && terminal && await releaseShellRecovery(profile, session, terminal).catch(() => false)) {
         session.recoveryReleased = true;
         recovered = true;
+      }
+      if (status === 'turn-finished' && this.taskStatus.get(session.task) !== status && this.connection?.sharing?.enabled) {
+        this.nextUsageAt = Math.min(this.nextUsageAt, Math.max(Date.now() + 3000, this.lastUsageAt + 60_000));
       }
       this.taskStatus.set(session.task, status);
       // A task whose agent reports is past every first-run screen. After the

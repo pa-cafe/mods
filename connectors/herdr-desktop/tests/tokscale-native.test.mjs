@@ -18,8 +18,9 @@ test('native usage helper reads synthetic history, previews offline and uploads 
     const home = join(fresh, 'home'), profile = join(fresh, 'profile'), mod = join(profile, 'mods', 'pacafe-desktop');
     const config = join(home, '.config', 'tokscale'), codex = join(home, '.codex'), claude = join(home, '.claude');
     const linked = join(profile, 'data', 'pacafe-desktop-link');
-    const day = '2026-09-20';
-    const sessions = join(codex, 'sessions', '2026', '09', '20');
+    const day = new Date(Date.now() - 172800000).toISOString().slice(0, 10);
+    const id = '11111111-1111-1111-1111-111111111111';
+    const sessions = join(codex, 'sessions', ...day.split('-'));
     await mkdir(join(profile, 'mods'), { recursive: true });
     await cp(fileURLToPath(new URL('../pacafe-desktop/', import.meta.url)), mod, { recursive: true, filter: src => !src.endsWith('/bin') });
     await Promise.all([mkdir(sessions, { recursive: true }), mkdir(claude, { recursive: true }), mkdir(join(config, 'cache'), { recursive: true }),
@@ -27,15 +28,15 @@ test('native usage helper reads synthetic history, previews offline and uploads 
     const binary = join(mod, 'bin', process.platform === 'win32' ? 'pacafe-tokscale-history.exe' : 'pacafe-tokscale-history');
     await copyFile(scanner, binary);
     await chmod(binary, 0o700);
-    const token = 'tt_' + 'Z'.repeat(43), secret = 'hdd_' + 'Y'.repeat(43), house = 'fixture-house';
+    const secret = 'hdd_' + 'Y'.repeat(43), house = 'fixture-house';
     const seen = [];
     let proof = false;
     const server = createServer(async (req, res) => {
       let input = '';
       for await (const chunk of req) input += chunk;
       seen.push({ url: req.url, method: req.method, authorization: req.headers.authorization, data: input ? JSON.parse(input) : null });
-      const result = req.url?.startsWith('/api/auth/token') ? proof ? { ok: true, houseMatched: true } : { user: { username: 'Older fixture' } }
-        : req.url === '/api/quota' ? { pools: 1 } : { submissionId: 'isolated-fixture' };
+      const result = req.url?.endsWith('/usage/check') ? proof ? { version: 1, houseMatched: true } : { user: { username: 'Older fixture' } }
+        : req.url.endsWith('/usage/quota') ? { pools: 1 } : { submissionId: 'isolated-fixture' };
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(result));
     });
@@ -45,7 +46,7 @@ test('native usage helper reads synthetic history, previews offline and uploads 
     const url = `${origin}/api/herdr/desktop/device/00000000-0000-0000-0000-000000000001`;
     const json = (prefix, file, data) => writeFile(join(prefix, file), JSON.stringify(data), { mode: 0o600 });
     await json(linked, 'connection.json', { url, secret, cafe: 'Synthetic Cafe', house });
-    await json(config, 'credentials.json', { apiUrl: origin, token });
+    await json(linked, 'dispatch.json', { device: url, sessions: [{ replyPolicy: 1, replyNonce: 'fixture', replyLifecycle: 'codex', agentSession: id }] });
     await json(config, 'device.json', { id: 'tokscale-existing-device', name: 'not transmitted' });
     await json(config, 'settings.json', { scanner: { bucketTimezone: 'Asia/Taipei' }, autosubmit: { enabled: false } });
     await json(config, 'cache/subscription-usage-cache.json', { timestamp: Math.floor(Date.now() / 1000), data: [
@@ -53,7 +54,7 @@ test('native usage helper reads synthetic history, previews offline and uploads 
         metrics: [{ label: '5h', used_percent: 40, remaining_percent: 60 }] },
     ] });
     const usage = { input_tokens: 10, cached_input_tokens: 2, output_tokens: 3 };
-    await writeFile(join(sessions, `rollout-${day}T16-00-00-fixture.jsonl`), [
+    await writeFile(join(sessions, `rollout-${day}T16-00-00-${id}.jsonl`), [
       { timestamp: `${day}T16:00:00Z`, type: 'turn_context', payload: { model: 'gpt-5.2', rawPrompt: 'not transmitted' } },
       { timestamp: `${day}T16:00:01Z`, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: usage, last_token_usage: usage } } },
     ].map(line => JSON.stringify(line)).join('\n') + '\n');
@@ -61,29 +62,38 @@ test('native usage helper reads synthetic history, previews offline and uploads 
       PACAFE_DESKTOP_ORIGIN: origin, ...(process.platform === 'win32' && { SYSTEMROOT: process.env.SYSTEMROOT }) };
     const call = async (action, ...args) => JSON.parse((await exec(process.execPath, [join(mod, 'credentials.mjs'), action, profile, ...args], { env })).stdout);
     assert.deepEqual(await call('load'), { url, cafe: 'Synthetic Cafe', usageHelperAvailable: true });
-    assert.deepEqual(await call('tokscale-usage', url, 'preview'), { history: 'preview', quota: 'preview', days: 1, accounts: 1 });
+    const run = mode => call('tokscale-usage', url, mode);
+    const base = new URL(url).pathname + '/usage/';
+    const preview = await run('preview');
+    assert.equal(preview.history, 'preview');
+    assert.equal(preview.tokens, 13);
+    assert.equal(preview.quota, 'off');
     assert.deepEqual(seen, []);
-    assert.deepEqual(await call('tokscale-usage', url, 'upload'), { history: 'house-not-verified', quota: 'house-not-verified' });
-    assert.deepEqual(seen.map(hit => hit.url), [`/api/auth/token?house=${house}`]);
+    assert.equal((await run('upload')).history, 'house-not-verified');
+    assert.deepEqual(seen.map(hit => hit.url), [base + 'check']);
     proof = true;
     seen.length = 0;
-    const unpinned = { autosubmit: { enabled: false } };
-    await json(config, 'settings.json', unpinned);
-    assert.deepEqual(await call('tokscale-usage', url, 'preview'), { history: 'provisional', quota: 'preview', days: 1, accounts: 1 });
+    await json(config, 'settings.json', {});
+    assert.equal((await run('preview')).history, 'provisional');
+    assert.equal((await run('upload')).history, 'no-timezone');
     assert.deepEqual(seen, []);
-    assert.deepEqual(await call('tokscale-usage', url, 'upload'), { history: 'no-timezone', quota: 'sent' });
-    assert.deepEqual(seen.map(hit => hit.url), [`/api/auth/token?house=${house}`, '/api/quota']);
-    assert.deepEqual(JSON.parse(await readFile(join(config, 'settings.json'), 'utf8')), unpinned);
-    assert.deepEqual(JSON.parse(await readFile(join(config, 'device.json'), 'utf8')),
-      { id: 'tokscale-existing-device', name: 'not transmitted' });
-    await json(config, 'settings.json', { scanner: { bucketTimezone: 'Asia/Taipei' }, autosubmit: { enabled: false } });
-    seen.length = 0;
-    assert.deepEqual(await call('tokscale-usage', url, 'upload'), { history: 'sent', quota: 'sent' });
-    assert.deepEqual(seen.map(hit => [hit.url, hit.method]), [[`/api/auth/token?house=${house}`, 'GET'], ['/api/submit', 'POST'], ['/api/quota', 'POST']]);
-    assert.ok(seen.every(hit => hit.authorization === 'Bearer ' + token));
+    assert.deepEqual(JSON.parse(await readFile(join(config, 'settings.json'), 'utf8')), {});
+    await json(config, 'settings.json', { scanner: { bucketTimezone: 'Asia/Taipei' } });
+    assert.equal((await run('enable')).history, 'sent');
+    assert.deepEqual(seen.map(hit => hit.url), [base + 'check', base + 'submit']);
     assert.deepEqual(seen[1].data.device, { id: 'tokscale-existing-device' });
     assert.equal(seen[1].data.contributions[0].totals.tokens, 13);
-    assert.equal(seen[1].data.contributions[0].date, '2026-09-21');
-    assert.deepEqual(seen[2].data.data[0].account, { id: 'acct_fixture' });
-    assert.doesNotMatch(JSON.stringify(seen.map(hit => hit.data)), /not[ -]transmitted|hdd_|rollout-|\.codex|rawPrompt/u);
+    assert.equal(seen[1].data.contributions[0].date, new Date(Date.parse(day) + 86400000).toISOString().slice(0, 10));
+    assert.ok(seen[1].data.sessions?.[0].sessionId.endsWith(id));
+    assert.ok(seen[1].data.sessions[0].firstSeen >= Date.parse(day));
+    assert.equal((await run('quota-on')).quota, 'sent');
+    assert.deepEqual(seen[3].data.data[0].account, { id: 'acct_fixture' });
+    assert.ok(seen.every(hit => hit.authorization === 'Bearer ' + secret));
+    assert.doesNotMatch(JSON.stringify(seen.map(hit => hit.data)), /not[ -]transmitted|hdd_|\.codex|rawPrompt/u);
+    assert.equal((await call('load')).sharing.quota, true);
+    await run('disable');
+    assert.equal((await run('auto')).history, 'off');
+    assert.equal(seen.length, 4);
+    await call('forget');
+    assert.equal((await run('upload')).history, 'disconnected');
   });

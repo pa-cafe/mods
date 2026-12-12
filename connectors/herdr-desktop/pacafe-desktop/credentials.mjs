@@ -81,7 +81,16 @@ async function pairing(path, data) {
   if (!body) throw new Error(`Pairing returned HTTP ${status}`);
   return body;
 }
-const publicConnection = value => value && ({ url: value.url, cafe: value.cafe, usageHelperAvailable: usageHelperAvailable() });
+function sharingFor(device) {
+  const saved = read('usage-sharing.json');
+  const enabled = saved?.url === device.url && saved?.house === device.house && saved?.enabled === true;
+  return { enabled, quota: enabled && saved.quota === true, revision: saved?.revision };
+}
+function publicConnection(value) {
+  if (!value) return null;
+  const sharing = sharingFor(value);
+  return { url: value.url, cafe: value.cafe, usageHelperAvailable: usageHelperAvailable(), ...(sharing.enabled && { sharing }) };
+}
 async function coreJson(args, { timeout = 2000, maxBuffer = 262_144 } = {}) {
   try {
     const { stdout } = await runCore(coreBinary, [...args, '--json'], { timeout, maxBuffer });
@@ -735,7 +744,7 @@ switch (action) {
     emit(value?.url === args[0] ? await answer(value, JSON.parse(args[1])) : null);
     break;
   }
-  case 'forget': erase('connection.json'); erase('pending.json'); erase('dispatch.json'); eraseReplies(); emit(null); break;
+  case 'forget': erase('usage-sharing.json'); erase('connection.json'); erase('pending.json'); erase('dispatch.json'); eraseReplies(); emit(null); break;
   case 'cancel': erase('pending.json'); emit(null); break;
   case 'owned-space': {
     const [core] = args;
@@ -751,7 +760,18 @@ switch (action) {
     if (!paired || args[0] !== paired.url) { emit({ history: 'disconnected', quota: 'disconnected' }); break; }
     if (!usageHelperAvailable()) { emit({ history: 'unavailable', quota: 'unavailable' }); break; }
     emit(await syncTokscale(origin.origin, {
-      mode: args[1], house: paired.house,
+      mode: args[1], paired,
+      tracked: (() => {
+        const dispatch = read('dispatch.json');
+        return dispatch?.device === paired.url ? dispatch.sessions : [];
+      })(),
+      readSharing: () => sharingFor(paired),
+      saveSharing: choice => {
+        if (connection(read('connection.json'))?.secret !== paired.secret) throw new Error('Pairing changed');
+        write('usage-sharing.json', { ...choice, url: paired.url, house: paired.house, revision: randomUUID() });
+      },
+      readSource: () => read('usage-source.json'),
+      saveSource: value => write('usage-source.json', value),
       lockFile: join(folder, 'tokscale-upload.lock'),
       permitted: () => {
         try { return connection(read('connection.json'))?.secret === paired.secret; }

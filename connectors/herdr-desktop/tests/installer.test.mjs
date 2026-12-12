@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, existsSync, rmSync, readdirSync, symlinkSync } from 'node:fs';
@@ -233,4 +234,28 @@ chmod +x "$7/release/$name"
   assert.equal(existsSync(scanner), false);
   assert.equal(f.install(['--with-usage'], { ...windows, PA_CARGO_FAIL: '1' }).status, 1);
   assert.equal(f.read(winScanner), '#!/bin/sh\n');
+});
+
+test('default install verifies the pinned release before replacing anything and supports skipping usage', { skip: process.platform === 'win32' }, t => {
+  const f = fixture(t);
+  const asset = 'pacafe-tokscale-history-' + process.platform + '-' + process.arch;
+  const bytes = 'fixture scanner';
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  f.write('usage-release.txt', 'herdr-usage-v0.2.0 ' + hash + ' ' + asset + '\n');
+  f.commit('pin scanner checksum');
+  f.write('usage-release.txt', 'dirty');
+  writeFileSync(path.join(f.bin, 'curl'), `#!/bin/bash
+while [[ "$1" != -o ]]; do shift || exit 1; done
+[[ "$3" == "https://github.com/pa-cafe/mods/releases/download/herdr-usage-v0.2.0/${asset}" ]] || exit 2
+printf '%s' "$PA_FAKE_SCANNER" > "$2"
+`, { mode: 0o700 });
+  const scanner = path.join(f.installPath, 'bin/pacafe-tokscale-history');
+  f.checked(f.install([], { PA_FAKE_SCANNER: bytes }));
+  assert.equal(f.read(scanner), bytes);
+  const bad = f.install([], { PA_FAKE_SCANNER: 'corrupt' });
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /checksum mismatch/);
+  assert.equal(f.read(scanner), bytes);
+  f.checked(f.install(['--without-usage']));
+  assert.equal(existsSync(scanner), false);
 });
