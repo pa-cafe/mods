@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { execFile, spawn } from 'node:child_process';
 import { accessSync, constants, lstatSync } from 'node:fs';
 import { open, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -31,15 +32,6 @@ async function boundedBytes(file, limit) {
 }
 
 const boundedJson = async (file, limit) => JSON.parse((await boundedBytes(file, limit)).toString('utf8'));
-
-export function sameOriginToken(value, origin) {
-  try {
-    const url = new URL(value?.apiUrl);
-    if (url.origin === origin && url.pathname === '/' && !url.username && !url.password && !url.search && !url.hash &&
-        typeof value.token === 'string' && /^tt_[A-Za-z0-9_-]{43}$/.test(value.token)) return value.token;
-  } catch { /* Missing or legacy origin cannot authorize any upload. */ }
-  return null;
-}
 
 export function stableDevice(device, override) {
   if (typeof device?.id !== 'string' || !idPattern.test(device.id) || (override && override !== device.id)) return null;
@@ -86,7 +78,7 @@ export function observedQuota(cache, now = Date.now()) {
   if (!Array.isArray(cache?.data) || !Number.isSafeInteger(cache.timestamp) || cache.timestamp > time ||
       time - cache.timestamp > quotaAge) return null;
   const data = cache.data.flatMap(row => {
-    const accountId = row?.account?.id;
+    const accountId = row?.account?.id ?? (row?.provider === 'Claude' && !row.email ? 'unmapped' : null);
     if (!providers.has(typeof row?.provider === 'string' ? row.provider.toLowerCase() : '') ||
         typeof accountId !== 'string' || !/^[a-zA-Z0-9:_-]{1,120}$/.test(accountId) ||
         (row.freshness && (row.freshness.stale !== false || !Number.isSafeInteger(row.freshness.fetched_at) ||
@@ -171,88 +163,136 @@ function holdLock(file) {
   });
 }
 
-/** Only a local Settings click invokes this; existing PA Cafe credentials are not moved or exposed. */
-export async function syncTokscale(origin, { mode = 'preview', house, env = process.env, home = homedir(), request = fetch, scan = graph,
-  now = Date.now, permitted = () => true, lockFile, lock = holdLock } = {}) {
+function sessionRows(graph, tracked, now) {
+  const ids = new Set(tracked.filter(s => s.replyPolicy === 1 && s.replyNonce)
+    .map(s => s.replyLifecycle === 'codex' ? 'codex:' + s.agentSession : s.replyLifecycle === 'claude' ? 'claude:' + s.id : ''));
+  const rows = [];
+  for (const s of graph.sessions ?? []) {
+    if (!graphTools.has(s.client) || typeof s.sessionId !== 'string' || !idPattern.test(s.sessionId) ||
+      !count(s.firstSeen) || !count(s.lastSeen) || s.firstSeen > s.lastSeen || s.lastSeen < now - 90 * 86_400_000 ||
+      !count(s.messages) || !tokenFields.every(key => count(s.tokens?.[key]))) continue;
+    const id = s.client === 'codex' ? s.sessionId.slice(-36) : s.sessionId;
+    if (!ids.has(s.client + ':' + id) || !Array.isArray(s.models)) continue;
+    rows.push({ client: s.client, sessionId: s.sessionId, firstSeen: s.firstSeen, lastSeen: s.lastSeen, messages: s.messages,
+      tokens: Object.fromEntries(tokenFields.map(key => [key, s.tokens[key]])),
+      models: s.models.filter(m => model(m.modelId) && model(m.providerId)).slice(0, 50).map(m => ({ modelId: m.modelId, providerId: m.providerId })) });
+  }
+  return rows.slice(0, 10000);
+}
+
+async function configuration(path, limit) {
+  try { return await boundedJson(path, limit); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; return null; }
+}
+
+function accountQuota(env) {
+  const childEnv = {};
+  for (const name of ['HOME', 'USERPROFILE', 'PATH', 'SYSTEMROOT', 'APPDATA', 'XDG_CONFIG_HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'TOKSCALE_CONFIG_DIR']) {
+    if (env[name]) childEnv[name] = env[name];
+  }
+  return new Promise((resolve, reject) => {
+    execFile(command, ['--quota'], { env: childEnv, timeout: 35_000, maxBuffer: maxQuota }, (error, out) => {
+      if (error) return reject(error);
+      try { resolve(JSON.parse(out)); } catch (cause) { reject(cause); }
+    });
+  });
+}
+
+export async function syncTokscale(origin, { mode = 'preview', paired, env = process.env, home = homedir(), request = fetch, scan = graph,
+  now = Date.now, permitted = () => true, lockFile, lock = holdLock, refresh = accountQuota, tracked = [], readSource, saveSource,
+  readSharing, saveSharing } = {}) {
   const config = env.TOKSCALE_CONFIG_DIR || (process.platform === 'darwin' ? join(home, '.config', 'tokscale')
     : process.platform === 'win32' ? join(env.APPDATA || join(home, 'AppData', 'Roaming'), 'tokscale')
     : join(env.XDG_CONFIG_HOME || join(home, '.config'), 'tokscale'));
-  if (!isAbsolute(config)) return { history: 'unavailable', quota: 'unavailable' };
-  if (mode !== 'preview' && mode !== 'upload') return { history: 'unavailable', quota: 'unavailable' };
-  const uploading = mode === 'upload';
-  let token;
-  if (uploading) {
-    if (typeof house !== 'string' || !houseId.test(house) || !permitted()) return { history: 'disconnected', quota: 'disconnected' };
-    // Fork auth uses a fixed ~/.config location even when scanner config is overridden.
-    const login = await boundedJson(join(home, '.config', 'tokscale', 'credentials.json'), 8192).catch(() => null);
-    token = sameOriginToken(login, origin);
-    if (!token) return { history: 'connect', quota: 'connect' };
+  const fail = reason => ({ history: reason, quota: reason });
+  if (!isAbsolute(config) || !lockFile || !paired || !houseId.test(paired.house) || !permitted()) return fail('disconnected');
+  const url = new URL(paired.url);
+  if (url.origin !== origin || !/^\/api\/herdr\/desktop\/device\/[a-f0-9-]{36}$/.test(url.pathname) || url.search || url.hash ||
+      url.username || url.password || !/^hdd_[A-Za-z0-9_-]{43}$/.test(paired.secret)) return fail('disconnected');
+  if (!['preview', 'upload', 'enable', 'disable', 'auto', 'quota-on', 'quota-off'].includes(mode)) return fail('unavailable');
+  if (mode === 'disable' || mode === 'quota-off') {
+    const next = { enabled: mode !== 'disable' && readSharing().enabled, quota: false };
+    saveSharing(next);
+    return { history: 'unchanged', quota: 'off', sharing: next };
   }
-  if (!lockFile) return { history: 'unavailable', quota: 'unavailable' };
   const held = await lock(lockFile);
-  if (!held.signal) return { history: held.error, quota: held.error };
+  if (!held.signal) return fail(held.error);
   try {
-    const settings = await boundedJson(join(config, 'settings.json'), 128 * 1024).catch(() => null);
+    const uploading = mode !== 'preview';
+    const automatic = mode === 'auto';
+    const prior = readSharing();
+    if (automatic && !prior.enabled) return fail('off');
+    if (mode === 'quota-on' && !prior.enabled) return fail('off');
+    const settings = await configuration(join(config, 'settings.json'), 128 * 1024);
+    const legacy = await configuration(join(config, 'device.json'), 8192);
+    const original = settings?.scanner;
+    const saved = readSource();
+    const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const zone = saved?.zone ?? original?.bucketTimezone ?? (!legacy ? local : null);
+    const device = stableDevice(saved ?? legacy, env.TOKSCALE_DEVICE_ID);
+    const scheduled = async () => (await configuration(join(config, 'settings.json'), 128 * 1024))?.autosubmit?.enabled === true;
+    if (uploading && await scheduled()) return fail('autosubmit');
+    if (uploading && ((legacy || saved || env.TOKSCALE_DEVICE_ID) && !device || saved && legacy && saved.id !== legacy.id)) return fail('no-device');
+    if (uploading && !zone) return fail('no-timezone');
+    if (zone) new Intl.DateTimeFormat('en', { timeZone: zone });
+    const source = { id: device?.id ?? (uploading ? randomUUID() : 'preview-only'), zone };
+    const headers = { Authorization: 'Bearer ' + paired.secret, 'X-PA-Cafe-House': paired.house };
+    const call = (path, options) => request(paired.url + '/usage/' + path, {
+      ...options, headers: { ...headers, ...options.headers }, redirect: 'error',
+      signal: AbortSignal.any([held.signal, AbortSignal.timeout(10000)]) });
     if (uploading) {
-      if (settings?.autosubmit?.enabled !== false) return { history: 'autosubmit', quota: 'autosubmit' };
-      // Old hosts may return 200 for an unrecognized query. Require the explicit
-      // owner-and-house proof; neither mode guesses from a display name.
-      const check = new URL('/api/auth/token', origin);
-      check.searchParams.set('house', house);
-      const matched = await (async () => {
-        try {
-          const response = await request(check, { method: 'GET', redirect: 'error',
-            headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.any([held.signal, AbortSignal.timeout(5000)]) });
-          if (!response.ok) return false;
-          const receipt = await response.json();
-          return receipt?.ok === true && receipt.houseMatched === true;
-        } catch { return false; }
-      })();
-      if (!matched) return { history: 'house-not-verified', quota: 'house-not-verified' };
-    }
-    const send = async (path, data, limit) => {
-      if (!permitted() || held.signal.aborted) return 'disconnected';
-      const currentSettings = await boundedJson(join(config, 'settings.json'), 128 * 1024).catch(() => null);
-      if (currentSettings?.autosubmit?.enabled !== false) return 'autosubmit';
-      const body = JSON.stringify(data);
-      if (Buffer.byteLength(body) > limit) return 'too-large';
-      try {
-        const response = await request(new URL(path, origin), { method: 'POST', redirect: 'error',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body, signal: AbortSignal.any([held.signal, AbortSignal.timeout(5000)]) });
-        if (!response.ok) return response.status === 401 ? 'connect' : 'rejected';
-        if (path === '/api/submit') {
-          const receipt = await response.json();
-          if (typeof receipt?.submissionId !== 'string') return 'rejected';
-        }
-        if (path === '/api/quota') {
-          const receipt = await response.json();
-          if (!Number.isSafeInteger(receipt?.pools) || receipt.pools < 1) return 'rejected';
-        }
-        return 'sent';
-      } catch { return 'unavailable'; }
-    };
-    let history = 'no-device', days = 0;
-    const device = stableDevice(await boundedJson(join(config, 'device.json'), 8192).catch(() => null), env.TOKSCALE_DEVICE_ID);
-    if (device || !uploading) {
-      // Different date buckets on the same device can make the host count the same history twice.
-      const original = settings?.scanner;
-      if (uploading && !original?.bucketTimezone) history = 'no-timezone';
-      else {
-        try {
-          if (original?.bucketTimezone) new Intl.DateTimeFormat('en', { timeZone: original.bucketTimezone });
-          const snapshot = await scan({ bucketTimezone: original?.bucketTimezone, extraScanPaths: original?.extraScanPaths }, env, config);
-          // A preview needs no identity, never changes local Tokscale state, and exposes counts only.
-          const payload = historyEnvelope(snapshot, device ?? { id: 'preview-only' });
-          days = payload?.contributions.length ?? 0;
-          history = !payload ? 'empty' : uploading ? await send('/api/submit', payload, maxHistory)
-            : original?.bucketTimezone ? 'preview' : 'provisional';
-        } catch { history = 'unavailable'; }
+      if (!permitted()) return fail('disconnected');
+      const response = await call('check', { method: 'GET' });
+      const proof = response.ok ? await response.json() : null;
+      if (!proof?.houseMatched || proof.version !== 1 || !permitted()) return fail('house-not-verified');
+      if (!saved) saveSource(source);
+      if (mode === 'enable' || mode === 'quota-on') {
+        if (prior.revision !== readSharing().revision) return fail('off');
+        saveSharing({ enabled: true, quota: mode === 'quota-on' || prior.quota });
       }
     }
-    const cache = await boundedJson(join(config, 'cache', 'subscription-usage-cache.json'), maxQuota).catch(() => null);
-    const quota = observedQuota(cache, now());
-    return { history, quota: !quota ? 'no-observation' : uploading ? await send('/api/quota', quota, maxQuota) : 'preview',
-      ...(uploading ? {} : { days, accounts: quota?.data.length ?? 0 }) };
+    const sharing = readSharing();
+    const allowed = quota => permitted() && !held.signal.aborted && (!automatic || readSharing().enabled) &&
+      (!quota || readSharing().quota) && readSharing().revision === sharing.revision;
+    const send = async (path, data, limit) => {
+      const body = JSON.stringify(data);
+      if (Buffer.byteLength(body) > limit) return 'too-large';
+      if (await scheduled()) return 'autosubmit';
+      if (!allowed(path === 'quota')) return 'disconnected';
+      try {
+        const response = await call(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+        if (!response.ok) return response.status === 401 ? 'disconnected' : 'rejected';
+        const receipt = await response.json();
+        if (path === 'submit' && typeof receipt?.submissionId !== 'string') return 'rejected';
+        if (path === 'quota' && !(Number.isSafeInteger(receipt?.pools) && receipt.pools > 0)) return 'rejected';
+        return receipt.warnings?.length ? 'partial' : 'sent';
+      } catch { return 'unavailable'; }
+    };
+    const result = { history: 'unchanged', quota: 'off' };
+    if (mode !== 'quota-on') {
+      try {
+        const snapshot = await scan({ bucketTimezone: zone ?? local, extraScanPaths: original?.extraScanPaths }, env, config);
+        const payload = historyEnvelope(snapshot, source);
+        if (!uploading) {
+          const days = payload?.contributions ?? [];
+          const tokens = days.reduce((sum, day) => sum + day.totals.tokens, 0);
+          const cost = days.reduce((sum, day) => sum + day.totals.cost, 0);
+          return { history: days.length ? zone ? 'preview' : 'provisional' : 'empty', quota: 'off', days: days.length, tokens, cost };
+        }
+        if (payload) {
+          const sessions = sessionRows(snapshot, tracked, now());
+          if (sessions.length) payload.sessions = sessions;
+          result.history = await send('submit', payload, maxHistory);
+        } else result.history = snapshot?.contributions?.length === 0 ? 'empty' : 'unavailable';
+      } catch { result.history = 'unavailable'; }
+    }
+    if (sharing.quota && allowed(true)) {
+      try {
+        const cache = await configuration(join(config, 'cache', 'subscription-usage-cache.json'), maxQuota).catch(() => null);
+        const quota = observedQuota(cache, now()) ?? observedQuota(await refresh(env), now());
+        result.quota = quota ? await send('quota', quota, maxQuota) : 'no-observation';
+      } catch { result.quota = 'unavailable'; }
+    }
+    return { ...result, sharing: readSharing() };
   } finally { held.release(); }
 }

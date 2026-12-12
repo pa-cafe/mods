@@ -81,7 +81,16 @@ async function pairing(path, data) {
   if (!body) throw new Error(`Pairing returned HTTP ${status}`);
   return body;
 }
-const publicConnection = value => value && ({ url: value.url, cafe: value.cafe, usageHelperAvailable: usageHelperAvailable() });
+function sharingFor(device) {
+  const saved = read('usage-sharing.json');
+  const enabled = saved?.url === device.url && saved?.house === device.house && saved?.enabled === true;
+  return { enabled, quota: enabled && saved.quota === true, revision: saved?.revision };
+}
+function publicConnection(value) {
+  if (!value) return null;
+  const sharing = sharingFor(value);
+  return { url: value.url, cafe: value.cafe, usageHelperAvailable: usageHelperAvailable(), ...(sharing.enabled && { sharing }) };
+}
 async function coreJson(args, { timeout = 2000, maxBuffer = 262_144 } = {}) {
   try {
     const { stdout } = await runCore(coreBinary, [...args, '--json'], { timeout, maxBuffer });
@@ -634,7 +643,8 @@ switch (action) {
   case 'reply-upload': {
     const value = connection(read('connection.json'));
     const target = JSON.parse(args[1]);
-    const { session, terminal } = target;
+    const { session, terminal, turn } = target;
+    const numbered = turn !== undefined;
     const codex = session.replyLifecycle === 'codex';
     const allowed = () => {
       const state = read('dispatch.json');
@@ -644,16 +654,14 @@ switch (action) {
         (!target.profile || (target.profile.lifecycle === lifecycle && target.profile.on === null && stillApproved(value, target.profile, session)));
     };
     if (!value || value.url !== args[0] || !replyId(session.id) || !replyId(session.replyNonce) || !allowed()) { emit(null); break; }
+    if (numbered && (!Number.isSafeInteger(turn) || turn < 1)) { emit(null); break; }
     const file = replyName(session.id);
     const reply = read(file);
     // Core can report a finished turn before the Stop hook writes the
     // capture. The bridge checks again with its bounded per-turn backoff.
     if (!reply) { emit({ retry: true }); break; }
     if (reply.nonce !== session.replyNonce || (reply.lifecycle === 'codex') !== codex || !replyId(reply.id) || typeof reply.text !== 'string') { emit(null); break; }
-    // A fresh capture belongs to the turn that just ended. An older one is
-    // sent only if it names the turn Core still shows as the last one: Herdr
-    // Desktop was closed or the cafe was out of reach when the agent finished,
-    // and nothing has run in that terminal since.
+    if (numbered && (reply.turn !== turn || reply.terminal !== terminal)) { emit({ retry: true }); break; }
     const fresh = Number.isSafeInteger(reply.time) && Date.now() - reply.time <= 45_000;
     const turned = Number.isSafeInteger(reply.time) && Number.isSafeInteger(reply.turn);
     if (!fresh && !turned) { erase(file); emit(null); break; }
@@ -661,7 +669,8 @@ switch (action) {
     const agent = live?.report ?? live?.status;
     const status = typeof live?.status === 'string' ? live.status : agent?.state;
     if (!live || !allowed() || !(codex ? agent?.app === 'codex' : ['claude-code', 'claude'].includes(agent?.app))) { emit({ retry: allowed() }); break; }
-    if (!fresh && live.turn !== reply.turn) {
+    if (numbered && live.turn !== turn) { emit({ retry: true }); break; }
+    if (!numbered && !fresh && live.turn !== reply.turn) {
       // A later turn has ended since: this reply would read as the answer to another message.
       if (Number.isSafeInteger(live.turn) && live.turn > reply.turn) { erase(file); emit(null); }
       else emit({ retry: true });
@@ -671,7 +680,7 @@ switch (action) {
     // From here the capture is this turn's reply and only the cafe is missing:
     // `held` tells the bridge to keep offering it instead of giving up.
     const result = await post(value.url, { op: 'reply', task: session.task, session: session.id, terminal, id: reply.id,
-      text: reply.text.replaceAll(value.secret, '[redacted]') }, value.secret).catch(() => null);
+      ...(numbered && { turn }), text: reply.text.replaceAll(value.secret, '[redacted]') }, value.secret).catch(() => null);
     if (result?.status === 200 && read(file)?.id === reply.id) erase(file);
     const retry = !result || [408, 409, 425, 429].includes(result.status) || result.status >= 500;
     emit({ retry, ...(retry && { held: true }) });
@@ -687,6 +696,18 @@ switch (action) {
     const value = connection(read('connection.json'));
     if (!value || value.url !== args[0]) { emit({ status: 403, body: null }); break; }
     const op = JSON.parse(args[1]);
+    if (op.op === 'request-help') {
+      const { terminal, turn } = op;
+      const state = read('dispatch.json');
+      const session = state?.sessions?.find(row => row.id === op.session && row.task === op.task);
+      const profile = session && state.profiles?.find(row => row.id === session.profile);
+      const live = profile && Number.isSafeInteger(turn) && turn > 0 &&
+        await liveTerminal(value, { profile, session, terminal }).catch(() => null);
+      const status = typeof live?.status === 'string' ? live.status : live?.status?.state;
+      if (status !== 'done' || live.turn !== turn) { emit({ status: 409, body: null }); break; }
+      emit(await post(value.url, { op: 'request-help', task: session.task, session: session.id, terminal, turn }, value.secret));
+      break;
+    }
     if (!['sync', 'claim', 'disconnect'].includes(op.op)) throw new Error('Invalid device request');
     if (op.op === 'sync' && Array.isArray(op.reports)) op.reports = await withPrompts(value, op.reports);
     emit(await post(value.url, op, value.secret));
@@ -723,7 +744,7 @@ switch (action) {
     emit(value?.url === args[0] ? await answer(value, JSON.parse(args[1])) : null);
     break;
   }
-  case 'forget': erase('connection.json'); erase('pending.json'); erase('dispatch.json'); eraseReplies(); emit(null); break;
+  case 'forget': erase('usage-sharing.json'); erase('connection.json'); erase('pending.json'); erase('dispatch.json'); eraseReplies(); emit(null); break;
   case 'cancel': erase('pending.json'); emit(null); break;
   case 'owned-space': {
     const [core] = args;
@@ -739,7 +760,18 @@ switch (action) {
     if (!paired || args[0] !== paired.url) { emit({ history: 'disconnected', quota: 'disconnected' }); break; }
     if (!usageHelperAvailable()) { emit({ history: 'unavailable', quota: 'unavailable' }); break; }
     emit(await syncTokscale(origin.origin, {
-      mode: args[1], house: paired.house,
+      mode: args[1], paired,
+      tracked: (() => {
+        const dispatch = read('dispatch.json');
+        return dispatch?.device === paired.url ? dispatch.sessions : [];
+      })(),
+      readSharing: () => sharingFor(paired),
+      saveSharing: choice => {
+        if (connection(read('connection.json'))?.secret !== paired.secret) throw new Error('Pairing changed');
+        write('usage-sharing.json', { ...choice, url: paired.url, house: paired.house, revision: randomUUID() });
+      },
+      readSource: () => read('usage-source.json'),
+      saveSource: value => write('usage-source.json', value),
       lockFile: join(folder, 'tokscale-upload.lock'),
       permitted: () => {
         try { return connection(read('connection.json'))?.secret === paired.secret; }

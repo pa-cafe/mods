@@ -4,7 +4,7 @@ The one-paste installer opens a visible **PA Cafe** tab in Herdr. Use **PA Cafe 
 
 ## Install or update with one paste
 
-The desktop mod is public in [pa-cafe/mods](https://github.com/pa-cafe/mods), so the commands need no GitHub account. They download only this folder of that repository. Quit **Herdr Desktop** before copying the mod; Herdr Core and already-running terminals can stay running.
+The desktop mod is public in [pa-cafe/mods](https://github.com/pa-cafe/mods), so the commands need no GitHub account. They download this folder and the matching native scanner from a pinned GitHub release. Quit **Herdr Desktop** before copying the mod; Herdr Core and already-running terminals can stay running.
 
 **macOS / Linux (terminal)**
 
@@ -24,20 +24,25 @@ The command checks Git before cloning and uses a temporary checkout. The install
 
 **Existing Git checkout of pa-cafe/mods:** in `connectors/herdr-desktop/`, `./install.sh` installs the checked-out Git commit, excluding working-tree edits, without opening Desktop. Add `--open` to install and open it or use `./install.sh --show` to open it without replacing files. Use `./install.sh --update` to fetch and install `origin/main` without changing the checkout, or `./install.sh --ref <commit-or-local-tag>` for rollback. On Windows run these inside Git Bash. An optional custom profile can be selected via `HERDR_APP_HOME` (in PowerShell, `$env:HERDR_APP_HOME = 'C:\Users\You\my-herdr-profile'` for that shell).
 
-**Manual alternative:** copy only `pacafe-desktop/` to the profile's `mods/` directory. No layout is required. A previously installed `pacafe-main` layout is left alone.
+**Manual alternative:** copying only `pacafe-desktop/` to the profile’s `mods/` directory gives you dispatch without the native scanner. No layout is required. A previously installed `pacafe-main` layout is left alone.
 
 1. Open **PA Cafe Settings** and check the address under **連線目標**. Choose **取得配對碼**, open the approval link, and approve it as the cafe owner after checking the code. Successful pairing opens a regular **PA Cafe** receiver tab in a local Space. If there is no local Space yet, choose **選擇資料夾並開啟 PA Cafe** (or open one first, then choose **開啟 PA Cafe 分頁**) in Settings. Existing pairings can use **開啟 PA Cafe 分頁** to resume after an update or restart.
 2. In **派工權限**, open the **Spaces** or **Agents** multi-select to change its checkboxes, then click **套用權限**. Spaces default to included, so a newly discovered Space automatically joins for Agents you previously approved. Untick any Space you want to exclude, including with **清除** for all currently listed Spaces. Agents default to off; newly discovered Agents are not automatically approved. An existing approved Space's path or an existing launcher change still requires applying again. If automatic additions would exceed the 40-combination limit, existing approvals keep working until you narrow the selection.
 3. Upgrading from the two-list picker retains its selected Agents and preserves exclusions for Spaces known at first discovery. The earlier per-Space permission matrix is not imported. Pairing and the connection target are not reset.
 4. New tasks open in a regular Herdr tab in the approved Space. Settings only retain a manual-start shortcut for agents that cannot receive a starting prompt. In the phone, **Paired desktops** lets the owner revoke the connection.
 
-## Tokscale usage preview
+## Share usage from Herdr Desktop
 
-In the paired Desktop settings, **在本機預覽** shows the number of available history days and fresh quota accounts. Nothing is sent, and the preview does not open the Tokscale upload login. **上傳至配對小屋** is a separate, one-shot action. It reuses the existing PA Cafe upload login only if it is bound to the same origin and the server explicitly verifies that the token belongs to the paired house's owner; older servers cannot receive these uploads. This does not create a token, change an existing login or install/schedule a job. History and quota are separate results and one may be unavailable while the other succeeds.
+1. Pair as the cafe owner and open **PA Cafe Settings**. Dispatch works with sharing off. Installing, updating and pairing leave new sharing permissions off.
+2. Select **在本機預覽** to see the number of days, tokens and estimated cost for Claude Code and Codex. Preview stays on the computer and uses cached pricing only. A missing price can make the estimate incomplete.
+3. Choose **上傳一次** for one upload, or **開啟用量同步** to upload now, when the receiver next starts, every 45 minutes while it runs, and after a task finishes. Nearby completions are grouped. **停止用量同步** also turns off quota sharing.
+4. **另外開啟額度分享** is optional. It uses a fresh observation from the last five minutes or asks Claude and Codex through their existing sign-ins. Turn it off separately with **停止分享額度**. A missing reading never becomes a zero.
 
-- History uses a small native scanner linked directly against the pinned dnplus Tokscale Core Rust crate, not the Tokscale CLI. This preview reads local **Codex and Claude Code** history. It sends daily/client/model token aggregates, estimated cached-price floors, and the existing Tokscale device ID, not prompts, sessions, paths, command lines, or credentials in the payload. It does not contact provider APIs. An upload requires an existing device ID and pinned reporting time zone and refuses a conflicting device ID override; it never mints a new source. Without a previously pinned reporting time zone, local history preview is provisional and only fresh quota can be uploaded. Do not guess a time zone for an existing device: changing date buckets can duplicate prior usage. The existing Tokscale autosubmit must already be disabled; the mod won't turn it off itself.
-- Quota only accepts valid, at most five-minute-old **Codex / Claude** observations already present in the Tokscale subscription cache. It strips raw emails, account labels and diagnostics and preserves the identity used by the existing quota endpoint. Unknown, stale or unavailable observations do not become zeroes. The mod does not yet refresh provider quota or replace all standalone Tokscale workflows.
-- The usage tool is optional. From a trusted checkout, run `./install.sh --with-usage` to explicitly build and add the scanner at the selected commit; the default install never builds or runs it. This needs an installed Rust 2024/Cargo toolchain, and downloading pinned build dependencies can require network access. Use the same option on updates if you want to keep the scanner. No executable is committed, and installing the optional tool does not scan or upload anything. If the helper is absent, Settings explains how to enable it. macOS packaging is verified; Windows packaging has not been exercised end to end. An OS advisory lock prevents overlapping manual runs and releases after a forced quit.
+The mod verifies the paired cafe before each upload. Members can see summaries. The payload includes a stable device ID, daily counts by tool and model, estimated costs and message counts. For recent tasks with captured replies it also includes the matching session ID, time range, model and totals. Quota includes an account code, plan, percentages and reset times. The cafe stores a hash of the account code. Conversations, paths, email addresses and provider credentials stay on this computer.
+
+**Moving from Tokscale.** If automatic uploads are still running, run `tokscale autosubmit disable` once. Keep `device.json` and the scanner time zone in `settings.json`. The mod reuses both. Restore missing original settings before uploading if an older installation is detected. You can revoke the old upload token in the cafe after switching. Existing usage remains in the cafe. A new computer gets its own ID and local reporting time zone after the first successful pairing check. No separate Tokscale install, login or scheduled job is needed.
+
+**Installation.** The installer checks the scanner’s SHA-256 against the selected Git revision before replacing your mod. Prebuilt scanners cover macOS and Linux on arm64 and x64, plus Windows x64. From a trusted checkout, run `./install.sh --with-usage` to build from locked source with Rust 2024 and Cargo, or `./install.sh --without-usage` to skip the scanner. A failed download or checksum check leaves your existing installation intact.
 
 ## When dispatch runs
 
@@ -73,7 +78,7 @@ For a key binding in `keys.json`, `pacafe-desktop.confirm-next` brings the next 
 
 When a dispatched agent reports an error, a compatible cafe (its sync answer says `details: true`) also gets the agent's own one-line reason, at most 200 characters with the pairing secret removed, and shows it with the task.
 
-When the cafe counts tokens per task (its sync answer says `agentSessions: true`), each report also names the agent's own session, the name Tokscale gives that session's usage, so the cafe can add it to the computer's row on the work board. It is known only for tasks whose replies are captured: Claude Code runs under the task's session id, and for Codex the helper reads the conversation the hook pinned at the first prompt (looked up again every 30 seconds until Codex gets that far). The usage itself still arrives from Tokscale; no transcript or count leaves the computer with the report.
+When the cafe counts tokens per task (its sync answer says `agentSessions: true`), each report also names the agent's own session, the name Tokscale gives that session's usage, so the cafe can add it to the computer's row on the work board. It is known only for tasks whose replies are captured: Claude Code runs under the task's session id, and for Codex the helper reads the conversation the hook pinned at the first prompt (looked up again every 30 seconds until Codex gets that far). Counts arrive separately when you share usage. The task report excludes transcripts and token totals.
 
 ### Teams
 

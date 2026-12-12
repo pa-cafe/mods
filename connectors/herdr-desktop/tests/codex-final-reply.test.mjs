@@ -42,7 +42,7 @@ test('only the final Chinese assistant message from the pinned Codex turn reache
     labels: { 'pacafe.task': sessionId, 'pacafe.profile': target.profile.id, 'pacafe.session': sessionId } };
   writeFileSync(join(bin, 'hc'), `#!/bin/sh\ncase "$1" in server) printf '%s' '{"core":{"id":"fixture-core"}}';; get) cat "$NATIVE_FIXTURE";; esac\n`, { mode: 0o700 });
   const nativeFixture = join(home, 'native.json');
-  const updateNative = status => writeFileSync(nativeFixture, JSON.stringify({ ...native, status }));
+  const updateNative = (status, turn) => writeFileSync(nativeFixture, JSON.stringify({ ...native, status, turn }));
   const seen = [];
   const server = createServer(async (req, res) => {
     let body = '';
@@ -70,7 +70,7 @@ test('only the final Chinese assistant message from the pinned Codex turn reache
   const send = event => run(hook, [directory, 'codex'], {
     cwd: workspace, session_id: thread, turn_id: 'turn-one', ...event,
   });
-  const upload = () => run(helper, ['reply-upload', home, url, JSON.stringify(target)]);
+  const upload = turn => run(helper, ['reply-upload', home, url, JSON.stringify({ ...target, turn })]);
   const spool = join(directory, replyName(sessionId));
   const binding = join(directory, codexBindingName(sessionId));
   const final = { hook_event_name: 'Stop', last_assistant_message: '這是一則測試回覆，繁體中文顯示正常。' };
@@ -107,10 +107,19 @@ test('only the final Chinese assistant message from the pinned Codex turn reache
   assert.deepEqual(seen, [{ op: 'reply', task: sessionId, session: sessionId, terminal: target.terminal, id: first.id, text: final.last_assistant_message }]);
   assert.equal(existsSync(spool), false);
 
+  updateNative('working', 1);
+  const nextReply = 'Codex 第二輪';
+  await send({ ...final, turn_id: 'turn-two', last_assistant_message: nextReply });
+  updateNative('done', 2);
+  assert.deepEqual(await upload(2), { retry: false });
+  assert.equal(seen.at(-1).turn, 2);
+  assert.equal(seen.at(-1).text, nextReply);
+  assert.equal(existsSync(spool), false);
+
   await send(final);
   state(false);
   assert.equal(await upload(), null);
-  assert.equal(seen.length, 1);
+  assert.equal(seen.length, 2);
   assert.deepEqual(await threads([sessionId]), {}, 'a task that no longer captures replies names no conversation');
 });
 

@@ -9,7 +9,7 @@ import { leadPrompt, teamBrief, teammates } from './team.js';
 
 const helper = async (action, ...args) => {
   const home = appHome();
-  const result = await exec('node', [`${home}/mods/pacafe-desktop/credentials.mjs`, action, home, ...args], { timeout: action === 'wake' ? 100_000 : action === 'tokscale-usage' ? 50_000 : action === 'answer' ? 35_000 : 15_000 });
+  const result = await exec('node', [`${home}/mods/pacafe-desktop/credentials.mjs`, action, home, ...args], { timeout: action === 'wake' ? 100_000 : action === 'tokscale-usage' ? 115_000 : action === 'answer' ? 35_000 : 15_000 });
   if (result.code !== 0) throw new Error('The PA Cafe helper could not finish. Check that Node.js 18.17+ is on Herdr’s PATH.');
   return JSON.parse(result.stdout);
 };
@@ -57,6 +57,9 @@ export class DispatchBridge {
   viewing = false;
   replyUploads = new Map();
   replyTurns = new Map();
+  assistance = [];
+  assistanceSent = new Map();
+  assistanceNotice = '';
   reportedTerminalSignatures = new Map();
   placementAttempts = new Map();
   agentSessionChecks = new Map();
@@ -74,20 +77,33 @@ export class DispatchBridge {
     this.dispatchEnabled = dispatchEnabled;
   }
 
+  nextUsageAt = 0;
+  lastUsageAt = 0;
+
   async syncUsage(mode) {
     if (!this.connection?.usageHelperAvailable || this.usageBusy || this.closed) return;
     const device = this.connection;
     this.usageBusy = true;
+    if (mode !== 'preview') {
+      this.lastUsageAt = Date.now();
+      this.nextUsageAt = this.lastUsageAt + 45 * 60_000;
+    }
     this.usageResult = null;
     this.changed();
     try {
       const result = await helper('tokscale-usage', device.url, mode);
-      if (this.connection === device) this.usageResult = result;
+      if (this.connection === device) {
+        this.usageResult = result;
+        if (result.sharing) device.sharing = result.sharing;
+        if (result.history === 'off') device.sharing = null;
+        if (mode === 'auto' && !['empty', 'sent', 'partial'].includes(result.history)) this.nextUsageAt = Date.now() + 5 * 60_000;
+      }
     } catch {
       if (this.connection === device) this.usageResult = { history: 'unavailable', quota: 'unavailable' };
     } finally {
       this.usageBusy = false;
       this.changed();
+      this.wake?.();
     }
   }
 
@@ -139,6 +155,8 @@ export class DispatchBridge {
       this.changed();
       cx.notify();
       if (this.pending) continue;
+      const automatic = this.dispatchEnabled && this.connection?.usageHelperAvailable && this.connection.sharing?.enabled;
+      if (automatic && !this.usageBusy && Date.now() >= this.nextUsageAt) void this.syncUsage('auto');
       const actionQueued = new Promise(resolve => { this.wake = () => resolve('action'); });
       const idle = Boolean(this.dispatchEnabled && this.connection && this.wakeMode !== 'legacy' && !this.viewing && !this.hasActiveSession());
       const settled = idle && this.sessions.some(session => this.usable(session.profile) && this.taskStatus.get(session.task) === 'turn-finished');
@@ -149,7 +167,9 @@ export class DispatchBridge {
       // A first-run check moves on its own clock, without asking the cafe.
       // While a task runs, the regular poll above already advances it.
       const checkTick = this.checkAgain && idle ? cx.sleep(this.checkAgain).then(() => 'check') : new Promise(() => {});
-      const result = await Promise.race([wait, actionQueued, localCheck, checkTick]);
+      const events = [wait, actionQueued, localCheck, checkTick];
+      if (automatic && idle && !this.usageBusy) events.push(cx.sleep(Math.max(1000, this.nextUsageAt - Date.now())).then(() => 'usage'));
+      const result = await Promise.race(events);
       const outcome = typeof result === 'string' ? result : result.outcome;
       this.wake = null;
       if (this.closed) return;
@@ -225,7 +245,7 @@ export class DispatchBridge {
   }
 
   uploadReply(connection, report, target, replyNonce, turn, replyLifecycle) {
-    if (!Number.isSafeInteger(turn) || this.replyTurns.get(report.session) === turn) return;
+    if (!Number.isSafeInteger(turn) || (this.numberedReplies && turn < 1) || this.replyTurns.get(report.session) === turn) return;
     const now = Date.now();
     let entry = this.replyUploads.get(report.session);
     // A different turn waits for the prior operation to settle.
@@ -247,7 +267,9 @@ export class DispatchBridge {
       const delay = retryDelays[entry.tries++] ?? (entry.held ? heldReplyDelay : undefined);
       if (delay !== undefined && Date.now() + delay < entry.until) entry.nextAt = Date.now() + delay;
     };
-    void helper('reply-upload', connection.url, JSON.stringify({ ...target, terminal: report.terminal, session: { ...target.session, replyNonce, ...(replyLifecycle && { replyLifecycle }) } }))
+    const upload = { ...target, terminal: report.terminal, ...(this.numberedReplies && { turn }),
+      session: { ...target.session, replyNonce, ...(replyLifecycle && { replyLifecycle }) } };
+    void helper('reply-upload', connection.url, JSON.stringify(upload))
       .then(result => {
         if (this.closed || this.connection !== connection || this.replyUploads.get(report.session) !== entry) return;
         if (result?.retry) retry(result.held === true);
@@ -327,6 +349,8 @@ export class DispatchBridge {
     this.historySupported = false;
     this.justPaired = false;
     this.connection = connection;
+    this.nextUsageAt = 0;
+    this.lastUsageAt = 0;
     this.wakeWait = null;
     this.wakeMode = 'check';
     this.wakeIssue = false;
@@ -336,6 +360,7 @@ export class DispatchBridge {
     this.lastSettledSignature = undefined;
     this.profileAvailability = false;
     this.turnReports = false;
+    this.numberedReplies = false;
     this.approvals = false;
     this.teamReports = false;
     this.detailReports = false;
@@ -355,6 +380,9 @@ export class DispatchBridge {
     this.viewing = false;
     this.taskStatus.clear();
     this.replyTurns.clear();
+    this.assistance = [];
+    this.assistanceSent.clear();
+    this.assistanceNotice = '';
     this.reportedTerminalSignatures.clear();
     this.placementAttempts.clear();
     this.replyUploads.clear();
@@ -524,6 +552,9 @@ export class DispatchBridge {
         session.recoveryReleased = true;
         recovered = true;
       }
+      if (status === 'turn-finished' && this.taskStatus.get(session.task) !== status && this.connection?.sharing?.enabled) {
+        this.nextUsageAt = Math.min(this.nextUsageAt, Math.max(Date.now() + 3000, this.lastUsageAt + 60_000));
+      }
       this.taskStatus.set(session.task, status);
       // A task whose agent reports is past every first-run screen. After the
       // barista asked for a new check, only a terminal started since then
@@ -559,6 +590,7 @@ export class DispatchBridge {
     if (!this.historySupported) this.stopHistory();
     const learnedTurnReports = !this.turnReports && !compatible && result.turnReports === true;
     this.turnReports = !compatible && result.turnReports === true;
+    this.numberedReplies = result.replyTurns === true;
     // The cafe can switch phone answers off (HERDR_REMOTE_APPROVAL) without a new mod.
     this.approvals = !compatible && result.approvals === true;
     this.teamReports = !compatible && result.teammates === true;
@@ -571,6 +603,7 @@ export class DispatchBridge {
     this.lastSettledSignature = learnedTurnReports &&
       reports.some(report => report.status === 'turn-finished' && report.terminal) ? undefined : settledSignature;
     this.reportedTerminalSignatures = terminalSignatures;
+    this.updateAssistance(result.assistance, reports, reportTurns);
 
     const finished = new Set(reports.filter(report => report.status === 'turn-finished').map(report => report.session));
     for (const [session, entry] of this.replyUploads) {
@@ -780,6 +813,34 @@ export class DispatchBridge {
     if (!profile) return null;
     const { id, address, task, command } = session;
     return { profile, session: { id, address, task, command } };
+  }
+
+  updateAssistance(offers, reports, turns) {
+    const choices = new Map();
+    const finished = reports.filter(row => row.status === 'turn-finished');
+    const sessions = new Set(this.sessions.map(row => row.id));
+    for (const id of this.assistanceSent.keys()) if (!sessions.has(id)) this.assistanceSent.delete(id);
+    for (const offer of Array.isArray(offers) ? offers.slice(0, 100) : []) {
+      if (!uuid(offer?.task) || !uuid(offer.session) || !Number.isSafeInteger(offer.turn) || offer.turn < 1 ||
+          turns.get(offer.session) !== offer.turn || this.assistanceSent.get(offer.session) === offer.turn) continue;
+      const target = this.targetFor(offer, finished);
+      if (target) choices.set(offer.task, { task: offer.task, session: offer.session, terminal: offer.terminal, turn: offer.turn,
+        workspace: target.profile.workspace });
+    }
+    this.assistance = [...choices.values()];
+  }
+
+  async requestHelp({ task, session, terminal, turn }) {
+    const connection = this.connection;
+    this.assistanceNotice = '';
+    const available = this.assistance.some(row => row.task === task && row.session === session && row.terminal === terminal && row.turn === turn);
+    if (!available || !connection || this.closed) throw new Error('這一輪已無法送出求助。');
+    const result = await this.post({ op: 'request-help', task, session, terminal, turn }, connection);
+    if (this.closed || this.connection !== connection) return;
+    if (result?.ok !== true) throw new Error('這一輪已無法送出求助。');
+    this.assistanceSent.set(session, turn);
+    this.assistance = this.assistance.filter(row => row.task !== task);
+    this.assistanceNotice = `工作 ${task.slice(-8)} 的求助已送到小屋，等負責住民查看。`;
   }
 
   async sendHistory(connection, target, view) {
