@@ -220,6 +220,39 @@ if [[ "$usage_mode" == build ]]; then
   cp -- "$built_scanner" "$usage_binary"
   mkdir -p "$candidate/bin"
   cp -- "$usage_binary" "$candidate/bin/$usage_name"
+elif [[ "$usage_mode" == prebuilt && -f "$candidate/usage-release.txt" ]]; then
+  case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64) platform=darwin-arm64 ;;
+    Darwin-x86_64) platform=darwin-x64 ;;
+    Linux-x86_64) platform=linux-x64 ;;
+    Linux-aarch64|Linux-arm64) platform=linux-arm64 ;;
+    MINGW*-x86_64|MSYS*-x86_64|CYGWIN*-x86_64) platform=win32-x64.exe ;;
+    *) platform=unsupported ;;
+  esac
+  asset="pacafe-tokscale-history-$platform"
+  while read -r tag checksum name; do
+    [[ "$name" == "$asset" ]] || continue
+    [[ "$tag" =~ ^herdr-usage-v[0-9]+\.[0-9]+\.[0-9]+$ && "$checksum" =~ ^[0-9a-f]{64}$ ]] ||
+      fail 'Invalid scanner release metadata.'
+    usage_binary="$check_home/$usage_name"
+    printf 'Downloading %s for %s…\n' "$tag" "$platform"
+    curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 180 --retry 2 \
+      -o "$usage_binary" "https://github.com/pa-cafe/mods/releases/download/$tag/$asset" ||
+      fail 'Scanner download failed. Retry, or install just dispatch with --without-usage.'
+    if command -v sha256sum >/dev/null 2>&1; then
+      actual=$(sha256sum "$usage_binary")
+    else
+      actual=$(shasum -a 256 "$usage_binary")
+    fi
+    [[ "${actual%% *}" == "$checksum" ]] || fail 'Scanner checksum mismatch. The installed mod was not changed.'
+    chmod 700 "$usage_binary"
+    mkdir -p "$candidate/bin"
+    cp -- "$usage_binary" "$candidate/bin/$usage_name"
+    break
+  done < "$candidate/usage-release.txt"
+  if [[ -z "$usage_binary" ]]; then
+    warn 'No prebuilt scanner for this platform. Install with --with-usage to build locally.'
+  fi
 fi
 
 if [[ -n "$herdr" ]]; then
