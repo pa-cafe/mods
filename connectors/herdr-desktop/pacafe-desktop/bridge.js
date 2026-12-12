@@ -225,7 +225,7 @@ export class DispatchBridge {
   }
 
   uploadReply(connection, report, target, replyNonce, turn, replyLifecycle) {
-    if (!Number.isSafeInteger(turn) || this.replyTurns.get(report.session) === turn) return;
+    if (!Number.isSafeInteger(turn) || (this.numberedReplies && turn < 1) || this.replyTurns.get(report.session) === turn) return;
     const now = Date.now();
     let entry = this.replyUploads.get(report.session);
     // A different turn waits for the prior operation to settle.
@@ -247,7 +247,9 @@ export class DispatchBridge {
       const delay = retryDelays[entry.tries++] ?? (entry.held ? heldReplyDelay : undefined);
       if (delay !== undefined && Date.now() + delay < entry.until) entry.nextAt = Date.now() + delay;
     };
-    void helper('reply-upload', connection.url, JSON.stringify({ ...target, terminal: report.terminal, session: { ...target.session, replyNonce, ...(replyLifecycle && { replyLifecycle }) } }))
+    const upload = { ...target, terminal: report.terminal, ...(this.numberedReplies && { turn }),
+      session: { ...target.session, replyNonce, ...(replyLifecycle && { replyLifecycle }) } };
+    void helper('reply-upload', connection.url, JSON.stringify(upload))
       .then(result => {
         if (this.closed || this.connection !== connection || this.replyUploads.get(report.session) !== entry) return;
         if (result?.retry) retry(result.held === true);
@@ -336,6 +338,7 @@ export class DispatchBridge {
     this.lastSettledSignature = undefined;
     this.profileAvailability = false;
     this.turnReports = false;
+    this.numberedReplies = false;
     this.approvals = false;
     this.teamReports = false;
     this.detailReports = false;
@@ -559,6 +562,7 @@ export class DispatchBridge {
     if (!this.historySupported) this.stopHistory();
     const learnedTurnReports = !this.turnReports && !compatible && result.turnReports === true;
     this.turnReports = !compatible && result.turnReports === true;
+    this.numberedReplies = result.replyTurns === true;
     // The cafe can switch phone answers off (HERDR_REMOTE_APPROVAL) without a new mod.
     this.approvals = !compatible && result.approvals === true;
     this.teamReports = !compatible && result.teammates === true;
