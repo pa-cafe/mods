@@ -413,12 +413,24 @@ export default class PACafeDesktop extends View {
         .child(image(badge).size(24))
         .child(title(this.receiver ? 'PA Cafe 接收器' : 'PA Cafe Settings', 18).flex_1())
         .when(Boolean(this.overlay), row => row.child(button('close-settings', 'Close', () => closeOverlay(this.overlay)))));
-    if (this.receiver) return root
-      .child(title(this.receiverStatus()))
-      .child(div().text_color(hex(t.muted)).child(this.ownedBridge === activeBridge
-        ? '這個分頁正在接收派工。可切到其他分頁繼續工作。'
-        : 'PA Cafe 只會開一個接收器。可在設定查看狀態。'))
-      .child(h_flex().child(button('receiver-settings', 'PA Cafe Settings', () => run('mod.open', { name: mod }))));
+    if (this.receiver) {
+      root.child(title(this.receiverStatus()))
+        .child(div().text_color(hex(t.muted)).child(this.ownedBridge === activeBridge
+          ? '這個分頁正在接收派工。可切到其他分頁繼續工作。'
+          : 'PA Cafe 只會開一個接收器。可在設定查看狀態。'))
+        .child(h_flex().child(button('receiver-settings', 'PA Cafe Settings', () => run('mod.open', { name: mod }))));
+      for (const offer of bridge?.assistance ?? []) {
+        const name = `${offer.workspace} · ${offer.task.slice(-8)}`;
+        root.child(h_flex().items_center().gap(8)
+          .child(div().flex_1().child(name))
+          .child(Button.new(`request-help-${offer.task}`).px(10).py(6).rounded(6).bg(hex(t.raised))
+            .disabled(bridge.busy || Boolean(bridge.pollError)).accessibility_label(`${name}，請負責住民協助`)
+            .on_click((_event, cx) => this.action(cx, bridge => bridge.requestHelp(offer))).child('請負責住民協助')));
+      }
+      if (bridge?.assistanceNotice) root.child(div().text_color(hex(t.done)).child(bridge.assistanceNotice));
+      if (bridge?.actionError) root.child(div().text_color(hex(t.blocked)).child(bridge.actionError));
+      return root;
+    }
     if (!this.overlay || !bridge?.ready) {
       return root.child(div().child(bridge?.pollError ?? '正在讀取 PA Cafe 設定…'));
     }

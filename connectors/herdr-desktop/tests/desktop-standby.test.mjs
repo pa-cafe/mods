@@ -20,7 +20,7 @@ const sdk = `
   });
   export const appHome = () => '/fixture/herdr';
   export const exec = async (_, args) => {
-    if (host.helper) return { code: 0, stdout: JSON.stringify(await host.helper(args[1])) };
+    if (host.helper) return { code: 0, stdout: JSON.stringify(await host.helper(args[1], args.slice(2))) };
     if (args[1] === 'wake' && host.wake) return { code: 0, stdout: JSON.stringify(await host.wake()) };
     if (args[1] === 'id' && host.nextId) return { code: 0, stdout: JSON.stringify(host.nextId()) };
     if (args[1] !== 'reply-upload') throw new Error('Unexpected helper');
@@ -509,6 +509,65 @@ test('negotiates native turns and reports distinct completed turns on the same l
   assert.deepEqual(posts.map(op => op.reports[0].session), ['session', 'session', 'session']);
   assert.deepEqual(posts.map(op => op.reports[0].turn), [undefined, 7, 8]);
   assert.equal(posts[2].reports[0].canSend, true);
+});
+
+test('adds a reply turn only when the paired cafe requests it', async () => {
+  const bridge = fixture();
+  bridge.sessions = [{ ...session, replyPolicy: 1, replyNonce: 'nonce', replyLifecycle: 'claude' }];
+  const uploads = [];
+  native.helper = async (action, [, , payload]) => {
+    assert.equal(action, 'reply-upload');
+    uploads.push(JSON.parse(payload));
+    return { retry: false };
+  };
+  let capabilities = { turnReports: true };
+  bridge.post = async () => capabilities;
+  native.live = [boundTurn(7)];
+  await bridge.sync();
+  await setImmediate();
+  assert.equal(uploads.length, 1);
+  assert.equal('turn' in uploads[0], false);
+  capabilities = { turnReports: true, replyTurns: true };
+  native.live = [boundTurn(8)];
+  await bridge.sync();
+  await setImmediate();
+  assert.equal(uploads.length, 2);
+  assert.equal(uploads[1].turn, 8);
+  assert.equal(uploads[1].terminal, 'remote/t1:41:1234');
+});
+
+test('offers help only for a matching finished task and hides the action after the cafe queues it', async () => {
+  const bridge = fixture();
+  const task = '12345678-1234-4234-9234-123456789abc';
+  const id = '12345678-1234-4234-9234-123456789def';
+  const terminal = 'remote/t1:41:1234';
+  const offer = { task, session: id, terminal, turn: 7 };
+  bridge.usable = () => ({ ...profile, workspace: 'Approved space' });
+  bridge.sessions = [{ ...session, task, id }];
+  native.live = [{ ...boundTurn(7), labels: { 'pacafe.task': task, 'pacafe.session': id, 'pacafe.profile': profile.id } }];
+  const requests = [];
+  let accepted = false;
+  bridge.post = async op => {
+    if (op.op === 'sync') return { turnReports: true, assistance: [null, { ...offer, task: id }, { ...offer, turn: 8 }, offer] };
+    requests.push(op);
+    return accepted ? { ok: true } : null;
+  };
+  await bridge.sync();
+  assert.deepEqual(bridge.assistance, [{ ...offer, workspace: 'Approved space' }]);
+  assert.deepEqual(requests, []);
+  await assert.rejects(bridge.requestHelp({ ...offer, turn: 8 }));
+  assert.deepEqual(requests, []);
+  await assert.rejects(bridge.requestHelp(bridge.assistance[0]));
+  assert.equal(bridge.assistanceNotice, '');
+  assert.deepEqual(bridge.assistance, [{ ...offer, workspace: 'Approved space' }]);
+  accepted = true;
+  await bridge.requestHelp(bridge.assistance[0]);
+  assert.deepEqual(requests, [{ op: 'request-help', ...offer }, { op: 'request-help', ...offer }]);
+  assert.match(bridge.assistanceNotice, /已送到小屋/);
+  await bridge.sync();
+  assert.deepEqual(bridge.assistance, []);
+  await assert.rejects(bridge.requestHelp(offer));
+  assert.equal(requests.length, 2);
 });
 
 test('does not transmit counters after receiving no capability or without a valid terminal binding', async () => {

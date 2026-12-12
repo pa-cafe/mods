@@ -61,15 +61,27 @@ function core() {
   return { address, get: (...args) => JSON.parse(execFileSync('hc', [...args, '--json'], options)) };
 }
 
-// Claude Code names its session in the hook's arguments, so Core is asked only
-// for the turn. No answer leaves the capture without one; it is then good only
-// while it is fresh.
-function claudeTurn(state, session) {
+function captureObservation(terminal, binding) {
+  const status = typeof terminal.status === 'string' ? terminal.status : terminal.status?.state;
+  const turn = endingTurn(terminal);
+  return { turn, ...(binding && turn > 0 && ['working', 'done'].includes(status) && { terminal: binding }) };
+}
+
+function claudeObservation(state, session) {
   try {
     const local = core();
     const row = local && state.sessions.find(row => row.id === session);
-    return row?.address === local?.address ? endingTurn(local.get('get', local.address)) : null;
+    if (!row || row.address !== local.address) return null;
+    const terminal = local.get('get', local.address);
+    const profile = state.profiles?.find(item => item.id === row.profile && item.on === null && item.lifecycle === 'claude');
+    const binding = profile && local.get('server', 'status').core?.id === profile.core && captureBinding(profile, row, terminal);
+    return captureObservation(terminal, binding);
   } catch { return null; }
+}
+
+function captureBinding(profile, row, terminal) {
+  const alias = localAliasCandidate(profile, terminal);
+  return liveBinding(profile, row, terminal) || (alias && realpathSync(profile.folder) === alias && liveBinding(profile, row, terminal, alias));
 }
 
 function replyText(message, nonce) {
@@ -89,9 +101,8 @@ function codexSession(state) {
   if (!profile || !replyId(row.id) || !replyId(row.replyNonce)) return null;
   if (get('server', 'status').core?.id !== profile.core) return null;
   const terminal = get('get', address);
-  const alias = localAliasCandidate(profile, terminal);
-  const binding = liveBinding(profile, row, terminal) || (alias && realpathSync(profile.folder) === alias && liveBinding(profile, row, terminal, alias));
-  return binding ? { session: row.id, nonce: row.replyNonce, profile, turn: endingTurn(terminal) } : null;
+  const binding = captureBinding(profile, row, terminal);
+  return binding ? { session: row.id, nonce: row.replyNonce, profile, ...captureObservation(terminal, binding) } : null;
 }
 
 function codexReply(folder, input, session, nonce, profile) {
@@ -139,10 +150,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const input = size <= 1024 * 1024 && JSON.parse(Buffer.concat(chunks).toString('utf8'));
     const reply = input && (codex ? codexReply(folder, input, session, nonce, profile) : finalReply(input, session, nonce));
     if (reply) {
-      const turn = codex ? target.turn : claudeTurn(state, session);
+      const observation = codex ? target : claudeObservation(state, session);
+      const turn = observation?.turn;
+      const terminal = observation?.terminal;
       mkdirSync(folder, { recursive: true, mode: 0o700 });
       const temp = join(folder, randomUUID());
-      writeFileSync(temp, JSON.stringify({ ...reply, ...(Number.isSafeInteger(turn) && { turn }), ...(codex && { lifecycle: 'codex' }) }), { flag: 'wx', mode: 0o600 });
+      writeFileSync(temp, JSON.stringify({ ...reply, ...(Number.isSafeInteger(turn) && { turn }), ...(terminal && { terminal }), ...(codex && { lifecycle: 'codex' }) }), { flag: 'wx', mode: 0o600 });
       try { renameSync(temp, join(folder, replyName(session))); } finally { rmSync(temp, { force: true }); }
     }
   } catch { /* A capture failure must never block the agent. */ }

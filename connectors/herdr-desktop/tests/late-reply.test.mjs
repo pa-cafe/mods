@@ -39,8 +39,8 @@ async function fixture(t) {
   const session = { id: sessionId, task: sessionId, profile: profile.id, address: 'ta1', command: '/usr/bin/claude', replyNonce: nonce, replyLifecycle: 'claude' };
   const target = { profile, session, terminal: 'ta1:123:456' };
   const nativeFixture = join(home, 'native.json');
-  const terminal = (state, turn) => writeFileSync(nativeFixture, JSON.stringify({
-    address: 'ta1', state: 'live', reason: null, pid: 123, created_ms: 456, cwd: workspace, argv: [session.command],
+  const terminal = (state, turn, created = 456) => writeFileSync(nativeFixture, JSON.stringify({
+    address: 'ta1', state: 'live', reason: null, pid: 123, created_ms: created, cwd: workspace, argv: [session.command],
     foreground: { pid: 123, cwd: workspace, argv: [session.command] }, status: { app: 'claude-code', state }, turn,
     labels: { 'pacafe.task': sessionId, 'pacafe.profile': profile.id, 'pacafe.session': sessionId },
   }));
@@ -84,7 +84,9 @@ async function fixture(t) {
     },
     capture: () => JSON.parse(readFileSync(spool, 'utf8')),
     age: ms => { const reply = JSON.parse(readFileSync(spool, 'utf8')); writeFileSync(spool, JSON.stringify({ ...reply, time: reply.time - ms })); },
-    upload: () => run(helper, ['reply-upload', home, url, JSON.stringify(target)]),
+    upload: (turn, binding = target.terminal) => run(helper, ['reply-upload', home, url, JSON.stringify({ ...target, terminal: binding, turn })]),
+    requestHelp: (turn, binding = target.terminal) => run(helper, ['request', home, url,
+      JSON.stringify({ op: 'request-help', task: session.task, session: session.id, terminal: binding, turn, toAgent: 'another-resident', text: 'unsupported input' })]),
   };
 }
 
@@ -156,4 +158,58 @@ test('a reply the cafe cannot take yet is held for another try, not given up', {
   f.server.closeAllConnections?.();
   assert.deepEqual(await f.upload(), { retry: true, held: true });
   assert.equal(existsSync(f.spool), true);
+});
+
+test('a cafe that requires the captured turn receives that turn on every reply retry', { skip: process.platform === 'win32' }, async t => {
+  const f = await fixture(t);
+  f.terminal('working', 2);
+  await f.stop('這一輪的回覆');
+  f.terminal('done', 3);
+  f.cafe.status = 503;
+  assert.deepEqual(await f.upload(3), { retry: true, held: true });
+  assert.equal(existsSync(f.spool), true);
+  f.cafe.status = 200;
+  assert.deepEqual(await f.upload(3), { retry: false });
+  const expected = { op: 'reply', task: sessionId, session: sessionId, terminal: 'ta1:123:456',
+    id: f.cafe.seen[0].id, turn: 3, text: '這一輪的回覆' };
+  assert.deepEqual(f.cafe.seen, [expected, expected]);
+  assert.equal(existsSync(f.spool), false);
+});
+
+test('a fresh capture cannot become the reply for a different turn or a restarted terminal', { skip: process.platform === 'win32' }, async t => {
+  const f = await fixture(t);
+  f.terminal('working', 2);
+  await f.stop('第三輪');
+  f.terminal('done', 4);
+  await f.upload(4);
+  await f.upload(3);
+  f.terminal('done', 3, 789);
+  await f.upload(3, 'ta1:123:789');
+  assert.deepEqual(f.cafe.seen, []);
+  await f.stop('新終端機的第三輪');
+  assert.deepEqual(await f.upload(3, 'ta1:123:789'), { retry: false });
+  assert.equal(f.cafe.seen[0].text, '新終端機的第三輪');
+});
+
+test('a capture without a known turn stays private with a numbered cafe and still works with a legacy cafe', { skip: process.platform === 'win32' }, async t => {
+  const f = await fixture(t);
+  f.terminal('done', 3);
+  await f.stop('沒有輪次', {});
+  await f.upload(3);
+  assert.deepEqual(f.cafe.seen, []);
+  assert.deepEqual(await f.upload(), { retry: false });
+  assert.equal(f.cafe.seen[0].text, '沒有輪次');
+  assert.equal('turn' in f.cafe.seen[0], false);
+});
+
+test('native assistance is sent only for the live, finished turn and carries no recipient or text', { skip: process.platform === 'win32' }, async t => {
+  const f = await fixture(t);
+  f.terminal('working', 2);
+  assert.equal((await f.requestHelp(2)).status, 409);
+  f.terminal('done', 3);
+  assert.equal((await f.requestHelp(2)).status, 409);
+  assert.equal((await f.requestHelp(3, 'ta1:123:789')).status, 409);
+  assert.deepEqual(f.cafe.seen, []);
+  assert.deepEqual(await f.requestHelp(3), { status: 200, body: { ok: true } });
+  assert.deepEqual(f.cafe.seen, [{ op: 'request-help', task: sessionId, session: sessionId, terminal: 'ta1:123:456', turn: 3 }]);
 });
