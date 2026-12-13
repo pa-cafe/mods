@@ -41,9 +41,12 @@ export async function openDesktop(home, executable, start = true, origin = undef
   catch (error) {
     if (error.code !== 'EEXIST') throw error;
     const age = Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
-    if (age <= 60_000) return; // A concurrent explicit opener is already working.
+    const busy = () => {
+      if (origin) throw new Error('Another setup is in progress. Retry the invitation when it finishes.');
+    };
+    if (age <= 60_000) return busy();
     try { rmdirSync(lock); mkdirSync(lock, { mode: 0o700 }); }
-    catch (error) { if (error.code === 'ENOENT' || error.code === 'EEXIST') return; throw error; }
+    catch (error) { if (error.code === 'ENOENT' || error.code === 'EEXIST') return busy(); throw error; }
   }
   try { await openInHerdr(home, executable, start, origin); }
   finally { try { rmdirSync(lock); } catch { /* An expired lock may already be gone. */ } }
