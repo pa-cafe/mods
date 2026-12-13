@@ -113,7 +113,6 @@ export class DispatchBridge {
     if (!this.ready || this.busy || this.closed) return false;
     this.pending = action;
     this.changed();
-    this.wake?.();
     return true;
   }
 
@@ -169,7 +168,8 @@ export class DispatchBridge {
       const checkTick = this.checkAgain && idle ? cx.sleep(this.checkAgain).then(() => 'check') : new Promise(() => {});
       const events = [wait, actionQueued, localCheck, checkTick];
       if (automatic && idle && !this.usageBusy) events.push(cx.sleep(Math.max(1000, this.nextUsageAt - Date.now())).then(() => 'usage'));
-      const result = await Promise.race(events);
+      const queuedAction = cx.timer.every(250, () => { if (this.pending) this.wake?.(); });
+      const result = await Promise.race(events).finally(() => queuedAction.cancel());
       const outcome = typeof result === 'string' ? result : result.outcome;
       this.wake = null;
       if (this.closed) return;
