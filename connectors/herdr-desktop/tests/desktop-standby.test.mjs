@@ -43,6 +43,8 @@ const { DispatchBridge } = await import('../pacafe-desktop/bridge.js');
 hook.deregister();
 delete globalThis.__herdrStandbyTest;
 
+const quietTimer = { every: () => ({ cancel() {} }) };
+
 const profile = { id: 'profile', on: 'remote', core: 'core', space: 'space', folder: '/workspace', lifecycle: 'claude' };
 const session = { id: 'session', task: 'task', profile: 'profile', address: 'remote/t1', command: '/usr/bin/claude' };
 const exactTerminal = (status = 'working', state = 'live') => ({
@@ -124,7 +126,7 @@ test('settled standby resynchronizes a failed reply even with an unchanged signa
       bridge.stop();
     }
   };
-  await bridge.run({ notify() {}, async sleep() { now += 1000; } });
+  await bridge.run({ notify() {}, timer: quietTimer, async sleep() { now += 1000; } });
   assert.deepEqual(syncs, [true, true]);
   assert.equal(native.uploads, 2);
   assert.equal(bridge.replyTurns.get(session.id), 1);
@@ -235,7 +237,7 @@ test('idle receiver re-advertises a reconnecting approved machine before the fir
     return {};
   };
   bridge.waitForWake = () => new Promise(() => {});
-  await bridge.run({ notify() {}, async sleep(ms) {
+  await bridge.run({ notify() {}, timer: quietTimer, async sleep(ms) {
     assert.equal(ms, 15_000);
     now += ms;
     sleepCount++;
@@ -413,7 +415,7 @@ test('rotates the standby listener before discovery and keeps wake events that a
     if (syncs.length === 4) bridge.stop();
   };
   bridge.standbyChanged = () => new Promise(resolve => { finishProbe = resolve; });
-  const loop = bridge.run({ notify() {}, sleep: () => new Promise(resolve => { checkLocal = resolve; }) });
+  const loop = bridge.run({ notify() {}, timer: quietTimer, sleep: () => new Promise(resolve => { checkLocal = resolve; }) });
   await setImmediate();
   assert.equal(socket.length, 1);
   socket[0]('idle-settled');
