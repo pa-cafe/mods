@@ -133,6 +133,13 @@ export default class PACafeDesktop extends View {
     return true;
   }
 
+  info(id, topic) {
+    const open = this.infoOpen === id;
+    return Button.new('info-' + id).px(7).py(4).rounded(6).text_color(hex(open ? theme().done : theme().muted))
+      .accessibility_label((open ? '收起' : '查看') + topic + '說明')
+      .on_click((_event, cx) => { this.infoOpen = open ? null : id; cx.notify(); }).child('ⓘ');
+  }
+
   permissionPicker(bridge) {
     const t = theme();
     const options = bridge.permissionOptions();
@@ -186,13 +193,15 @@ export default class PACafeDesktop extends View {
     };
     const count = preview.profiles.length;
     return v_flex().gap(10).w_full()
-      .child(h_flex().items_center().child(div().font_semibold().text_size(15).flex_1().child('派工權限'))
+      .child(h_flex().items_center().child(div().font_semibold().text_size(15).child('派工權限'))
+        .child(this.info('permissions', '派工權限')).child(div().flex_1())
         .child(button('refresh', '重新整理', cx => this.action(cx, bridge => bridge.refresh()))))
       .when(!bridge.connection, section => section.child(div().text_color(hex(t.muted)).child('請先配對。')))
       .child(list('允許使用的 Spaces', 'spaces', options.spaces, bridge.catalog ? '沒有可用的 Space。' : '正在查詢 Spaces…'))
       .child(list('允許使用的 Agents', 'agents', options.agents, '沒有可用的 Agent。'))
-      .child(div().w_full().whitespace_normal().text_color(hex(t.muted))
-        .child('小屋支援隊員時，派給 Claude Code 或 Codex 的工作由它帶隊：它能用同一個 Space 裡開放的 Agent 開隊員，也能操作這台電腦 Herdr 裡的所有終端機。隊員卡在確認時，只有帶隊的 Agent 能回覆，手機不行。只開放你放心交給它的 Space 和 Agent。'))
+      .child(div().whitespace_normal().text_color(hex(t.muted)).child('帶隊的 Agent 可操作這台電腦的所有 Herdr 終端機。'))
+      .when(this.infoOpen === 'permissions', section => section.child(div().whitespace_normal().text_color(hex(t.muted))
+        .child('只開放信任的 Space 和 Agent。Claude Code 或 Codex 可在同一個 Space 叫用已開放的隊員。隊員的確認請求由帶隊的 Agent 回覆。')))
       .when(Boolean(bridge.connection), section => section
         .when(count > dispatchProfileLimit, section => section.child(div().text_color(hex(t.blocked))
           .child(`最多開放 ${dispatchProfileLimit} 個組合，請縮小選擇。`)))
@@ -270,9 +279,12 @@ export default class PACafeDesktop extends View {
       .on_click((_event, cx) => this.action(cx, work)).child(text);
     const section = v_flex().w_full().gap(6)
       .child(h_flex().items_center().gap(6)
-        .child(div().flex_1().font_semibold().child('本機 Codex 派工模型'))
+        .child(div().font_semibold().child('Codex 派工模型'))
+        .child(this.info('codex', '派工模型')).child(div().flex_1())
         .child(task('list', state.models ? '重讀清單' : '選擇與測試', b => { void b.checkModel(); })))
-      .child(div().whitespace_normal().child('新派工 · ' + label(selected) + (backup ? '　備援 · ' + label(backup) : '')));
+      .when(this.infoOpen === 'codex', section => section.child(div().whitespace_normal().text_color(hex(t.muted))
+        .child('只影響這台電腦的新派工。既有工作和 Codex 全域設定不變。測試只送出一句短訊息，不含工作內容。備援需手動切換。')))
+      .child(div().whitespace_normal().child('新派工 · ' + (selected ? label(selected) : state.current ? '預設 ' + label(state.current) : label(null)) + (backup ? '　備援 · ' + label(backup) : '')));
     if (backup || selected) {
       const actions = h_flex().gap(6);
       if (backup) actions.child(task('swap', '改用備援模型', b => b.applyModel('swap')));
@@ -293,10 +305,9 @@ export default class PACafeDesktop extends View {
         this.modelPicker = this.modelPicker === id ? null : id;
         cx.notify();
       });
-      section.child(div().text_color(hex(t.muted)).whitespace_normal()
-        .child('預設 · ' + (state.current ? label(state.current) : '未列於清單') + '。測試會送出簡短請求並使用少量額度，不傳工作內容。'))
-        .child(h_flex().gap(6).items_center().child(toggle('model', row.model)).child(toggle('effort', state.choice.effort))
-          .child(task('test', '測試模型', b => { void b.checkModel(state.choice); })));
+      section.child(h_flex().gap(6).items_center().child(toggle('model', row.model)).child(toggle('effort', state.choice.effort))
+          .child(task('test', '測試模型', b => { void b.checkModel(state.choice); }))
+          .child(div().text_color(hex(t.muted)).text_size(11).child('使用少量額度')));
       if (this.modelPicker) {
         const models = this.modelPicker === 'model';
         const options = models ? state.models : row.efforts.map(effort => ({ model: row.model, effort }));
@@ -305,18 +316,18 @@ export default class PACafeDesktop extends View {
             models ? value.model : value.effort, cx => { if (!state.busy) choose(value); cx.notify(); })))));
       }
     }
-    if (state.busy) section.child(div().child('正在等候 Codex 回覆…'));
+    if (state.busy) section.child(div().child('檢查中…'));
     else if (state.verified) {
       const actions = h_flex().items_center().gap(6)
-        .child(div().text_color(hex(t.done)).child('已收到模型回覆'))
+        .child(div().text_color(hex(t.done)).child('測試通過'))
         .child(task('apply', '套用至新派工', b => b.applyModel('selected')));
       if (state.verified.model !== (selected ?? state.current)?.model) actions.child(task('backup', '設為備援', b => b.applyModel('backup')));
       section.child(actions);
-    } else if (state.applied) section.child(div().text_color(hex(t.done)).child('已儲存。既有工作階段及 Codex 全域設定不變。'));
+    } else if (state.applied) section.child(div().text_color(hex(t.done)).child('已儲存'));
     if (state.issue) section.child(div().whitespace_normal().text_color(hex(t.blocked)).child(({
       list: '無法取得清單，請確認本機已安裝 Codex 並登入。',
-      unsupported: '帳號不支援這個模型。請選其他模型測試，或改用已驗證的備援。',
-      quota: '額度已用完。請改用有額度的模型，或在手機的「PA 派工與交接」選擇暫時交接。',
+      unsupported: '不支援此模型，請換一個。',
+      quota: '額度已用完，請換模型或暫時交接。',
       login: '請在本機登入 Codex 後再試。', timeout: '模型回覆逾時，請確認連線。'
     })[state.issue] ?? '尚未收到預期回覆，請檢查 Codex 連線後再試。'));
     return section;
@@ -537,7 +548,7 @@ export default class PACafeDesktop extends View {
     if (attention) root.child(attention);
 
     if (bridge.connection && herdrWindow()?.platform === 'macos') root.child(h_flex().gap(8).items_center()
-      .child(div().flex_1().child('接電時保持待命。螢幕可關閉，不會喚醒已休眠的 Mac。'))
+      .child(div().flex_1().child('接電時保持待命，無法喚醒睡眠中的 Mac。'))
       .child(button('keep-awake', bridge.keepAwake ? '關閉待命' : '保持待命', cx => this.action(cx, async bridge => {
         bridge.keepAwake = !bridge.keepAwake;
         await bridge.save();
@@ -549,8 +560,9 @@ export default class PACafeDesktop extends View {
       const sharing = bridge.connection.sharing;
       const result = bridge.usageResult;
       const usage = v_flex().w_full().min_w_0().gap(6)
-        .child(title('這台電腦的 AI 用量', 14))
-        .child(div().w_full().whitespace_normal().child('可略過，不影響派工。先在本機預覽 Claude Code 和 Codex。分享會送出每日用量、模型、估計費用及小屋任務的工作階段代碼與用量，不含對話與路徑。小屋成員可看到統計。'));
+        .child(h_flex().items_center().child(title('AI 用量', 14)).child(this.info('usage', '用量分享')))
+        .when(this.infoOpen === 'usage', section => section.child(div().w_full().whitespace_normal()
+          .child('可先在本機預覽 Claude Code 和 Codex 用量。分享包含每日用量、模型、估計費用及小屋任務的工作階段代碼與用量，不含對話與路徑。')));
       const choose = (id, label, mode) => button(id, label, cx => this.action(cx, bridge => {
         void bridge.syncUsage(mode);
       }));
@@ -558,9 +570,10 @@ export default class PACafeDesktop extends View {
       else if (bridge.usageBusy) usage.child(div().child('正在處理用量…'));
       else if (bridge.busy) usage.child(div().text_color(hex(t.muted)).child('等候 PA Cafe 更新完成…'));
       else {
+        usage.child(div().whitespace_normal().text_color(hex(t.muted)).child('上傳後，小屋成員可查看用量統計。'));
         usage.child(h_flex().gap(8).child(choose('preview-usage', '在本機預覽', 'preview'))
           .child(choose('upload-usage', '上傳一次', 'upload')));
-        usage.child(div().w_full().whitespace_normal().child('開啟同步後，接收器運作時每 45 分鐘和任務完成後會更新。'));
+        if (this.infoOpen === 'usage' || sharing?.enabled) usage.child(div().whitespace_normal().child('同步頻率為每 45 分鐘及任務完成時。'));
         usage.child(sharing?.enabled ? choose('stop-usage', '停止用量同步', 'disable') : choose('start-usage', '開啟用量同步', 'enable'));
         if (sharing?.enabled) {
           usage.child(div().w_full().whitespace_normal().child('額度分享會用這台電腦已登入的 Claude 和 Codex 查詢餘額，送出帳號代碼、方案、比例及重置時間。'));
