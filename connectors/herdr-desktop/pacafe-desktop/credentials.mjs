@@ -723,6 +723,20 @@ switch (action) {
     emit(await post(value.url, op, value.secret));
     break;
   }
+  case 'studio': {
+    const value = connection(read('connection.json'));
+    if (!value || value.url !== args[0]) { emit(false); break; }
+    const { runStudio } = await import('./studio.mjs');
+    emit(await runStudio(folder, value, model => {
+      const state = read('dispatch.json');
+      const selected = state?.codex?.selected;
+      return connection(read('connection.json'))?.secret === value.secret && state?.device === value.url &&
+        (!selected || (selected.model === model && selected.effort === 'medium')) &&
+        permittedProfiles(readPermissions(state.permissions), state.profiles).some(row =>
+          row.id === args[1] && row.on === null && row.lifecycle === 'codex');
+    }));
+    break;
+  }
   case 'history-start': emit(await startHistory()); break;
   case 'history-stop': emit(await localHistoryRequest(args[0], { stop: true }).catch(() => null)); break;
   case 'history-serve': await serveHistory(args[0]); break;

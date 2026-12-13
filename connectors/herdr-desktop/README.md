@@ -10,6 +10,12 @@ The first install can add a new mod while Desktop runs. The same revision reopen
 
 The owner checks the computer and cafe in the browser and confirms dispatch permissions in Desktop. A unique local Codex or Claude Code choice is suggested only. Review future Space access and team terminal permissions before applying. The owner may also need to confirm first use in the agent itself.
 
+## Connect a production desk
+
+With this version installed, choose the online Mac in the studio and connect once. Keep the receiver open. The Mac needs a permitted local Codex profile, an active Codex login, FFmpeg with ffprobe, hc, Node with npm and the Taiwan Meijia voice. The included workflow uses Codex 6.3 Astra at medium effort. If an explicit selection differs, choose that model and effort in PA Cafe Settings before connecting.
+
+The receiver checks the desk before starting local work. On first connection it installs the pinned Remotion dependencies in the app data folder. Only approved scripts start production. The review video returns to the same cafe as a private attachment for a separate final decision. Disconnect the production desk to stop new work and delivery. Revoking the computer also ends device access. Masters and working files remain under the Herdr app home in `data/pacafe-desktop-link/studio/<device id>/`. Keep this folder private.
+
 ## Install or update with one paste
 
 The desktop mod is public in [pa-cafe/mods](https://github.com/pa-cafe/mods), so the commands need no GitHub account. They download this folder and the matching native scanner from a pinned GitHub release. Quit **Herdr Desktop** before copying the mod; Herdr Core and already-running terminals can stay running.
