@@ -11,6 +11,12 @@ const exec = promisify(execFile);
 const file = home => join(home, 'data', 'pacafe-desktop-link', 'open-request.json');
 const validFor = 30_000;
 
+function inviteOrigin(input) {
+  const url = new URL(input);
+  if (url.origin !== input || !(url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) throw new Error('Invalid cafe origin.');
+  return url.origin;
+}
+
 export function consumeOpenRequest(home, now = Date.now()) {
   if (!isAbsolute(home)) throw new Error('A full Herdr profile path is required.');
   const target = file(home);
@@ -18,13 +24,15 @@ export function consumeOpenRequest(home, now = Date.now()) {
   try { renameSync(target, consumed); }
   catch (error) { if (error.code === 'ENOENT') return false; throw error; }
   try {
-    const { created } = JSON.parse(readFileSync(consumed, 'utf8'));
-    return Number.isSafeInteger(created) && now >= created && now - created <= validFor;
+    const { created, origin } = JSON.parse(readFileSync(consumed, 'utf8'));
+    if (!Number.isSafeInteger(created) || now < created || now - created > validFor) return false;
+    return origin === undefined ? true : { origin: inviteOrigin(origin) };
   } catch { return false; }
   finally { rmSync(consumed, { force: true }); }
 }
 
-export async function openDesktop(home, executable, start = true) {
+export async function openDesktop(home, executable, start = true, origin = undefined) {
+  if (origin !== undefined) inviteOrigin(origin);
   if (!isAbsolute(home) || !isAbsolute(executable)) throw new Error('Full Desktop and profile paths are required.');
   const data = join(home, 'data', 'pacafe-desktop-link');
   mkdirSync(data, { recursive: true, mode: 0o700 });
@@ -33,15 +41,18 @@ export async function openDesktop(home, executable, start = true) {
   catch (error) {
     if (error.code !== 'EEXIST') throw error;
     const age = Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
-    if (age <= 60_000) return; // A concurrent explicit opener is already working.
+    const busy = () => {
+      if (origin) throw new Error('Another setup is in progress. Retry the invitation when it finishes.');
+    };
+    if (age <= 60_000) return busy();
     try { rmdirSync(lock); mkdirSync(lock, { mode: 0o700 }); }
-    catch (error) { if (error.code === 'ENOENT' || error.code === 'EEXIST') return; throw error; }
+    catch (error) { if (error.code === 'ENOENT' || error.code === 'EEXIST') return busy(); throw error; }
   }
-  try { await openInHerdr(home, executable, start); }
+  try { await openInHerdr(home, executable, start, origin); }
   finally { try { rmdirSync(lock); } catch { /* An expired lock may already be gone. */ } }
 }
 
-async function openInHerdr(home, executable, start) {
+async function openInHerdr(home, executable, start, origin) {
   const env = { ...process.env, HERDR_APP_HOME: home };
   const command = async (...args) => {
     const value = JSON.parse((await exec(executable, args, { env, timeout: 2000 })).stdout);
@@ -62,10 +73,13 @@ async function openInHerdr(home, executable, start) {
   }
   if (!status) throw new Error('Herdr Desktop did not open. Open it and run the PA Cafe tab command again.');
   // mod.open toggles overlays. Never close a Settings panel a person is using.
-  if (status.overlays?.includes('pacafe-desktop')) return;
+  if (status.overlays?.includes('pacafe-desktop')) {
+    if (origin) throw new Error('Close PA Cafe Settings and retry the invitation.');
+    return;
+  }
   const target = file(home);
   const staged = `${target}.${randomUUID()}`;
-  writeFileSync(staged, JSON.stringify({ created: Date.now() }), { flag: 'wx', mode: 0o600 });
+  writeFileSync(staged, JSON.stringify({ created: Date.now(), origin }), { flag: 'wx', mode: 0o600 });
   try {
     renameSync(staged, target);
     await command('do', 'mod.open', JSON.stringify({ name: 'pacafe-desktop' }));
@@ -78,7 +92,9 @@ async function openInHerdr(home, executable, start) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
   const [operation, home, executable] = process.argv.slice(2);
   try {
-    if (operation === 'consume') process.stdout.write(JSON.stringify(consumeOpenRequest(home)));
+    if (operation === 'validate') inviteOrigin(home);
+    else if (operation === 'invite') await openDesktop(home, executable, true, inviteOrigin(process.argv[5]));
+    else if (operation === 'consume') process.stdout.write(JSON.stringify(consumeOpenRequest(home)));
     else if (operation === 'open' || operation === 'show') await openDesktop(home, executable, operation === 'open');
     else throw new Error('Expected open, show or consume.');
   } catch (error) {
