@@ -494,7 +494,7 @@ export default class PACafeDesktop extends View {
     const attention = bridge.connection && this.firstRunAttention(bridge);
     if (attention) root.child(attention);
 
-    if (bridge.connection && bridge.permissions && herdrWindow()?.platform === 'macos') root.child(h_flex().gap(8).items_center()
+    if (bridge.connection && herdrWindow()?.platform === 'macos') root.child(h_flex().gap(8).items_center()
       .child(div().flex_1().child('接電時保持待命。螢幕可關閉，不會喚醒已休眠的 Mac。'))
       .child(button('keep-awake', bridge.keepAwake ? '關閉待命' : '保持待命', cx => this.action(cx, async bridge => {
         bridge.keepAwake = !bridge.keepAwake;
@@ -502,7 +502,7 @@ export default class PACafeDesktop extends View {
         bridge.wakeMac();
       }))));
     if (bridge.connection) root.child(this.permissionPicker(bridge));
-    if (bridge.connection && bridge.permissions) {
+    if (bridge.connection) {
       const sharing = bridge.connection.sharing;
       const result = bridge.usageResult;
       const usage = v_flex().w_full().min_w_0().gap(6)
