@@ -1,4 +1,6 @@
 // Only the native bridge invokes this helper. The cafe never selects its operations or paths.
+import { listModels, testModel } from './codex-models.mjs';
+import { modelChoice } from './codex-choice.js';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash, randomUUID, webcrypto } from 'node:crypto';
@@ -540,6 +542,13 @@ async function waitWake(device, mode) {
 }
 
 switch (action) {
+  case 'codex-list':
+  case 'codex-test': {
+    const command = args[0];
+    if (!isAbsolute(command) || !/[\\/]codex(?:\.exe|\.cmd)?$/i.test(command)) throw new Error('Invalid Codex executable');
+    emit(action === 'codex-list' ? await listModels(command) : await testModel(command, JSON.parse(args[1])));
+    break;
+  }
   case 'target': emit(target(origin)); break;
   case 'pending': {
     const pending = read('pending.json');
@@ -600,11 +609,12 @@ switch (action) {
       const state = read('dispatch.json');
       const permissions = readPermissions(state?.permissions);
       emit(state?.device === device.url ? { permissions, profiles: permittedProfiles(permissions, state.profiles),
-        sessions: state.sessions, keepAwake: state.keepAwake } : null);
+        sessions: state.sessions, keepAwake: state.keepAwake, codex: state.codex } : null);
     } else {
-      const { permissions, profiles, sessions, keepAwake } = JSON.parse(args[1]);
+      const { permissions, profiles, sessions, keepAwake, codex } = JSON.parse(args[1]);
       const approved = readPermissions(permissions);
       const state = { device: device.url, permissions: approved, profiles: permittedProfiles(approved, profiles), sessions, keepAwake };
+      if (codex?.selected || codex?.backup) state.codex = { selected: modelChoice(codex.selected), backup: modelChoice(codex.backup) };
       write('dispatch.json', state);
       eraseReplies(state);
       emit(null);

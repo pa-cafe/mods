@@ -260,6 +260,68 @@ export default class PACafeDesktop extends View {
     return block;
   }
 
+  codexSettings(bridge) {
+    const state = bridge.modelState;
+    const { selected, backup } = bridge.codex;
+    const t = theme();
+    const label = row => row ? row.model + ' · ' + row.effort : '沿用 Codex 預設';
+    const task = (id, text, work) => Button.new('codex-' + id).px(8).py(5).rounded(6).bg(hex(t.raised))
+      .disabled(Boolean(state.busy || bridge.busy)).accessibility_label(text)
+      .on_click((_event, cx) => this.action(cx, work)).child(text);
+    const section = v_flex().w_full().gap(6)
+      .child(h_flex().items_center().gap(6)
+        .child(div().flex_1().font_semibold().child('本機 Codex 派工模型'))
+        .child(task('list', state.models ? '重讀清單' : '選擇與測試', b => { void b.checkModel(); })))
+      .child(div().whitespace_normal().child('新派工 · ' + label(selected) + (backup ? '　備援 · ' + label(backup) : '')));
+    if (backup || selected) {
+      const actions = h_flex().gap(6);
+      if (backup) actions.child(task('swap', '改用備援模型', b => b.applyModel('swap')));
+      actions.child(task('reset', '恢復預設並清除備援', b => b.applyModel('reset')));
+      section.child(actions);
+    }
+    if (state.choice) {
+      const row = state.models.find(item => item.model === state.choice.model);
+      const choose = value => {
+        state.choice = { model: value.model, effort: value.effort };
+        state.issue = null;
+        state.applied = false;
+        state.verified = null;
+        this.modelPicker = null;
+      };
+      const toggle = (id, text) => button('codex-' + id, text + ' ▾', cx => {
+        if (state.busy) return;
+        this.modelPicker = this.modelPicker === id ? null : id;
+        cx.notify();
+      });
+      section.child(div().text_color(hex(t.muted)).whitespace_normal()
+        .child('預設 · ' + (state.current ? label(state.current) : '未列於清單') + '。測試會送出簡短請求並使用少量額度，不傳工作內容。'))
+        .child(h_flex().gap(6).items_center().child(toggle('model', row.model)).child(toggle('effort', state.choice.effort))
+          .child(task('test', '測試模型', b => { void b.checkModel(state.choice); })));
+      if (this.modelPicker) {
+        const models = this.modelPicker === 'model';
+        const options = models ? state.models : row.efforts.map(effort => ({ model: row.model, effort }));
+        section.child(div().id('codex-picker').max_h(145).overflow_y_scrollbar()
+          .child(v_flex().w_full().gap(3).children(options.map((value, i) => button('model-choice-' + i,
+            models ? value.model : value.effort, cx => { if (!state.busy) choose(value); cx.notify(); })))));
+      }
+    }
+    if (state.busy) section.child(div().child('正在等候 Codex 回覆…'));
+    else if (state.verified) {
+      const actions = h_flex().items_center().gap(6)
+        .child(div().text_color(hex(t.done)).child('已收到模型回覆'))
+        .child(task('apply', '套用至新派工', b => b.applyModel('selected')));
+      if (state.verified.model !== (selected ?? state.current)?.model) actions.child(task('backup', '設為備援', b => b.applyModel('backup')));
+      section.child(actions);
+    } else if (state.applied) section.child(div().text_color(hex(t.done)).child('已儲存。既有工作階段及 Codex 全域設定不變。'));
+    if (state.issue) section.child(div().whitespace_normal().text_color(hex(t.blocked)).child(({
+      list: '無法取得清單，請確認本機已安裝 Codex 並登入。',
+      unsupported: '帳號不支援這個模型。請選其他模型測試，或改用已驗證的備援。',
+      quota: '額度已用完。請改用有額度的模型，或在手機的「PA 派工與交接」選擇暫時交接。',
+      login: '請在本機登入 Codex 後再試。', timeout: '模型回覆逾時，請確認連線。'
+    })[state.issue] ?? '尚未收到預期回覆，請檢查 Codex 連線後再試。'));
+    return section;
+  }
+
   firstRunSection(bridge) {
     const t = theme();
     // Only the receiver runs checks; the pairing-only bridge has nothing to show or retry.
@@ -280,7 +342,7 @@ export default class PACafeDesktop extends View {
         .child(div().text_color(hex(t.muted)).child(row.state === 'trying' ? '正在試開…' : '等著試開')));
     }
     if (waiting) section.child(div().text_color(hex(t.blocked)).child(`有 ${waiting} 個組合等你處理，列在最上面。`));
-    else if (!progress.length) section.child(div().text_color(hex(t.done)).child('開放的組合都試開過了，手機可以直接派工。'));
+    else if (!progress.length) section.child(div().text_color(hex(t.done)).child('已完成啟動檢查。請另用「測試模型」確認本機 Codex 能回覆。'));
     return section;
   }
 
@@ -482,6 +544,7 @@ export default class PACafeDesktop extends View {
         bridge.wakeMac();
       }))));
     root.child(this.permissionPicker(bridge));
+    if (bridge.connection && bridge.dispatchEnabled) root.child(this.codexSettings(bridge));
     if (bridge.connection) {
       const sharing = bridge.connection.sharing;
       const result = bridge.usageResult;

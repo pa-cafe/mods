@@ -1,3 +1,4 @@
+import { modelArgs } from './codex-choice.js';
 // A cafe task may run as a small team, using Herdr's own orchestration: the
 // lead starts helpers with `hc run`, Core records the lead as their parent,
 // and helpers report back with `hc send`. This file writes the lead's brief
@@ -37,23 +38,23 @@ const names = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
 
 // The line a lead types to start one helper. NAME and TASK are the lead's;
 // `path` is the CLI the mod resolved on this computer.
-export function helperLine(cli, folder, path) {
+export function helperLine(cli, folder, path, codex) {
   if (!safePath(path)) return null;
   const start = `hc run --bg --name NAME --cwd ${shellWord(folder)} ${shellWord(path)}`;
   // Like the lead: the barista's own default mode may be looser.
   if (cli === 'claude') return `${start} --permission-mode default --allowedTools 'Bash(hc send:*)' -- 'TASK'`;
-  if (cli === 'codex') return `${start} --no-daemon ${codexHelperArgs.map(shellWord).join(' ')} --ask-for-approval on-request -- 'TASK'`;
+  if (cli === 'codex') return `${start} --no-daemon ${[...modelArgs(codex), ...codexHelperArgs].map(shellWord).join(' ')} --ask-for-approval on-request -- 'TASK'`;
   if (cli === 'opencode') return `${start} --prompt 'TASK'`;
   return null;
 }
 
 // Written for the agent, in English, ahead of the barista's own words.
 // `helpers` is [{ cli, path }] for the CLIs approved in the lead's workspace.
-export function teamBrief({ lead, folder, helpers }) {
+export function teamBrief({ lead, folder, helpers, codex }) {
   if (!safePath(folder) || !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(lead)) return null;
   const seen = new Set();
   const lines = helpers.filter(({ cli }) => !seen.has(cli) && seen.add(cli))
-    .map(({ cli, path }) => [cli, helperLine(cli, folder, path)]).filter(([, line]) => line);
+    .map(({ cli, path }) => [cli, helperLine(cli, folder, path, codex)]).filter(([, line]) => line);
   if (!lines.length) return null;
   const clis = lines.map(([cli]) => cli);
   const reporters = clis.filter(cli => cli !== 'codex').map(cli => names[cli]);
