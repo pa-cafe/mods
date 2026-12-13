@@ -43,6 +43,8 @@ const { DispatchBridge } = await import('../pacafe-desktop/bridge.js');
 hook.deregister();
 delete globalThis.__herdrStandbyTest;
 
+const quietTimer = { every: () => ({ cancel() {} }) };
+
 const profile = { id: 'profile', on: 'remote', core: 'core', space: 'space', folder: '/workspace', lifecycle: 'claude' };
 const session = { id: 'session', task: 'task', profile: 'profile', address: 'remote/t1', command: '/usr/bin/claude' };
 const exactTerminal = (status = 'working', state = 'live') => ({
@@ -124,7 +126,7 @@ test('settled standby resynchronizes a failed reply even with an unchanged signa
       bridge.stop();
     }
   };
-  await bridge.run({ notify() {}, async sleep() { now += 1000; } });
+  await bridge.run({ notify() {}, timer: quietTimer, async sleep() { now += 1000; } });
   assert.deepEqual(syncs, [true, true]);
   assert.equal(native.uploads, 2);
   assert.equal(bridge.replyTurns.get(session.id), 1);
@@ -235,7 +237,7 @@ test('idle receiver re-advertises a reconnecting approved machine before the fir
     return {};
   };
   bridge.waitForWake = () => new Promise(() => {});
-  await bridge.run({ notify() {}, async sleep(ms) {
+  await bridge.run({ notify() {}, timer: quietTimer, async sleep(ms) {
     assert.equal(ms, 15_000);
     now += ms;
     sleepCount++;
@@ -413,7 +415,7 @@ test('rotates the standby listener before discovery and keeps wake events that a
     if (syncs.length === 4) bridge.stop();
   };
   bridge.standbyChanged = () => new Promise(resolve => { finishProbe = resolve; });
-  const loop = bridge.run({ notify() {}, sleep: () => new Promise(resolve => { checkLocal = resolve; }) });
+  const loop = bridge.run({ notify() {}, timer: quietTimer, sleep: () => new Promise(resolve => { checkLocal = resolve; }) });
   await setImmediate();
   assert.equal(socket.length, 1);
   socket[0]('idle-settled');
@@ -428,6 +430,65 @@ test('rotates the standby listener before discovery and keeps wake events that a
   await loop;
   assert.deepEqual(syncs, [true, false, false, true]);
   assert.equal(socket.length, 2);
+});
+
+test('closing Settings after an action leaves the receiver able to publish and accept another action', async () => {
+  const bridge = fixture();
+  bridge.ready = true;
+  const waiting = new Promise(() => {});
+  bridge.waitForWake = () => waiting;
+  let view = 'receiver';
+  let ownerTick;
+  const inFlight = [];
+  const published = [];
+  const syncRequest = () => new Promise(resolve => inFlight.push({ view, resolve }));
+  let initial = true;
+  bridge.poll = async sync => {
+    if (initial) {
+      initial = false;
+      return;
+    }
+    if (sync) published.push(await syncRequest());
+  };
+  const context = {
+    notify() {},
+    sleep: () => waiting,
+    timer: { every(_ms, callback) {
+      ownerTick = callback;
+      return { cancel() { ownerTick = undefined; } };
+    } },
+  };
+  const loop = bridge.run(context);
+  await setImmediate();
+  let actions = 0;
+  const submit = () => bridge.enqueue(() => { actions++; });
+  const processActionWithSettingsOpen = async () => {
+    view = 'settings';
+    assert.equal(submit(), true);
+    await setImmediate();
+    view = 'receiver';
+    ownerTick?.();
+    await setImmediate();
+  };
+  try {
+    await processActionWithSettingsOpen();
+    for (const request of inFlight.splice(0)) {
+      if (request.view === 'receiver') request.resolve('after confirmation');
+    }
+    await setImmediate();
+    assert.deepEqual(published, ['after confirmation']);
+    await processActionWithSettingsOpen();
+    for (const request of inFlight.splice(0)) {
+      if (request.view === 'receiver') request.resolve('after refresh');
+    }
+    await setImmediate();
+    assert.deepEqual(published, ['after confirmation', 'after refresh']);
+    assert.equal(actions, 2);
+    assert.equal(bridge.busy, false);
+  } finally {
+    bridge.stop();
+  }
+  await loop;
 });
 
 test('a legacy permissions matrix restores no dispatchable profiles, offline permissions, or access while preserving its pairing', () => {
