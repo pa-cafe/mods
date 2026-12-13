@@ -4,7 +4,7 @@ import { appHome, checking, closeOverlay, exec, focused, nextCommand, panes, pic
 import { DispatchBridge } from './bridge.js';
 import { placeInMain, terminalFor, verifyWorkspace } from './core.js';
 import { liveBinding } from './session.js';
-import { changePermissionChoices, dispatchProfileLimit, editablePermissions, permissionSelected, planPermissions } from './dispatch-permissions.js';
+import { firstChoice, changePermissionChoices, dispatchProfileLimit, editablePermissions, permissionSelected, planPermissions } from './dispatch-permissions.js';
 import { receiverTabCommand } from './receiver-tab.js';
 
 /** @param {string} value @returns {`#${string}`} */
@@ -141,6 +141,10 @@ export default class PACafeDesktop extends View {
     if (!this.permissionDraft || this.permissionDraft.connection !== bridge.connection || this.permissionDraft.saved !== savedKey) {
       this.permissionDraft = { connection: bridge.connection, saved: savedKey, selection: saved };
     }
+    if (!bridge.permissions && !this.permissionDraft.suggested && options.discovered.length) {
+      this.permissionDraft.suggested = true;
+      this.permissionDraft.selection = firstChoice(options);
+    }
     const { selection } = this.permissionDraft;
     const preview = planPermissions(selection, bridge.profiles, options.discovered);
     const disabled = !bridge.connection || !bridge.catalog || bridge.busy;
@@ -189,6 +193,7 @@ export default class PACafeDesktop extends View {
       .child(h_flex().items_center().child(div().font_semibold().text_size(15).flex_1().child('派工權限'))
         .child(button('refresh', '重新整理', cx => this.action(cx, bridge => bridge.refresh()))))
       .when(!bridge.connection, section => section.child(div().text_color(hex(t.muted)).child('請先配對。')))
+      .when(!bridge.permissions, row => row.child(div().whitespace_normal().child('確認要開放的資料夾與隊員。套用後會在電腦試啟動，不會送出工作。以後新增的 Space 也會套用這些隊員。')))
       .child(list('允許使用的 Spaces', 'spaces', options.spaces, bridge.catalog ? '沒有可用的 Space。' : '正在查詢 Spaces…'))
       .child(list('允許使用的 Agents', 'agents', options.agents, '沒有可用的 Agent。'))
       .child(div().w_full().whitespace_normal().text_color(hex(t.muted))
@@ -287,8 +292,23 @@ export default class PACafeDesktop extends View {
   async requestedOpen(cx) {
     const home = appHome();
     const result = await exec('node', [`${home}/mods/pacafe-desktop/open-desktop.mjs`, 'consume', home], { timeout: 1500 }).catch(() => null);
-    if (this.closed || result?.code !== 0 || result.stdout !== 'true') return;
+    if (this.closed || result?.code !== 0) return;
+    const request = JSON.parse(result.stdout);
+    if (!request) return;
     this.bootstrap = true;
+    if (request.origin) {
+      const until = Date.now() + 15000;
+      while (!this.closed && Date.now() < until) {
+        if (this.action(cx, async bridge => {
+          if (bridge.connection) this.startReceiver(cx);
+          await bridge.acceptInvite(request.origin);
+        })) return;
+        await cx.sleep(200);
+      }
+      this.openError = '無法開始配對，請檢查 Herdr 連線後重試。';
+      if (!this.closed) cx.notify();
+      return;
+    }
     await this.revealRequestedTab(cx);
   }
 
@@ -474,15 +494,15 @@ export default class PACafeDesktop extends View {
     const attention = bridge.connection && this.firstRunAttention(bridge);
     if (attention) root.child(attention);
 
-    if (bridge.connection && herdrWindow()?.platform === 'macos') root.child(h_flex().gap(8).items_center()
+    if (bridge.connection && bridge.permissions && herdrWindow()?.platform === 'macos') root.child(h_flex().gap(8).items_center()
       .child(div().flex_1().child('接電時保持待命。螢幕可關閉，不會喚醒已休眠的 Mac。'))
       .child(button('keep-awake', bridge.keepAwake ? '關閉待命' : '保持待命', cx => this.action(cx, async bridge => {
         bridge.keepAwake = !bridge.keepAwake;
         await bridge.save();
         bridge.wakeMac();
       }))));
-    root.child(this.permissionPicker(bridge));
-    if (bridge.connection) {
+    if (bridge.connection) root.child(this.permissionPicker(bridge));
+    if (bridge.connection && bridge.permissions) {
       const sharing = bridge.connection.sharing;
       const result = bridge.usageResult;
       const usage = v_flex().w_full().min_w_0().gap(6)

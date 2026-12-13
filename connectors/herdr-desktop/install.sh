@@ -11,6 +11,7 @@ Usage: ./install.sh [--update | --ref <tag-or-commit>] [--open] [--with-usage | 
   --ref     Install a specific commit or locally available tag.
   --with-usage  Build the pinned scanner locally with Cargo instead of downloading it.
   --without-usage  Install dispatch and pairing without the usage scanner.
+  --invite <origin>  Install or reuse this revision and request owner approval in Desktop.
   --open    After installing, open Herdr Desktop and show the PA Cafe tab.
   --show    Show the installed PA Cafe tab without reinstalling; starts Herdr if needed.
 Quit Herdr Desktop first. Works on macOS, Linux and Git for Windows. Uses HERDR_APP_HOME when set.
@@ -18,6 +19,7 @@ USAGE
 }
 fail() { printf 'PA Cafe: %s\n' "$*" >&2; exit 1; }
 
+invite=''
 ref=HEAD
 update=false
 open_tab=false
@@ -31,6 +33,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --update) [[ "$ref" == HEAD && "$update" == false ]] || { usage >&2; exit 2; }; update=true ;;
     --ref) [[ $# -ge 2 && -n "$2" && "$ref" == HEAD && "$update" == false ]] || { usage >&2; exit 2; }; ref=$2; shift ;;
+    --invite) [[ $# -ge 2 && -n "$2" ]] || { usage >&2; exit 2; }; invite=$2; open_tab=true; shift ;;
     --open) open_tab=true ;;
     --with-usage) [[ "$usage_mode" == prebuilt ]] || exit 2; usage_mode=build ;;
     --without-usage) [[ "$usage_mode" == prebuilt ]] || exit 2; usage_mode=skip ;;
@@ -118,6 +121,10 @@ show_tab() {
   command -v node >/dev/null 2>&1 || return 1
   local helper="$app_home/mods/pacafe-desktop/open-desktop.mjs"
   [[ -f "$helper" && ! -L "$helper" ]] || return 1
+  if [[ -n "$invite" ]]; then
+    node "$(native_path "$helper")" invite "$(native_path "$app_home")" "$(native_path "$herdr")" "$invite"
+    return
+  fi
   node "$(native_path "$helper")" open "$(native_path "$app_home")" "$(native_path "$herdr")"
 }
 if "$show_only"; then
@@ -130,6 +137,7 @@ repo=$(git -C "$here" rev-parse --show-toplevel 2>/dev/null) ||
 prefix=$(git -C "$here" rev-parse --show-prefix)
 
 check_stopped() {
+  if [[ -n "$invite" && ! -e "$app_home/mods/pacafe-desktop" ]]; then return 0; fi
   # Windows' AF_UNIX socket may not be exposed as -S/-e by Git Bash.
   if ! "$windows" || [[ -z "$herdr" ]]; then
     [[ -S "$app_home/herdr-app.sock" || -e "$app_home/herdr-app.sock" ]] || return 0
@@ -141,14 +149,23 @@ check_stopped() {
     fail 'Quit Herdr Desktop before installing. Herdr Core and its terminals can stay running.'
   fi
 }
-check_stopped
-
 if "$update"; then
   git -C "$repo" fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
   ref=refs/remotes/origin/main
 fi
 revision=$(git -C "$repo" rev-parse --verify --end-of-options "${ref}^{commit}") ||
   fail "Cannot resolve the requested Git revision: $ref"
+
+if [[ -n "$invite" ]]; then
+  [[ -n "$herdr" ]] || fail 'Install Herdr Desktop first.'
+  node "$(native_path "$here/pacafe-desktop/open-desktop.mjs")" validate "$invite" || fail 'Check Node.js and the cafe origin.'
+  installed="$app_home/mods/pacafe-desktop"
+  if [[ ! -L "$app_home/mods" && ! -L "$installed" && -f "$installed/.pacafe-source-commit" && "$(cat "$installed/.pacafe-source-commit")" == "$revision" ]]; then
+    show_tab || fail 'Could not start pairing. Close PA Cafe Settings and retry.'
+    exit 0
+  fi
+fi
+check_stopped
 
 package="${prefix}pacafe-desktop"
 # Reject links before loading code. The installed copy must be a self-contained bundle.
@@ -281,6 +298,7 @@ if [[ -n "$usage_binary" ]]; then
 fi
 printf '%s\n' "$revision" > "$staged/pacafe-desktop/.pacafe-source-commit"
 if [[ -d "$target" ]]; then
+  check_stopped
   # Keep recovered files outside Herdr's scanned mods paths.
   backup=$(mktemp -d "$app_home/.pacafe-desktop-backup.XXXXXX")
   mv "$target" "$backup/pacafe-desktop"
@@ -293,6 +311,7 @@ if "$open_tab" && [[ -n "$herdr" ]]; then
   if show_tab; then
     printf 'Opening PA Cafe in Herdr Desktop. If there is no local Space, follow the prompt in PA Cafe Settings.\n'
   else
+    [[ -z "$invite" ]] || fail 'Installed. Close PA Cafe Settings and retry the invitation.'
     warn 'The mod was installed, but the PA Cafe tab could not open. Try ./install.sh --show after opening Herdr.'
   fi
 elif [[ -n "$herdr" ]]; then

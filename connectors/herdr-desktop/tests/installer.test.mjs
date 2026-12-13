@@ -259,3 +259,30 @@ printf '%s' "$PA_FAKE_SCANNER" > "$2"
   f.checked(f.install(['--without-usage']));
   assert.equal(existsSync(scanner), false);
 });
+
+test('a fresh invite can install from a live Desktop and reuses its revision without replacing files', t => {
+  const f = fixture(t);
+  copyFileSync(new URL('../pacafe-desktop/open-desktop.mjs', import.meta.url), path.join(f.mod, 'open-desktop.mjs'));
+  f.commit('invite');
+  const fake = path.join(f.bin, 'herdr-app');
+  writeFileSync(fake, `#!/bin/bash
+case "$1" in
+  check) exit 0 ;;
+  status|do) echo '{}' ;;
+  *) exit 1 ;;
+esac
+`);
+  writeFileSync(path.join(f.home, 'herdr-app.sock'), '');
+  const args = ['--without-usage', '--invite', 'https://cafe.example'];
+  f.checked(f.install(args));
+  const request = path.join(f.home, 'data/pacafe-desktop-link/open-request.json');
+  assert.equal(JSON.parse(f.read(request)).origin, args[2]);
+  const keep = path.join(f.installPath, 'local.txt');
+  writeFileSync(keep, 'kept');
+  f.checked(f.install(args));
+  assert.equal(f.read(keep), 'kept');
+  f.write('main.js', 'changed');
+  f.commit('update');
+  assert.notEqual(f.install(args).status, 0);
+  assert.equal(f.read(keep), 'kept');
+});

@@ -35,6 +35,13 @@ export function permissionSelected(permissions, kind, key) {
   return permissions.version === 1 ? permissions.spaces.includes(key) : !permissions.excludedSpaces.includes(spaceChoiceKey(key));
 }
 
+export function firstChoice({ spaces, discovered }) {
+  const locals = discovered.filter(row => row.on === null && ['codex', 'claude'].includes(row.lifecycle));
+  const choice = locals.length === 1 ? locals[0] : null;
+  const excluded = spaces.filter(row => !choice || row.key !== spacePermissionKey(choice));
+  return changePermissionChoices({ ...defaultPermissions(), agents: choice ? [choice.key] : [] }, 'spaces', excluded.map(row => row.key), false);
+}
+
 export function changePermissionChoices(permissions, kind, keys, enabled) {
   const field = kind === 'spaces' ? 'excludedSpaces' : 'agents';
   const changed = new Set(permissions[field]);

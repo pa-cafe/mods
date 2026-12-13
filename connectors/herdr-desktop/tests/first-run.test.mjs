@@ -546,3 +546,21 @@ test('a status other than an error never carries a reason', async t => {
   await bridge.sync([]);
   assert.ok(!('detail' in bridge.posts[1].reports[0]));
 });
+
+test('an invitation reuses a pending code and never replaces a different pairing or approves dispatch', async () => {
+  const bridge = new DispatchBridge();
+  const calls = [];
+  bridge.target = { origin: 'https://old.example' };
+  bridge.saveTarget = async origin => { calls.push(origin); bridge.target = { origin }; };
+  bridge.pair = async () => { calls.push('pair'); bridge.pairing = {}; };
+  bridge.openApproval = async () => { calls.push('approval'); };
+  await bridge.acceptInvite('https://cafe.example');
+  await bridge.acceptInvite('https://cafe.example');
+  await assert.rejects(bridge.acceptInvite('https://other.example'));
+  bridge.connection = {};
+  bridge.pairing = null;
+  await bridge.acceptInvite('https://cafe.example');
+  await assert.rejects(bridge.acceptInvite('https://other.example'));
+  assert.deepEqual(calls, ['https://cafe.example', 'pair', 'approval', 'approval']);
+  assert.deepEqual(bridge.profiles, []);
+});
