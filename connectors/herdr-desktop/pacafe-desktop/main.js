@@ -300,7 +300,7 @@ export default class PACafeDesktop extends View {
       const until = Date.now() + 15000;
       while (!this.closed && Date.now() < until) {
         if (this.action(cx, async bridge => {
-          if (bridge.connection) this.startReceiver(cx);
+          if (bridge.connection && bridge.target?.origin === request.origin) this.startReceiver(cx);
           await bridge.acceptInvite(request.origin);
         })) return;
         await cx.sleep(200);
