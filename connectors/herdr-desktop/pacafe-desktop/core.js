@@ -1,3 +1,4 @@
+import { modelArgs } from './codex-choice.js';
 import { exec, hc, knownAgents, panes, run, spaces } from 'herdr';
 import { isOwnedSpace, ownedPlacement, ownedSpaceLabels } from './owned-space.js';
 import { addressMatches, liveBinding, localAliasCandidate, matches, sameMachine } from './session.js';
@@ -105,7 +106,7 @@ export function agentArgv(profile, command, replyArgs = [], team = null, prompt)
   const daemonless = (replyArgs.length || team) && !profile.run.includes('--no-daemon') ? ['--no-daemon'] : [];
   const codexSandbox = team && validSocket(team.socket) ? codexSocketArgs(team.socket) : ['--sandbox', 'workspace-write'];
   const argv = profile.lifecycle === 'codex'
-    ? [command, ...profile.run.slice(1), ...daemonless, ...codexSandbox, '--ask-for-approval', 'on-request', ...replyArgs, ...task]
+    ? [command, ...profile.run.slice(1), ...modelArgs(profile.on === null && profile.codex), ...daemonless, ...codexSandbox, '--ask-for-approval', 'on-request', ...replyArgs, ...task]
     : profile.lifecycle === 'claude' ? [command, '--permission-mode', 'default', ...(team ? ['--allowedTools', 'Bash(hc:*)'] : []), ...replyArgs, ...task]
     : [command];
   if (profile.lifecycle === 'generic' && /[\s;|&<>$`*?(){}~'"]/.test(command)) {

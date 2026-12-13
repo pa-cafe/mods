@@ -1,3 +1,4 @@
+import { modelChoice, modelIssue } from './codex-choice.js';
 import { appHome, exec, hc, notify, panes, terminals, window as herdrWindow } from 'herdr';
 import { adapter, allowed, codexHasProfiles, coreSocket, discovery, endCheck, executable, label, launch, leadName, lifecycle, placeInMain, prepare, releaseShellRecovery, startCheck, terminalBinding, terminalFor, uuid, verifyWorkspace } from './core.js';
 import { addressMatches, agentDetail, detailLimit, matches, sendStatus } from './session.js';
@@ -9,7 +10,7 @@ import { leadPrompt, teamBrief, teammates } from './team.js';
 
 const helper = async (action, ...args) => {
   const home = appHome();
-  const result = await exec('node', [`${home}/mods/pacafe-desktop/credentials.mjs`, action, home, ...args], { timeout: action === 'wake' ? 100_000 : action === 'tokscale-usage' ? 115_000 : action === 'answer' ? 35_000 : 15_000 });
+  const result = await exec('node', [`${home}/mods/pacafe-desktop/credentials.mjs`, action, home, ...args], { timeout: action === 'codex-test' ? 75000 : action === 'codex-list' ? 30000 : action === 'wake' ? 100_000 : action === 'tokscale-usage' ? 115_000 : action === 'answer' ? 35_000 : 15_000 });
   if (result.code !== 0) throw new Error('The PA Cafe helper could not finish. Check that Node.js 18.17+ is on Herdr’s PATH.');
   return JSON.parse(result.stdout);
 };
@@ -79,6 +80,52 @@ export class DispatchBridge {
 
   nextUsageAt = 0;
   lastUsageAt = 0;
+
+  codex = {};
+  modelState = {};
+
+  async checkModel(choice) {
+    if (!this.connection || this.closed || this.modelState.busy) return;
+    const state = this.modelState;
+    state.busy = true;
+    state.applied = false;
+    state.issue = null;
+    state.verified = null;
+    this.changed();
+    try {
+      const command = await executable('codex', null);
+      if (choice) {
+        if (!state.models?.some(row => row.model === choice.model && row.efforts.includes(choice.effort))) throw new Error();
+        Object.assign(state, await helper('codex-test', command, JSON.stringify(choice)));
+      } else {
+        Object.assign(state, await helper('codex-list', command));
+        state.choice = state.current ?? modelChoice(state.models[0]);
+        if (!state.choice) state.issue = 'list';
+      }
+    } catch {
+      state.issue = choice ? 'unknown' : 'list';
+    } finally {
+      state.busy = false;
+      this.changed();
+    }
+  }
+
+  async applyModel(slot) {
+    const state = this.modelState;
+    if (state.busy || !this.connection || !['selected', 'backup', 'reset', 'swap'].includes(slot)) return;
+    const choice = slot === 'swap' ? this.codex.backup : state.verified;
+    if (slot !== 'reset' && !modelChoice(choice)) return;
+    const previous = this.codex;
+    if (slot === 'reset') this.codex = {};
+    else if (slot === 'swap') this.codex = { selected: choice };
+    else this.codex = { ...previous, [slot]: modelChoice(choice) };
+    if (this.codex.backup && this.codex.selected?.model === this.codex.backup.model) this.codex.backup = null;
+    try { await this.save(); }
+    catch (error) { this.codex = previous; throw error; }
+    state.verified = null;
+    state.issue = null;
+    state.applied = true;
+  }
 
   async syncUsage(mode) {
     if (!this.connection?.usageHelperAvailable || this.usageBusy || this.closed) return;
@@ -373,6 +420,8 @@ export class DispatchBridge {
     this.checkPause = 0;
     this.parents = new Map();
     this.lastAdvertisedProfiles = this.profileSignature([], []);
+    this.codex = { selected: modelChoice(state?.codex?.selected), backup: modelChoice(state?.codex?.backup) };
+    this.modelState = {};
     this.permissions = readPermissions(state?.permissions);
     this.profiles = permittedProfiles(this.permissions, state?.profiles);
     this.keepAwake = state?.keepAwake === true;
@@ -395,7 +444,7 @@ export class DispatchBridge {
     this.unsaved = true;
     // Manual prompts live only in this bridge.
     const sessions = this.sessions.map(({ task, profile, id, command, address, shown, recoveryReleased, replyNonce, replyLifecycle, replyPolicy, ownedSpace, agentSession }) => ({ task, profile, id, command, address, ...(isOwnedSpace(ownedSpace, null) ? { ownedSpace } : {}), ...(shown ? { shown } : {}), ...(recoveryReleased ? { recoveryReleased } : {}), ...(replyPolicy === 1 && replyNonce ? { replyNonce, replyLifecycle, replyPolicy } : {}), ...(uuid(agentSession) ? { agentSession } : {}) }));
-    const state = { permissions: this.permissions, profiles: this.profiles, sessions, keepAwake: this.keepAwake };
+    const state = { codex: this.codex, permissions: this.permissions, profiles: this.profiles, sessions, keepAwake: this.keepAwake };
     await helper('save-state', this.connection.url, JSON.stringify(state));
     this.unsaved = false;
   }
@@ -567,6 +616,14 @@ export class DispatchBridge {
         recovered = true;
       }
       const detail = this.detailReports && status === 'agent-error' ? agentDetail(terminal) : null;
+      if (profile.on === null && profile.lifecycle === 'codex' && status === 'agent-error' && this.modelState.failedSession !== session.id) {
+        const issue = modelIssue(agentDetail(terminal) ?? '');
+        if (issue !== 'unknown') {
+          this.modelState.failedSession = session.id;
+          this.modelState.issue = issue;
+          this.modelState.applied = false;
+        }
+      }
       reportTurns.set(session.id, terminal?.turn);
       if (watchesStandby(status)) terminalSignatures.set(session.id, terminalSignature(terminal));
       const binding = await terminalBinding(profile, session, terminal);
@@ -690,7 +747,7 @@ export class DispatchBridge {
       await verifyWorkspace(profile);
       const team = await this.teamFor(profile, command, next.task);
       if (connection === this.connection && this.usable(profile.id)) {
-        session.address = await launch(profile, command, session.task, id, leadPrompt(team?.brief, job.prompt), capture?.args, ownedSpace, team);
+        session.address = await launch({ ...profile, codex: this.codex.selected }, command, session.task, id, leadPrompt(team?.brief, job.prompt), capture?.args, ownedSpace, team);
         session.shown = this.reveal(profile, session);
       }
     } finally {
@@ -728,7 +785,7 @@ export class DispatchBridge {
       const path = await resolve(row.run[0]);
       if (path && (cli !== 'codex' || await codexReady(path))) helpers.push({ cli, path });
     }
-    const brief = teamBrief({ lead: leadName(task), folder: profile.folder, helpers });
+    const brief = teamBrief({ lead: leadName(task), folder: profile.folder, helpers, codex: profile.on === null ? this.codex.selected : null });
     return brief ? { brief, socket } : null;
   }
 
@@ -897,7 +954,7 @@ export class DispatchBridge {
       hooks = uuid(id) ? (await helper('reply-args', connection.url, id, 'codex').catch(() => null))?.args ?? [] : [];
     }
     if (this.closed || connection !== this.connection || !this.usable(profile.id)) throw new Error('The approved workspace changed.');
-    const address = await startCheck(profile, command, hooks);
+    const address = await startCheck({ ...profile, codex: this.codex.selected }, command, hooks);
     this.checkStarts.set(profile.id, { address, at: Date.now() });
     return address;
   }
