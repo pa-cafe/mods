@@ -10,7 +10,7 @@ import { leadPrompt, teamBrief, teammates } from './team.js';
 
 const helper = async (action, ...args) => {
   const home = appHome();
-  const result = await exec('node', [`${home}/mods/pacafe-desktop/credentials.mjs`, action, home, ...args], { timeout: action === 'codex-test' ? 75000 : action === 'codex-list' ? 30000 : action === 'wake' ? 100_000 : action === 'tokscale-usage' ? 115_000 : action === 'answer' ? 35_000 : 15_000 });
+  const result = await exec('node', [`${home}/mods/pacafe-desktop/credentials.mjs`, action, home, ...args], { timeout: action === 'studio' ? 3_600_000 : action === 'codex-test' ? 75000 : action === 'codex-list' ? 30000 : action === 'wake' ? 100_000 : action === 'tokscale-usage' ? 115_000 : action === 'answer' ? 35_000 : 15_000 });
   if (result.code !== 0) throw new Error('The PA Cafe helper could not finish. Check that Node.js 18.17+ is on Herdr’s PATH.');
   return JSON.parse(result.stdout);
 };
@@ -209,11 +209,12 @@ export class DispatchBridge {
       const wait = idle ? this.waitForWake(cx, settled).then(outcome => ({ outcome })) : cx.sleep(this.viewing ? 400 : 2500).then(() => 'poll');
       const watchLocal = idle && this.sessions.some(session => watchesStandby(this.taskStatus.get(session.task)));
       const localCheck = watchLocal ? cx.sleep(this.pollError ? 10_000 : 1_000).then(() => 'local')
-        : idle && (this.profiles.length || this.permissions?.agents.length) ? cx.sleep(discoveryInterval).then(() => 'discovery') : new Promise(() => {});
+        : idle && (this.studioEnabled || this.profiles.length || this.permissions?.agents.length) ? cx.sleep(discoveryInterval).then(() => 'discovery') : new Promise(() => {});
       // A first-run check moves on its own clock, without asking the cafe.
       // While a task runs, the regular poll above already advances it.
       const checkTick = this.checkAgain && idle ? cx.sleep(this.checkAgain).then(() => 'check') : new Promise(() => {});
       const events = [wait, actionQueued, localCheck, checkTick];
+      if (this.studioEnabled && !this.studioBusy && idle) events.push(cx.sleep(Math.max(500, this.nextStudioAt - Date.now())).then(() => 'discovery'));
       if (automatic && idle && !this.usageBusy) events.push(cx.sleep(Math.max(1000, this.nextUsageAt - Date.now())).then(() => 'usage'));
       const queuedAction = cx.timer.every(250, () => { if (this.pending) this.wake?.(); });
       const result = await Promise.race(events).finally(() => queuedAction.cancel());
@@ -384,6 +385,17 @@ export class DispatchBridge {
     await this.advanceChecks();
     if (!this.connection || this.closed || this.busy) return;
     const profiles = this.availableProfiles();
+    if (this.studioEnabled && !this.studioBusy && Date.now() >= this.nextStudioAt) {
+      const current = this.connection;
+      const local = this.profiles.find(row => row.on === null && row.lifecycle === 'codex' && this.usable(row.id));
+      this.studioBusy = true;
+      void helper('studio', current.url, local?.id ?? '').then(active => {
+        if (current === this.connection && !active) this.studioEnabled = false;
+      }).catch(() => {}).finally(() => {
+        this.studioBusy = false;
+        this.nextStudioAt = Date.now() + 12000;
+      });
+    }
     const offlineProfiles = this.offlineProfiles(profiles);
     // An approved machine reconnecting can make the first task dispatchable.
     // Discovery stays local; only a changed advertisement wakes up the cafe.
@@ -396,6 +408,8 @@ export class DispatchBridge {
     this.historySupported = false;
     this.justPaired = false;
     this.connection = connection;
+    this.studioEnabled = false;
+    this.nextStudioAt = 0;
     this.nextUsageAt = 0;
     this.lastUsageAt = 0;
     this.wakeWait = null;
@@ -642,6 +656,7 @@ export class DispatchBridge {
     const { result, signature, compatible } = await this.advertise(connection, advertised, reports, reportTurns, teams, agents);
     if (!result || this.closed || connection !== this.connection) return;
     this.lastAdvertisedProfiles = signature;
+    if (result.studio === true) this.studioEnabled = true;
     this.profileAvailability = !compatible && result.profileAvailability === true;
     this.historySupported = !compatible && result.terminalHistory === true;
     if (!this.historySupported) this.stopHistory();
