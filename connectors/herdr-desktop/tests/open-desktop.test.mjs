@@ -22,7 +22,19 @@ else { fs.appendFileSync(path.join(process.env.HERDR_APP_HOME,'calls'),JSON.stri
   assert.deepEqual(JSON.parse(readFileSync(calls, 'utf8')), ['do', 'mod.open', '{"name":"pacafe-desktop"}']);
   assert.equal(consumeOpenRequest(home), true);
   assert.equal(consumeOpenRequest(home), false);
+  await openDesktop(home, desktop, false, 'https://cafe.example');
+  assert.deepEqual(consumeOpenRequest(home), { origin: 'https://cafe.example' });
+  assert.equal(consumeOpenRequest(home), false);
+  for (const bad of ['https://user@cafe.example', 'http://cafe.example', 'https://cafe.example/?token=private']) {
+    await assert.rejects(openDesktop(home, desktop, false, bad));
+  }
+  const lock = join(home, 'data', 'pacafe-desktop-link', 'open-request.lock');
+  mkdirSync(lock);
+  await assert.rejects(openDesktop(home, desktop, false, 'https://cafe.example'), /in progress/);
+  assert.equal(consumeOpenRequest(home), false);
+  rmSync(lock, { recursive: true });
   writeFileSync(join(home, 'overlay'), '');
+  await assert.rejects(openDesktop(home, desktop, false, 'https://cafe.example'), /Close PA Cafe Settings/);
   rmSync(calls);
   await openDesktop(home, desktop, false);
   assert.equal(existsSync(calls), false);
