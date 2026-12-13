@@ -2,6 +2,14 @@
 
 The one-paste installer opens a visible **PA Cafe** tab in Herdr. Use **PA Cafe Settings** in that tab to pair or change permissions. Your layout stays as it is.
 
+## Join from a cafe invitation
+
+A resident with access to this computer or a coding agent in Herdr can run the same command from the invited Git revision. Check the cafe origin and the source before running it. For example, from the repository root run `bash connectors/herdr-desktop/install.sh --without-usage --invite https://pacafe.dnplus.dev`. Use the exact origin in the invitation. Node 22+, Git, Bash and Herdr Desktop must be available. Windows uses Git Bash.
+
+The first install can add a new mod while Desktop runs. The same revision reopens setup without reinstalling. Replacing an older version still requires quitting Desktop. Never close user work or disconnect a paired cafe automatically. If PA Cafe Settings is already open, close just that panel and retry. No approval code or key belongs in the invitation.
+
+The owner checks the computer and cafe in the browser and confirms dispatch permissions in Desktop. A unique local Codex or Claude Code choice is suggested only. Review future Space access and team terminal permissions before applying. The owner may also need to confirm first use in the agent itself.
+
 ## Install or update with one paste
 
 The desktop mod is public in [pa-cafe/mods](https://github.com/pa-cafe/mods), so the commands need no GitHub account. They download this folder and the matching native scanner from a pinned GitHub release. Quit **Herdr Desktop** before copying the mod; Herdr Core and already-running terminals can stay running.

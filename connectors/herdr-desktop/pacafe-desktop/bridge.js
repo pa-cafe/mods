@@ -1152,6 +1152,16 @@ export class DispatchBridge {
     this.pairing = null;
   }
 
+  async acceptInvite(origin) {
+    if (this.target?.origin !== origin) {
+      if (this.connection || this.pairing) throw new Error('這台電腦已連到另一間小屋或有待確認的配對。請先核對連線目標。');
+      await this.saveTarget(origin);
+    }
+    if (this.connection || this.closed) return;
+    if (!this.pairing) await this.pair();
+    if (!this.closed) await this.openApproval();
+  }
+
   async pair() {
     if (!this.target || !this.catalog?.core?.name) throw new Error('Herdr 工作環境尚未就緒。');
     const pairing = await helper('pair', label(this.catalog.core.name).slice(0, 60));
