@@ -488,9 +488,12 @@ export default class PACafeDesktop extends View {
       const usage = v_flex().w_full().min_w_0().gap(6)
         .child(title('這台電腦的 AI 用量', 14))
         .child(div().w_full().whitespace_normal().child('可略過，不影響派工。先在本機預覽 Claude Code 和 Codex。分享會送出每日用量、模型、估計費用及小屋任務的工作階段代碼與用量，不含對話與路徑。小屋成員可看到統計。'));
-      const choose = (id, label, mode) => button(id, label, () => { void bridge.syncUsage(mode); });
+      const choose = (id, label, mode) => button(id, label, cx => this.action(cx, bridge => {
+        void bridge.syncUsage(mode);
+      }));
       if (!bridge.connection.usageHelperAvailable) usage.child(div().w_full().whitespace_normal().child('未安裝用量工具，請更新 PA Cafe Mod。'));
       else if (bridge.usageBusy) usage.child(div().child('正在處理用量…'));
+      else if (bridge.busy) usage.child(div().text_color(hex(t.muted)).child('等候 PA Cafe 更新完成…'));
       else {
         usage.child(h_flex().gap(8).child(choose('preview-usage', '在本機預覽', 'preview'))
           .child(choose('upload-usage', '上傳一次', 'upload')));
