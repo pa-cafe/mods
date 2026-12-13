@@ -430,6 +430,65 @@ test('rotates the standby listener before discovery and keeps wake events that a
   assert.equal(socket.length, 2);
 });
 
+test('closing Settings after an action leaves the receiver able to publish and accept another action', async () => {
+  const bridge = fixture();
+  bridge.ready = true;
+  const waiting = new Promise(() => {});
+  bridge.waitForWake = () => waiting;
+  let view = 'receiver';
+  let ownerTick;
+  const inFlight = [];
+  const published = [];
+  const syncRequest = () => new Promise(resolve => inFlight.push({ view, resolve }));
+  let initial = true;
+  bridge.poll = async sync => {
+    if (initial) {
+      initial = false;
+      return;
+    }
+    if (sync) published.push(await syncRequest());
+  };
+  const context = {
+    notify() {},
+    sleep: () => waiting,
+    timer: { every(_ms, callback) {
+      ownerTick = callback;
+      return { cancel() { ownerTick = undefined; } };
+    } },
+  };
+  const loop = bridge.run(context);
+  await setImmediate();
+  let actions = 0;
+  const submit = () => bridge.enqueue(() => { actions++; });
+  const processActionWithSettingsOpen = async () => {
+    view = 'settings';
+    assert.equal(submit(), true);
+    await setImmediate();
+    view = 'receiver';
+    ownerTick?.();
+    await setImmediate();
+  };
+  try {
+    await processActionWithSettingsOpen();
+    for (const request of inFlight.splice(0)) {
+      if (request.view === 'receiver') request.resolve('after confirmation');
+    }
+    await setImmediate();
+    assert.deepEqual(published, ['after confirmation']);
+    await processActionWithSettingsOpen();
+    for (const request of inFlight.splice(0)) {
+      if (request.view === 'receiver') request.resolve('after refresh');
+    }
+    await setImmediate();
+    assert.deepEqual(published, ['after confirmation', 'after refresh']);
+    assert.equal(actions, 2);
+    assert.equal(bridge.busy, false);
+  } finally {
+    bridge.stop();
+  }
+  await loop;
+});
+
 test('a legacy permissions matrix restores no dispatchable profiles, offline permissions, or access while preserving its pairing', () => {
   const bridge = fixture();
   const pairing = { url: 'fixture' };
