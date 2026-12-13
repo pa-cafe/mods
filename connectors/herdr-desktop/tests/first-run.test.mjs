@@ -547,6 +547,37 @@ test('a status other than an error never carries a reason', async t => {
   assert.ok(!('detail' in bridge.posts[1].reports[0]));
 });
 
+test('local dispatch and checks use only a verified selection, with an explicit backup switch', async t => {
+  const profile = choice('local', 'codex');
+  const bridge = fixture(t, [profile]);
+  const selected = { model: 'fixture-primary', effort: 'medium' };
+  const backup = { model: 'fixture-backup', effort: 'low' };
+  await bridge.applyModel('selected');
+  assert.equal(bridge.codex.selected, null);
+  bridge.modelState.verified = selected;
+  await bridge.applyModel('selected');
+  bridge.modelState.verified = backup;
+  await bridge.applyModel('backup');
+  assert.deepEqual(bridge.codex, { selected, backup });
+  await bridge.beginCheck(profile);
+  assert.deepEqual(argvOf(runs().at(-1)).slice(1, 5), ['--model', selected.model, '-c', 'model_reasoning_effort="medium"']);
+  await bridge.applyModel('swap');
+  const configured = { ...profile, codex: bridge.codex.selected };
+  assert.deepEqual(agentArgv(configured, '/bin/codex', [], null, 'work').slice(1, 5), ['--model', backup.model, '-c', 'model_reasoning_effort="low"']);
+  assert.equal(agentArgv({ ...configured, on: 'remote' }, '/bin/codex').includes('--model'), false);
+  assert.equal(agentArgv({ ...configured, codex: { model: '--unsafe', effort: 'low' } }, '/bin/codex').includes('--model'), false);
+  await bridge.applyModel('reset');
+  assert.deepEqual(bridge.codex, {});
+});
+
+test('identifies Codex availability failures without mislabeling a timeout as exhausted quota', async () => {
+  const { modelIssue } = await import('../pacafe-desktop/codex-choice.js');
+  assert.equal(modelIssue('The selected model is not supported when using Codex with a ChatGPT account.'), 'unsupported');
+  assert.equal(modelIssue("You have hit your usage limit"), 'quota');
+  assert.equal(modelIssue('Please sign in'), 'login');
+  assert.equal(modelIssue('Network request timeout'), 'unknown');
+});
+
 test('an invitation reuses a pending code and never replaces a different pairing or approves dispatch', async () => {
   const bridge = new DispatchBridge();
   const calls = [];

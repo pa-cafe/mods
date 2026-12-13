@@ -78,6 +78,10 @@ The receiver finds that out while the barista is still at the computer. Once the
 - An agent that reports nothing in 15 seconds, or reports that it is waiting, needs the barista once. Its terminal stays open, Herdr shows one notification that opens PA Cafe Settings, and Settings lists the choice at the top with **開啟確認畫面**, which brings that terminal forward. When the agent reports after the barista answers, the terminal closes by itself and the choice is ready. At most four such terminals are open at a time; the rest wait their turn.
 - An agent that reports an error, or ends at once, is listed with the reason and **再試一次**.
 
+For a local Codex account, open **本機 Codex 派工模型 → 選擇與測試**. The available choices come from [Codex model/list](https://developers.openai.com/codex/app-server/). A listed model can still reject a request. **測試模型** sends one short [ephemeral request](https://developers.openai.com/codex/cli/reference/) from an empty directory, in read-only mode with hooks disabled. It uses a small amount of quota. The check does not send a cafe task or read the workspace.
+
+After a successful reply, choose **套用至新派工** or test another model and choose **設為備援**. **改用備援模型** is an explicit switch for future local work. This never resends a job, changes a running session, overrides a remote machine, or edits global Codex settings. For an existing session, select the model in Codex itself. For a weekly limit, the owner can also use **PA 派工與交接 → 換人接手 → 週額度用完，暫時交接** on the phone.
+
 Each choice is tried by itself only once. **全部重新試開** tries them all again, for example after a Codex update asks for the hooks to be reviewed again. A task whose agent reports marks its choice ready as well. The result never blocks dispatch: a choice that still waits can be sent work from the phone, and that task then waits at the same screen.
 
 The mod never answers these screens. The check runs only while the receiver does, and a check terminal left over from a choice that was removed, or from a pairing that ended, is closed.
