@@ -70,6 +70,36 @@ const fixture = () => {
   return bridge;
 };
 
+test('the studio helper runs only after a cafe signal and never overlaps itself', async () => {
+  const bridge = fixture();
+  bridge.ready = true;
+  bridge.sessions = [];
+  bridge.profiles = [{ ...profile, on: null, lifecycle: 'codex' }];
+  bridge.refreshed = Date.now();
+  bridge.advanceChecks = async () => {};
+  let studio = false;
+  bridge.advertise = async () => ({ result: { studio, views: [], inputs: [], pending: [], answers: [] } });
+  const requests = [];
+  let complete;
+  native.helper = (action, args) => {
+    if (action !== 'studio') return null;
+    requests.push(args);
+    return new Promise(resolve => { complete = resolve; });
+  };
+  await bridge.poll(true);
+  await bridge.poll(false);
+  assert.equal(requests.length, 0);
+  studio = true;
+  await bridge.poll(true);
+  await bridge.poll(false);
+  await bridge.poll(false);
+  assert.deepEqual(requests, [['/fixture/herdr', 'fixture', profile.id]]);
+  complete(false);
+  await setImmediate();
+  assert.equal(bridge.studioEnabled, false);
+  assert.equal(bridge.studioBusy, false);
+});
+
 test('watches unavailable sessions and notices local snapshots and profile recovery', async () => {
   const bridge = fixture();
   bridge.taskStatus.set(session.task, 'unavailable');
