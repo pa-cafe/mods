@@ -1,9 +1,9 @@
 import { blastTuning, type BlastRun } from '../rules.ts';
-import { canvas, CREAM, drawDots, goldFill, houseFont, INK, MINT, PINK } from './art';
+import { canvas, CREAM, drawDots, goldFill, houseFont, INK, MINT } from './art';
 import type { Drawn } from './cards';
 import { formatTokens } from './numbers';
 
-const LABEL = '#C9A27A', AMBER = '#FFC83D', RECORD = '#FF7FA6';
+const LABEL = '#C9A27A', AMBER = '#FFC83D', RECORD = '#FF7FA6', READY = '#BF2358';
 export type HudWords = { best: string; burned: string; rate: string; caffeine: string; ready: string; record: string };
 type Size = { width: number; height: number };
 
@@ -174,7 +174,7 @@ export function drawCaffeine(ctx: CanvasRenderingContext2D, run: BlastRun | null
   if (full && !run?.boost) {
     ctx.font = `900 ${14 * k}px ${houseFont()}`;
     const tag = ctx.measureText(words.ready).width + 30 * k;
-    pill(ctx, x + w - tag - 6 * k, y + 64 * k, tag, 30 * k, PINK, 3);
+    pill(ctx, x + w - tag - 6 * k, y + 64 * k, tag, 30 * k, READY, 3);
     label(ctx, words.ready, x + w - tag / 2 - 6 * k, y + 79 * k, 14 * k, '#fff', 'center', 900);
   }
 }

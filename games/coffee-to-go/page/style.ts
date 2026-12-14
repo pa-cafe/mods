@@ -51,7 +51,7 @@ const css = `
 .ctg-goal.made { background:var(--mint); animation:ctg-bump .5s ease-out; }
 .ctg-streak { background:#FFD9C2; animation:ctg-bump .4s ease-out; font-variant-numeric:tabular-nums; }
 /* A fever: the chip burns, and the whole game glows at its edges. */
-.ctg-fever { background:linear-gradient(90deg, #FF5C8A, #FFC83D); color:#fff; text-shadow:0 1px 0 var(--ink); font-variant-numeric:tabular-nums; animation:ctg-tick .4s ease-in-out infinite alternate; }
+.ctg-fever { background:linear-gradient(90deg, #FF8FB0, #FFC83D); color:var(--ink); font-variant-numeric:tabular-nums; animation:ctg-tick .4s ease-in-out infinite alternate; }
 .ctg[data-fever] .ctg-window { box-shadow:0 0 0 3px #FFC83D, 0 0 22px 6px rgba(255,92,138,.75); animation:ctg-glow 1s ease-in-out infinite alternate; }
 @keyframes ctg-glow { from { box-shadow:0 0 0 3px #FFC83D, 0 0 14px 3px rgba(255,92,138,.55); } to { box-shadow:0 0 0 3px #FF5C8A, 0 0 26px 8px rgba(255,200,61,.8); } }
 @media (prefers-reduced-motion: reduce) { .ctg-fever, .ctg[data-fever] .ctg-window { animation:none; } }
@@ -139,7 +139,7 @@ ${iconRules}
 /* On the corner, so a count never widens a button that four share a row with. */
 .ctg-count { position:absolute; top:-8px; right:-5px; z-index:1; display:grid; place-items:center; min-width:24px; height:22px; padding:0 5px; border:2px solid var(--cream); border-radius:999px; background:var(--ink); color:#fff; font-size:12px; font-weight:900; animation:ctg-bump .22s ease-out; }
 .ctg-count[hidden] { display:none; }
-.ctg-hand { min-height:48px; border:3px solid var(--ink); border-radius:14px; background:var(--pink); font-size:18px; font-weight:900; box-shadow:0 4px 0 var(--ink); }
+.ctg-hand { min-height:48px; border:3px solid var(--ink); border-radius:14px; background:#FF8FB0; color:var(--ink); font-size:18px; font-weight:900; box-shadow:0 4px 0 var(--ink); }
 .ctg-hand:active:not(:disabled) { transform:translateY(3px); box-shadow:0 1px 0 var(--ink); }
 .ctg-hand:disabled { opacity:.45; cursor:default; }
 /* Assist: the button to press next wears a ring that breathes; a cup to throw away, a red one. A ring of shadow, not an
@@ -221,12 +221,12 @@ ${iconRules}
 .ctg-buy { min-width:74px; min-height:40px; padding:0 8px; border:2.5px solid var(--ink); border-radius:10px; background:var(--mint); font-weight:900; box-shadow:0 3px 0 var(--ink); }
 .ctg-buy:disabled { background:#E7E2D6; box-shadow:none; cursor:default; }
 .ctg-buy:not(:disabled):active { transform:translateY(2px); box-shadow:0 1px 0 var(--ink); }
-.ctg-card-flash { margin:0; font-size:16px; font-weight:900; color:var(--pink); }
+.ctg-card-flash { margin:0; font-size:16px; font-weight:900; color:#B82555; }
 .ctg-card-bar { height:14px; overflow:hidden; border:2.5px solid var(--ink); border-radius:999px; background:#fff; }
 .ctg-card-bar i { display:block; width:calc(var(--ratio,0) * 100%); height:100%; background:var(--gold); }
 .ctg-card-bar.made i { background:#2FBF71; }
 .ctg-aside { min-height:44px; border:3px solid var(--ink); border-radius:14px; background:var(--cream, #FFF8E7); font-size:16px; font-weight:800; }
-.ctg-go { min-height:52px; border:3px solid var(--ink); border-radius:14px; background:var(--pink); font-size:18px; font-weight:900; box-shadow:0 4px 0 var(--ink); }
+.ctg-go { min-height:52px; border:3px solid var(--ink); border-radius:14px; background:#FF8FB0; color:var(--ink); font-size:18px; font-weight:900; box-shadow:0 4px 0 var(--ink); }
 .ctg-go:active { transform:translateY(3px); box-shadow:0 1px 0 var(--ink); }
 
 .ctg-notebook { display:grid; gap:10px; width:min(420px,100%); max-height:100%; overflow:auto; padding:14px; border:3px solid var(--ink); border-radius:22px; background:var(--cream); box-shadow:0 6px 0 var(--ink); animation:ctg-pop .25s ease-out; }

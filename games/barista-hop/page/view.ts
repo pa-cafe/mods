@@ -329,6 +329,6 @@ export class HopView {
       ctx.textAlign = 'right'; ctx.fillStyle = INK; ctx.fillText(String(value), x + wide - 36, line);
     });
     ctx.textAlign = 'center';
-    if (Math.floor(now / 600) % 2) { ctx.font = `700 15px ${font()}`; ctx.fillStyle = PINK; ctx.fillText(t('Tap to climb again'), width / 2, y + tall - 24); }
+    if (Math.floor(now / 600) % 2) { ctx.font = `700 15px ${font()}`; ctx.fillStyle = '#B82555'; ctx.fillText(t('Tap to climb again'), width / 2, y + tall - 24); }
   }
 }
