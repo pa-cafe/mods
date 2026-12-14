@@ -74,8 +74,12 @@ const css = `
 .ctg-top:active { transform:translateY(2px); box-shadow:0 1px 0 var(--ink); }
 .ctg-sound { padding:0; background:var(--cream); }
 
-.ctg-window { position:relative; min-height:0; border:3px solid var(--ink); border-radius:18px; overflow:hidden; background:#87A9D9; }
+.ctg-window { grid-column:1; grid-row:1; position:relative; min-height:0; border:3px solid var(--ink); border-radius:18px; overflow:hidden; background:#87A9D9; }
 .ctg-view { position:absolute; inset:0; display:block; width:100%; height:100%; }
+.ctg-notice { position:absolute; left:8px; right:44px; top:42px; z-index:4; display:flex; align-items:center; justify-content:center; gap:8px; padding:4px 10px; border:2.5px solid var(--ink); border-radius:12px; background:rgba(255,248,231,.94); box-shadow:0 2px 0 var(--ink); font-size:12px; font-weight:800; line-height:1.2; text-align:center; }
+.ctg-notice[hidden], .ctg-notice-retry[hidden] { display:none; }
+.ctg-notice-retry { flex:none; min-height:26px; padding:0 10px; border:2px solid var(--ink); border-radius:999px; background:var(--gold); font-size:12px; font-weight:900; box-shadow:0 2px 0 var(--ink); }
+.ctg-notice-retry:active { transform:translateY(1px); box-shadow:0 1px 0 var(--ink); }
 /* The guest's words, over their head; or docked at the top while the cup is on the bench and the head is out of view. */
 .ctg-bubble { position:absolute; left:0; top:0; z-index:2; max-width:min(260px, calc(100% - 16px)); padding:7px 13px 8px; border:3px solid var(--ink); border-radius:16px; background:#fff; box-shadow:0 3px 0 rgba(38,63,53,.35); font-size:14px; font-weight:800; line-height:1.25; pointer-events:none;
   transform:translate(var(--x,0px), var(--y,0px)) translate(-50%,-100%); animation:ctg-pop .25s ease-out; }
@@ -92,7 +96,7 @@ const css = `
 .ctg-verdict { position:absolute; left:8px; right:8px; bottom:8px; z-index:3; display:flex; flex-wrap:wrap; align-items:center; gap:3px 10px; padding:6px 10px; border:3px solid var(--ink); border-radius:14px; background:var(--cream); box-shadow:0 3px 0 var(--ink); pointer-events:none; animation:ctg-pop .25s ease-out; }
 .ctg-verdict > * { flex:none; }
 .ctg-verdict-line { padding:1px 8px; border-radius:999px; background:rgba(138,90,60,.14); }
-.ctg-verdict:not([hidden]) ~ .ctg-foot { display:none; }
+.ctg[data-verdict] .ctg-foot { display:none; }
 .ctg-verdict[data-stars="3"] { background:#FFF3C9; }
 .ctg-verdict[hidden], .ctg-quiet[hidden], .ctg-more[hidden] { display:none; }
 /* The hint's line stays reserved so the street above it does not jump when the hint comes and goes. */
@@ -110,7 +114,7 @@ const css = `
 .ctg-says { white-space:pre-line; }
 @keyframes ctg-pop { from { opacity:0; transform:translateY(-6px) scale(.96); } to { opacity:1; transform:none; } }
 
-.ctg-bench { padding:6px; border:3px solid var(--ink); border-radius:18px; background:var(--cream); }
+.ctg-bench { grid-column:1; grid-row:2; padding:6px; border:3px solid var(--ink); border-radius:18px; background:var(--cream); }
 .ctg-make, .ctg-till { display:grid; gap:5px; }
 .ctg[data-paying] .ctg-make, .ctg:not([data-paying]) .ctg-till { display:none; }
 .ctg-row { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:4px; }
@@ -147,8 +151,8 @@ ${iconRules}
 .ctg .ctg-btn[data-cue], .ctg .ctg-hand[data-cue] { --cue:255,200,61; z-index:1; animation:ctg-cue 1s ease-in-out infinite alternate; }
 .ctg .ctg-btn[data-cue="bad"] { --cue:224,87,47; }
 @keyframes ctg-cue { from { box-shadow:0 3px 0 var(--ink), 0 0 0 3px rgb(var(--cue)), 0 0 4px 3px rgba(var(--cue),.4); } to { box-shadow:0 3px 0 var(--ink), 0 0 0 3px rgb(var(--cue)), 0 0 14px 6px rgba(var(--cue),.85); } }
-/* What to do next, said large over the picture, where the eyes already are. */
-.ctg-foot { position:absolute; left:8px; right:8px; bottom:8px; z-index:1; display:grid; justify-items:center; gap:6px; pointer-events:none; }
+/* What to do next, said large over the picture on wide screens, and docked between window and bench on phones. */
+.ctg-foot { grid-column:1; grid-row:1; align-self:end; justify-self:stretch; z-index:2; margin:0 11px 11px; display:grid; justify-items:center; gap:6px; pointer-events:none; }
 .ctg-hint { margin:0; max-width:100%; padding:6px 14px; border:3px solid var(--ink); border-radius:14px; background:var(--gold); box-shadow:0 3px 0 rgba(38,63,53,.35); font-size:16px; font-weight:900; line-height:1.25; text-align:center; color:var(--ink); animation:ctg-nudge 1.6s ease-in-out infinite; }
 .ctg-hint[data-tone="bad"] { background:#FFC9B8; }
 .ctg-hint[data-tone="go"] { background:var(--mint); }
@@ -245,8 +249,16 @@ ${iconRules}
 .ctg-empty { margin:0; font-size:13px; color:var(--bean); font-weight:700; }
 
 @media (max-width:520px) {
-  /* On a phone nothing is said over the picture, so the guest and the cup are never covered: assist lights the next button instead, and the guest's bubble says the order. */
-  .ctg-foot { display:none; }
+  /* On a phone, dock the guidance bar in its own middle row between the window and the bench so the 3D cup stays clear. */
+  .ctg { grid-template-rows:minmax(150px,1fr) auto auto; gap:6px; }
+  .ctg-foot { grid-row:2; grid-template-columns:minmax(0,1fr); min-width:0; align-self:stretch; margin:0; gap:4px; justify-items:stretch; pointer-events:auto; }
+  .ctg-foot:has(> .ctg-hint[hidden]):has(> .ctg-ticket:empty) { display:none; }
+  .ctg-bench { grid-row:3; }
+  .ctg-hint { padding:4px 10px; border-width:2px; border-radius:10px; box-shadow:0 2px 0 rgba(38,63,53,.35); font-size:13px; line-height:1.2; animation:none; }
+  .ctg-ticket { position:relative; min-width:0; max-width:100%; flex-wrap:nowrap; justify-content:flex-start; gap:4px; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; -webkit-overflow-scrolling:touch; pointer-events:auto; }
+  .ctg-ticket::-webkit-scrollbar { display:none; }
+  .ctg-step { flex:none; min-height:26px; padding:1px 8px; border-width:2px; font-size:12px; gap:4px; }
+  .ctg-pips i { width:10px; height:10px; }
   .ctg-verdict { left:6px; right:6px; bottom:6px; }
   .ctg-day-word { display:none; }
   .ctg-hud { gap:5px; }
@@ -257,7 +269,7 @@ ${iconRules}
 }
 @media (min-width:860px) {
   .ctg { grid-template-columns:minmax(0,1.3fr) minmax(340px,430px); grid-template-rows:minmax(0,1fr); column-gap:14px; align-items:stretch; }
-  .ctg-bench { align-self:center; }
+  .ctg-bench { grid-column:2; grid-row:1; align-self:center; }
 }
 @media (prefers-reduced-motion:reduce) {
   .ctg *, .ctg *::before, .ctg *::after { animation:none !important; transition:none !important; }

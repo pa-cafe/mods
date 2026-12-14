@@ -4,6 +4,7 @@
 import { HOP_HZ, HOP_VERSION, hopLooks, hopMeters, startHop, stepHop, type HopEnd, type HopInputs, type HopLook, type HopRun, type HopSteer } from '../rules.ts';
 import { HOP_STEER_MAX, HOP_TAPS_MAX } from '../versions.ts';
 import type { Receipt } from '../../kit/receipt.ts';
+import { createAssetLoader, watchVisibility, type AssetStatus } from '../../kit/page/resilience.ts';
 import type { TextKey } from './i18n.ts';
 import { hopReceipt } from './receipt.ts';
 import { attachBackdrop } from './backdrop.ts';
@@ -56,7 +57,8 @@ export function playHop(canvas: HTMLCanvasElement, options: HopOptions = {}): Ho
   let steer: [number, HopSteer][] = [], taps: number[] = [], lean: HopSteer = 0, tap = false, whole = true;
   let cupPressedAt = -1;
   let over: HopOver | null = null, overAt = 0, best = read(BEST);
-  let last = 0, owed = 0, paused = false, frame = 0, touch = matchMedia('(pointer: coarse)').matches;
+  let last = 0, owed = 0, paused = false, frame = 0, disposed = false, touch = matchMedia('(pointer: coarse)').matches;
+  let poseStatus: AssetStatus = 'idle';
   const keys = new Set<string>(), pointers = new Map<number, number>();
   /** The run being played back, and how far into its two lists the playback is. */
   let watching = options.watch ?? null, turn = 0, sip = 0;
@@ -124,8 +126,14 @@ export function playHop(canvas: HTMLCanvasElement, options: HopOptions = {}): Ho
       owed += passed * (watching?.rate ?? 1);
       while (owed >= STEP_MS && phase === 'climbing') { owed -= STEP_MS; step(now); }
     }
-    view.draw({ run, look, lean, now, best, phase, touch: touch && !watching, over });
+    view.draw({ run, look, lean, now, best, phase, touch: touch && !watching, over, paused, poseStatus });
     shaft?.draw({ run, ...view.lens(), now });
+  }
+
+  function setPaused(on: boolean) {
+    paused = on;
+    if (on) { keys.clear(); pointers.clear(); }
+    else last = 0;
   }
 
   /** Any press: starts a run that is waiting, or leaves a finished run's card. Says whether the press was used up. */
@@ -137,10 +145,16 @@ export function playHop(canvas: HTMLCanvasElement, options: HopOptions = {}): Ho
 
   const sideOf = (code: string) => code === 'ArrowLeft' || code === 'KeyA' ? 'left' : code === 'ArrowRight' || code === 'KeyD' ? 'right' : null;
   function keydown(event: KeyboardEvent) {
-    if (event.defaultPrevented || paused || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
     // Keep the page shortcuts when nothing is focused, but don't steal native button or link activation.
     const target = event.target;
     if (target !== canvas && target !== document.body && target !== document.documentElement && target !== document && target !== window) return;
+    if ((event.code === 'Escape' || event.code === 'KeyP') && phase === 'climbing') {
+      event.preventDefault();
+      if (!event.repeat) setPaused(!paused);
+      return;
+    }
+    if (paused) return;
     const side = sideOf(event.code), cup = event.code === 'Space' || event.code === 'ArrowUp' || event.code === 'KeyW';
     if (!side && !cup && event.code !== 'Enter') return;
     event.preventDefault();
@@ -154,9 +168,30 @@ export function playHop(canvas: HTMLCanvasElement, options: HopOptions = {}): Ho
     if (event.pointerType === 'touch') touch = true;
     if (event.pointerType === 'mouse') canvas.focus({ preventScroll: true });
     event.preventDefault();
+    const box = canvas.getBoundingClientRect(), x = event.clientX - box.left, y = event.clientY - box.top;
+    const retry = view.retryButton?.(poseStatus);
+    if (retry && x >= retry.x && x <= retry.x + retry.w && y >= retry.y && y <= retry.y + retry.h) {
+      posesLoader.retry();
+      return;
+    }
+    if (phase === 'climbing') {
+      const pauseBtn = view.pauseButton?.();
+      if (pauseBtn && (x - pauseBtn.x) ** 2 + (y - pauseBtn.y) ** 2 <= (pauseBtn.r * 1.25) ** 2) {
+        setPaused(!paused);
+        return;
+      }
+      if (paused) {
+        const resumeBtn = view.resumeButton?.();
+        if (resumeBtn && x >= resumeBtn.x && x <= resumeBtn.x + resumeBtn.w && y >= resumeBtn.y && y <= resumeBtn.y + resumeBtn.h) {
+          setPaused(false);
+        }
+        return;
+      }
+    }
+    if (paused) return;
     if (press()) return;
-    const box = canvas.getBoundingClientRect(), x = event.clientX - box.left, y = event.clientY - box.top, button = view.cupButton();
-    if (touch && (x - button.x) ** 2 + (y - button.y) ** 2 <= (button.r * 1.25) ** 2) { tap = true; return; }
+    const button = view.cupButton?.();
+    if (touch && button && (x - button.x) ** 2 + (y - button.y) ** 2 <= (button.r * 1.25) ** 2) { tap = true; return; }
     // A mouse has no side to rest on: its click is a cup, and the keys lean.
     if (event.pointerType === 'mouse') { tap = true; return; }
     pointers.set(event.pointerId, x);
@@ -164,14 +199,13 @@ export function playHop(canvas: HTMLCanvasElement, options: HopOptions = {}): Ho
   }
   function pointermove(event: PointerEvent) { if (pointers.has(event.pointerId)) pointers.set(event.pointerId, event.clientX - canvas.getBoundingClientRect().left); }
   function pointerup(event: PointerEvent) { pointers.delete(event.pointerId); }
-  function blur() { keys.clear(); pointers.clear(); }
   function resize() {
     view.resize();
     const box = canvas.getBoundingClientRect();
     shaft?.resize(Math.max(1, box.width), Math.max(1, box.height), Math.min(2, window.devicePixelRatio || 1));
   }
 
-  // The 3D shaft is its own download. If the browser takes its graphics away mid-climb, the flat shaft comes back.
+  // The 3D shaft is its own download. If the browser takes its graphics away mid-climb, the flat shaft comes back and 3D restores on recovery.
   const backdrop = 'WebGL2RenderingContext' in window ? options.backdrop ?? null : null;
   let shaft: Shaft3d | null = null;
   const closeBackdrop = backdrop && attachBackdrop(backdrop, async () => {
@@ -183,23 +217,51 @@ export function playHop(canvas: HTMLCanvasElement, options: HopOptions = {}): Ho
     if (renderer) resize();
   }, error => console.warn(error));
 
+  const visibility = watchVisibility({
+    pauseOnBlur: true,
+    onHiddenChange: hidden => {
+      if (hidden) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        keys.clear();
+        pointers.clear();
+        if (phase === 'climbing') paused = true;
+        return;
+      }
+      last = 0;
+      if (!disposed && !frame) frame = requestAnimationFrame(tick);
+    },
+    onBlur: () => {
+      keys.clear();
+      pointers.clear();
+      if (phase === 'climbing') paused = true;
+    },
+  });
+
+  const posesLoader = createAssetLoader(() => loadPoses(), {
+    onState: state => { poseStatus = state.status; },
+  });
+  posesLoader.start();
+
   canvas.style.touchAction = 'none';
-  window.addEventListener('keydown', keydown); window.addEventListener('keyup', keyup); window.addEventListener('blur', blur); window.addEventListener('resize', resize);
+  window.addEventListener('keydown', keydown); window.addEventListener('keyup', keyup); window.addEventListener('resize', resize);
   canvas.addEventListener('pointerdown', pointerdown); canvas.addEventListener('pointermove', pointermove); canvas.addEventListener('pointerup', pointerup); canvas.addEventListener('pointercancel', pointerup);
   const watcher = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
   watcher?.observe(canvas);
-  loadPoses().catch(() => { });
   fresh(); view.resize();
-  frame = requestAnimationFrame(tick);
+  if (!visibility.isHidden()) frame = requestAnimationFrame(tick);
 
   return {
     again: fresh,
-    pause(on) { paused = on; if (!on) last = 0; },
+    pause: setPaused,
     recast(next) { look = next; },
     dispose() {
+      disposed = true;
       closeBackdrop?.();
-      cancelAnimationFrame(frame); watcher?.disconnect();
-      window.removeEventListener('keydown', keydown); window.removeEventListener('keyup', keyup); window.removeEventListener('blur', blur); window.removeEventListener('resize', resize);
+      visibility.dispose();
+      posesLoader.dispose();
+      cancelAnimationFrame(frame); frame = 0; watcher?.disconnect();
+      window.removeEventListener('keydown', keydown); window.removeEventListener('keyup', keyup); window.removeEventListener('resize', resize);
       canvas.removeEventListener('pointerdown', pointerdown); canvas.removeEventListener('pointermove', pointermove); canvas.removeEventListener('pointerup', pointerup); canvas.removeEventListener('pointercancel', pointerup);
     },
   };

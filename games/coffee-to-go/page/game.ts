@@ -2,6 +2,7 @@
 // into the other moves, and tells the picture what the shift holds. Nothing here decides who is right: `judge` does.
 // What this file keeps is the pace: when the clock runs, when a card waits for a tap, how long a verdict stays.
 import type { Receipt } from '../../kit/receipt.ts';
+import { attachWebGLContext, watchVisibility, type AssetStatus } from '../../kit/page/resilience.ts';
 import { togoReceipt } from './receipt.ts';
 import { days } from '../days.ts';
 import { tools, type LiquidId, type ToolId } from '../drinks.ts';
@@ -17,7 +18,7 @@ import { chooseSound, openSound, soundOn, type Cue } from './sound.ts';
 import { assistOn, chooseAssist } from './assist.ts';
 import { installStyle } from './style.ts';
 import { ticketOf, type Step } from './ticket.ts';
-import { buildUi, cupNote, dayOf, flyCoins, hideBanner, hideScrim, markText, orderSays, paySays, setHud, setLabels, setAssist, setCue, setMeter, setSound, setTicket, setTill, showBanner, showCard, showRecipes, showVerdict, syncBench, weatherGlyph, type Card, type Ui } from './ui.ts';
+import { buildUi, cupNote, dayOf, flyCoins, hideBanner, hideScrim, markText, orderSays, paySays, setHud, setLabels, setAssist, setCue, setMeter, setNotice, setSound, setTicket, setTill, showBanner, showCard, showRecipes, showVerdict, syncBench, weatherGlyph, type Card, type Ui } from './ui.ts';
 
 const BEST = 'coffee-to-go-best';
 const STEP_MS = 1000 / T.hz;
@@ -74,9 +75,9 @@ const off = (): Spot => ({ x: 0, y: 0, on: false });
 const blank: Picture = { resize() {}, start() {}, daylight() {}, line() {}, bench() {}, served() {}, kept() {}, shelf() {}, calm: false, heads: { front: off(), leaving: off() }, draw() {}, dispose() {} };
 
 /** The three.js scene, loaded when it is wanted: a page without WebGL never downloads it. */
-async function openScene(canvas: HTMLCanvasElement): Promise<Picture | null> {
+async function openScene(canvas: HTMLCanvasElement, onAssetStatus?: (status: AssetStatus) => void): Promise<Picture | null> {
   if (typeof WebGL2RenderingContext === 'undefined') return null;
-  try { return (await import('./scene3d.ts')).openScene(canvas); } catch { return null; }
+  return (await import('./scene3d.ts')).openScene(canvas, onAssetStatus);
 }
 
 /** A speech bubble over the picture: where it was last put, and how big it is. */
@@ -106,6 +107,30 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   let locale = togoHost().locale();
   let heard = soundOn(), assisted = assistOn();
   const sound = openSound(() => heard);
+  const visibility = watchVisibility({
+    onMute: muted => sound.hush(muted),
+    onHiddenChange: hidden => {
+      if (hidden) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+        stopPour();
+        return;
+      }
+      last = 0;
+      if (!disposed && !raf) raf = requestAnimationFrame(frame);
+    },
+  });
+  const clockNow = () => visibility.gameTime(performance.now());
+  let noticeKind: 'none' | 'lost' | 'unavailable' | 'loading' | 'asset-error' = 'none';
+  let noticeCanRetry = false;
+  const syncNotice = () => {
+    if (noticeKind === 'none') { setNotice(ui, null); return; }
+    const key: TextKey = noticeKind === 'lost' ? '3D view paused. Restoring…'
+      : noticeKind === 'unavailable' ? '3D view unavailable.'
+        : noticeKind === 'loading' ? 'Loading artwork…'
+          : 'Some artwork failed to load.';
+    setNotice(ui, t(key), noticeCanRetry);
+  };
   const shown = { stage: '', day: 0, hud: '', cup: undefined as Cup | null | undefined, bench: '', ticket: '', paying: undefined as Paying | null | undefined, more: -1, quiet: false, hint: '', hand: '', shelf: -1, look: null as CupLook | null };
   /** What the picture was last told, so it hears only what changed. */
   const told = { cup: undefined as Cup | null | undefined, pouring: null as LiquidId | null, leaning: false, line: '' };
@@ -260,20 +285,20 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
         if (after.arrived > before.arrived && after.plan.slice(before.arrived, after.arrived).some(arrival => arrival.rush) && !before.plan.slice(0, before.arrived).some(arrival => arrival.rush)) banner(t('Rush hour!'));
         if (after.fever > before.fever) { banner(t('Fever! Tips ×{times}', { times: T.feverTip })); sound.play('goal'); }
       }
-      if (after.stage === 'closing') { stopPour(); stopSwing(); closingAt = performance.now() + VERDICT_MS; }
+      if (after.stage === 'closing') { stopPour(); stopSwing(); closingAt = clockNow() + VERDICT_MS; }
     }
     if (before.stage === 'closing' && move.action === 'next' && after.stage === 'opening') enter();
     sync();
     tellLine();
   }
 
-  function banner(text: string) { showBanner(ui, text); bannerUntil = performance.now() + BANNER_MS; }
+  function banner(text: string) { showBanner(ui, text); bannerUntil = clockNow() + BANNER_MS; }
 
   /** The guest at the window takes what was made for them: one verdict for it all, the worst of the cups. */
   function handedOver(before: Extract<Shift, { stage: 'serving' }>, after: Shift) {
     const guest = before.line[0], served = after.stage === 'serving' && after.paying ? after.paying.served : after.book.log.slice(before.book.log.length), cup = served[served.length - 1]?.cup;
     if (!guest || !cup) return;
-    const now = performance.now(), stars = Math.min(...served.map(each => each.verdict.stars)) as 0 | 1 | 2 | 3;
+    const now = clockNow(), stars = Math.min(...served.map(each => each.verdict.stars)) as 0 | 1 | 2 | 3;
     const marks = [...new Set(served.flatMap(each => each.verdict.misses))].map(markText), perfect = served.filter(each => each.verdict.stars === 3).length;
     stopPour(); stopSwing();
     picture.served(guestKey(before.day, guest.index), stars, cup);
@@ -299,12 +324,12 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
       note: t('In the carrier. {made} of {want}.', { made: tray.length, want: arrival.orders.length }),
     });
     sound.play(verdict.stars === 3 ? 'good' : verdict.stars === 0 ? 'bad' : 'fine');
-    verdictUntil = performance.now() + ASIDE_MS;
+    verdictUntil = clockNow() + ASIDE_MS;
   }
 
   /** The guest has paid, and goes: with a word of thanks when every cup was perfect and the change was right. */
   function paid(paying: Paying) {
-    const now = performance.now(), over = -owed(paying), coins = paying.served.reduce((sum, cup) => sum + cup.paid, 0) - Math.max(0, over);
+    const now = clockNow(), over = -owed(paying), coins = paying.served.reduce((sum, cup) => sum + cup.paid, 0) - Math.max(0, over);
     sound.play(over > 0 ? 'bad' : 'paid');
     flyCoins(ui, coins);
     if (over > 0) {
@@ -323,7 +348,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     showVerdict(ui, { stars: 0, tip: 0, marks: [gone], art: false, streak: 0 });
     ui.status.textContent = gone;
     sound.play('bad');
-    verdictUntil = performance.now() + VERDICT_MS;
+    verdictUntil = clockNow() + VERDICT_MS;
   }
 
   // The bench.
@@ -371,7 +396,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   };
   function stopSwing() { if (swing === null) return; swing = null; ui.swing.hidden = true; shown.bench = ''; }
   ui.art.addEventListener('click', () => {
-    const now = performance.now();
+    const now = clockNow();
     if (swing === null) { if (!running()) return; stopPour(); swing = now; ui.swing.hidden = false; shown.bench = ''; sync(); return; }
     const miss = Math.abs(swingAt(now)), quality: Art = miss <= HEART ? 2 : miss <= BLOB ? 1 : 0;
     stopSwing();
@@ -500,7 +525,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   function sync() {
     const language = togoHost().locale();
     if (language !== locale) {
-      locale = language; setLabels(ui, locale); shown.hud = ''; shown.ticket = '\n'; shown.bench = ''; shown.paying = undefined; shown.more = -1; shown.hint = '\n'; shown.hand = ''; speech.key = ''; thanks.stale = bubble.stale = true; overlay?.();
+      locale = language; setLabels(ui, locale); syncNotice(); shown.hud = ''; shown.ticket = '\n'; shown.bench = ''; shown.paying = undefined; shown.more = -1; shown.hint = '\n'; shown.hand = ''; speech.key = ''; thanks.stale = bubble.stale = true; overlay?.();
     }
     const day = shift.day, sales = salesToday(), goal = shift.stage === 'done' ? 0 : shift.goal;
     // The day's clock: how long until the window shuts. Last call comes before it, when the last guest of the day sets out.
@@ -578,11 +603,12 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     raf = requestAnimationFrame(frame);
     const dt = last ? Math.min(stamp - last, FRAME_MAX) : 0;
     last = stamp;
-    update(paused ? 0 : dt, stamp);
+    const now = visibility.gameTime(stamp);
+    update(paused ? 0 : dt, now);
     sync();
     tellBench();
-    picture.draw(stamp, dt);
-    tellBubbles(stamp);
+    picture.draw(now, dt);
+    tellBubbles(now);
   }
 
   const measure = () => {
@@ -604,21 +630,69 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     picture.start(dayOf(shift.day).weather, shift.book.tools, shift.book.owned); toldLight = -1;
     tellLine(); tellBench();
   }
-  void Promise.resolve((options.picture ?? openScene)(ui.view)).then(next => { if (next) attach(next); }, () => {});
+  const onAssetStatus = (status: AssetStatus) => {
+    if (disposed || picture === blank) return;
+    if (status === 'error') { noticeKind = 'asset-error'; noticeCanRetry = true; }
+    else if (status === 'loading') { noticeKind = 'loading'; noticeCanRetry = false; }
+    else { noticeKind = 'none'; noticeCanRetry = false; }
+    syncNotice();
+  };
+  const webgl = attachWebGLContext(ui.view, {
+    open: () => (options.picture ? options.picture(ui.view) : openScene(ui.view, onAssetStatus)),
+    onChange: next => {
+      if (next) {
+        noticeKind = 'none'; noticeCanRetry = false; syncNotice();
+        attach(next);
+      } else {
+        picture = blank;
+        if (!disposed && !webgl.isLost() && noticeKind === 'none') {
+          noticeKind = 'unavailable';
+          noticeCanRetry = Boolean(options.picture) || typeof WebGL2RenderingContext !== 'undefined';
+          syncNotice();
+        }
+      }
+    },
+    onLost: () => {
+      noticeKind = 'lost';
+      noticeCanRetry = false;
+      syncNotice();
+    },
+    onRestored: () => {
+      noticeKind = 'none';
+      noticeCanRetry = false;
+      syncNotice();
+    },
+    onError: () => {
+      picture = blank;
+      noticeKind = 'unavailable';
+      noticeCanRetry = true;
+      syncNotice();
+    },
+  });
+  ui.noticeRetry.addEventListener('click', () => {
+    if (picture === blank) {
+      noticeKind = 'none'; noticeCanRetry = false; syncNotice();
+      webgl.open();
+    } else {
+      picture.retryAssets?.();
+    }
+  });
 
   calm();
-  setLabels(ui, locale); setSound(ui, heard); setAssist(ui, assisted);
+  setLabels(ui, locale); setSound(ui, heard); setAssist(ui, assisted); syncNotice();
   enter();
   showStageCard();
   sync();
   tellLine();
-  raf = requestAnimationFrame(frame);
+  if (!visibility.isHidden()) raf = requestAnimationFrame(frame);
 
   return {
     pause(on) { paused = on; if (on) { stopPour(); stopSwing(); } else last = 0; },
     dispose() {
-      disposed = true; cancelAnimationFrame(raf); observer?.disconnect(); sized?.disconnect(); reduce?.removeEventListener?.('change', calm);
-      sound.dispose(); picture.dispose(); picture = blank;
+      disposed = true; cancelAnimationFrame(raf); raf = 0;
+      visibility.dispose(); webgl.dispose();
+      observer?.disconnect(); sized?.disconnect(); reduce?.removeEventListener?.('change', calm);
+      sound.dispose(); picture = blank;
       root.replaceChildren();
     },
   };

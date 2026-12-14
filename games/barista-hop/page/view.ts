@@ -37,7 +37,7 @@ const wordOf: Partial<Record<HopEvent, [TextKey, string]>> = { toss: ['Toss!', M
 
 export type HopOver = { meters: number; record: boolean; reason: TextKey; hops: number; tosses: number; rockets: number; cups: number };
 /** What the screen shows besides the climb. `touch` puts the cup button on screen; `over` is the card of a finished run. */
-export type HopFrame = { run: HopRun; look: HopLook; lean: number; now: number; best: number; phase: 'ready' | 'climbing' | 'over'; touch: boolean; over: HopOver | null };
+export type HopFrame = { run: HopRun; look: HopLook; lean: number; now: number; best: number; phase: 'ready' | 'climbing' | 'over'; touch: boolean; over: HopOver | null; paused?: boolean; poseStatus?: 'idle' | 'loading' | 'ready' | 'error' };
 
 export class HopView {
   private readonly ctx: CanvasRenderingContext2D;
@@ -67,6 +67,19 @@ export class HopView {
 
   /** Where the cup button is, for the page's pointer to hit: its middle and radius in CSS pixels. */
   cupButton() { const r = Math.min(44, this.width * 0.11); return { x: this.width / 2, y: this.height - r - 18, r }; }
+
+  /** Where the HUD pause/resume button sits during a climb. */
+  pauseButton() { const r = 18; return { x: this.width / 2, y: 14 + r, r }; }
+
+  /** Where the centered Resume button sits while paused. */
+  resumeButton() { const w = Math.min(180, this.width - 48), h = 44; return { x: (this.width - w) / 2, y: this.height * 0.48, w, h }; }
+
+  /** Where the pose retry pill sits when character poses fail to load. */
+  retryButton(status?: HopFrame['poseStatus']) {
+    if (sheet || status !== 'error') return null;
+    const w = Math.min(270, this.width - 24), h = 34;
+    return { x: (this.width - w) / 2, y: Math.max(60, this.height - h - 14), w, h };
+  }
 
   /** What a step did, so the screen can answer it. */
   feel(run: HopRun, now: number) {
@@ -296,6 +309,44 @@ export class HopView {
       ctx.beginPath(); ctx.arc(button.x, button.y, button.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       this.cup(button.x - button.r * 0.08, button.y, button.r * 0.9, ready);
       ctx.globalAlpha = 1;
+    }
+    if (frame.phase === 'climbing') {
+      const btn = this.pauseButton();
+      ctx.save();
+      ctx.fillStyle = frame.paused ? GOLD : CREAM; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(btn.x, btn.y, btn.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = INK;
+      if (frame.paused) {
+        ctx.beginPath();
+        ctx.moveTo(btn.x - 4, btn.y - 7); ctx.lineTo(btn.x + 7, btn.y); ctx.lineTo(btn.x - 4, btn.y + 7);
+        ctx.closePath(); ctx.fill();
+      } else {
+        ctx.fillRect(btn.x - 6, btn.y - 7, 4, 14);
+        ctx.fillRect(btn.x + 2, btn.y - 7, 4, 14);
+      }
+      ctx.restore();
+    }
+    if (frame.phase === 'climbing' && frame.paused) {
+      const btn = this.resumeButton();
+      ctx.save();
+      ctx.fillStyle = 'rgba(38,63,53,0.45)'; ctx.fillRect(0, 0, width, this.height);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      this.outlined(t('Paused'), width / 2, btn.y - 34, 30, CREAM);
+      ctx.fillStyle = GOLD; ctx.strokeStyle = INK; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.roundRect(btn.x, btn.y, btn.w, btn.h, btn.h / 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = INK; ctx.font = `800 17px ${font()}`;
+      ctx.fillText(t('Resume'), btn.x + btn.w / 2, btn.y + btn.h / 2 + 1);
+      ctx.restore();
+    }
+    if (!sheet && (frame.poseStatus === 'loading' || frame.poseStatus === 'error')) {
+      const failed = frame.poseStatus === 'error', w = Math.min(270, width - 24), h = 34;
+      const x = (width - w) / 2, y = Math.max(60, this.height - h - 14);
+      ctx.save();
+      ctx.fillStyle = failed ? '#FFC9B8' : CREAM; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = INK; ctx.font = `800 13px ${font()}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(t(failed ? 'Art unavailable · Tap to retry' : 'Loading art…'), x + w / 2, y + h / 2 + 1);
+      ctx.restore();
     }
   }
 

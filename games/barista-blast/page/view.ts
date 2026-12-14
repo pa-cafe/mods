@@ -1,7 +1,7 @@
 import { blastAhead, blastAim, blastPairs, blastPower, blastTokens, blastTuning, type BlastHit, type BlastKind, type BlastLook, type BlastNode, type BlastQuant, type BlastRun } from '../rules.ts';
 import type { TextKey } from './i18n.ts';
 import {
-  atlasLook, badOf, beanArt, burstArt, canvas as blank, CAST, CREAM, coinArt, cutinOf, orbitProps, divineAtlas, voidOf, drawFace, drawPose, drawStamp, glowArt, hash, houseFont, INK, machineArt, mailArt, MACHINE, nozzleArt, poseBox, rocketOf, UNIT, wallArt,
+  atlasLook, badOf, beanArt, burstArt, canvas as blank, CAST, CREAM, coinArt, cutinOf, orbitProps, divineAtlas, voidOf, drawFace, drawPose, drawStamp, glowArt, hash, houseFont, INK, machineArt, mailArt, MACHINE, nozzleArt, PINK, poseBox, rocketOf, UNIT, wallArt,
   type Atlas, type AtlasLook, type Stamp,
 } from './art';
 import { aheadOf, blastTap, type Ahead } from './ahead';
@@ -237,6 +237,7 @@ export class BlastScene {
     this.effects(lens, now, seconds);
     ctx.restore();
     this.overlay(phase, run, tokens, now, keep);
+    this.atlasNotice();
     if (!this.calm) { const flash = this.flash.size * clamp(1 - (now - this.flash.at) / 140); if (flash > 0) { ctx.fillStyle = `rgba(255,250,230,${flash})`; ctx.fillRect(0, 0, view.width, view.height); } }
     // The first-time card for a state that hurts stays over the table: it is shown only once, and the table never holds the run.
     if (this.table) { drawTable(ctx, view, this.table, this.calm); this.introduction(); }
@@ -277,19 +278,48 @@ export class BlastScene {
 
   flying: BlastLook | null = null;
   tour: TourStep | null = null; touring = false;
+  atlasStatus: 'idle' | 'loading' | 'ready' | 'error' = 'idle';
   private get pilot(): Who { return this.flying ? { look: atlasLook[this.flying], own: null, face: null } : { look: this.stage.flyer, own: this.stage.flyerArt, face: this.stage.flyerFace }; }
   private resident(look: AtlasLook): Who { return { look, own: null, face: null }; }
+  private placeholder(ctx: CanvasRenderingContext2D, look: AtlasLook, x: number, y: number, w: number, h: number, standing: boolean) {
+    const bw = Math.max(18, w * 0.52), bh = Math.max(24, h * 0.88), left = x - bw / 2, top = standing ? y - bh : y - bh / 2;
+    ctx.save();
+    ctx.fillStyle = PINK; ctx.strokeStyle = INK; ctx.lineWidth = Math.max(2, bw * 0.08);
+    ctx.beginPath(); ctx.roundRect(left, top, bw, bh, Math.min(bw, bh) * 0.35); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = CREAM; ctx.font = `900 ${Math.max(11, Math.round(bw * 0.55))}px ${houseFont()}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(look[0].toUpperCase(), x, top + bh * 0.52);
+    ctx.restore();
+  }
+  retryButton(): { x: number; y: number; w: number; h: number } | null {
+    if (this.atlas || this.atlasStatus !== 'error') return null;
+    const w = Math.min(this.view.width - 24, 280), h = 34;
+    return { x: (this.view.width - w) / 2, y: Math.max(12, this.view.height - this.foot - h - 14), w, h };
+  }
+  private atlasNotice() {
+    if (this.atlas || (this.atlasStatus !== 'loading' && this.atlasStatus !== 'error')) return;
+    const { ctx, view } = this, failed = this.atlasStatus === 'error';
+    const text = this.words(failed ? 'Art unavailable · Tap to retry' : 'Loading art…');
+    const w = Math.min(view.width - 24, 280), h = 34, x = (view.width - w) / 2, y = Math.max(12, view.height - this.foot - h - 14);
+    ctx.save();
+    ctx.fillStyle = failed ? '#FFC9B8' : CREAM; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2); ctx.fill(); ctx.stroke();
+    label(ctx, text, x + w / 2, y + h / 2 + 0.5, 13, INK, 'center', 800);
+    ctx.restore();
+  }
   private actor(look: AtlasLook): Actor {
     return (ctx, x, y, tall) => {
       const picture = badOf(look);
       if (picture) { const high = tall * 1.25, across = high * picture.naturalWidth / picture.naturalHeight; ctx.drawImage(picture, x - across / 2, y - high, across, high); return; }
       if (this.atlas) drawPose(ctx, this.atlas, look, 'hurt', x, y, tall / poseBox(look, 'hurt', 1).height, true);
+      else this.placeholder(ctx, look, x, y, tall * 0.65, tall, true);
     };
   }
   private pose(who: Who, pose: Pose, x: number, y: number, scale: number, standing = false, robed = false) {
     const own = standee(who.own);
     if (own) drawStandee(this.ctx, own, pose, x, y, scale, standing);
     else if (this.atlas) drawPose(this.ctx, this.atlas, who.look, pose, x, y, scale, standing, robed ? divineAtlas() : null);
+    else { const box = this.poseBox(who, pose, scale, robed); this.placeholder(this.ctx, who.look, x, y, box.width, box.height, standing); }
   }
   private poseBox(who: Who, pose: Pose, scale: number, robed = false) { const own = standee(who.own); return own ? standeeBox(own, pose, scale) : poseBox(who.look, pose, scale, robed && divineAtlas() !== null); }
   private face(who: Who, x: number, y: number, r: number) {
@@ -298,6 +328,12 @@ export class BlastScene {
     if (shot) ctx.drawImage(shot, x - r, y - r, r * 2, r * 2);
     else if (own) drawStandeeFace(ctx, own, x, y, r);
     else if (this.atlas) drawFace(ctx, this.atlas, who.look, x, y, r);
+    else {
+      ctx.fillStyle = PINK; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      ctx.fillStyle = CREAM; ctx.font = `900 ${Math.max(10, Math.round(r * 1.1))}px ${houseFont()}`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(who.look[0].toUpperCase(), x, y + 1);
+    }
     ctx.restore();
   }
   private nameOf(kind: BlastKind, cast?: number) { return (cast === undefined ? null : this.stage.names[cast]) ?? this.words(nodeOf(kind).name as TextKey); }
@@ -594,7 +630,11 @@ export class BlastScene {
    * the picture shows its blocks. Soles at the origin.
    */
   private crude(who: Who, pose: Pose, scale: number, robed: boolean, quant: BlastQuant) {
-    if (!this.atlas) return;
+    if (!this.atlas) {
+      const box = this.poseBox(who, pose, scale * CRUDE[quant].size, robed);
+      this.placeholder(this.ctx, who.look, 0, 0, box.width, box.height, true);
+      return;
+    }
     const { ctx } = this, { size, rows } = CRUDE[quant], box = this.poseBox(who, pose, scale * size, robed), block = box.height / rows, wide = Math.ceil(box.width / block);
     const sheet = this.crudeSheet ??= blank(wide, rows);
     if (sheet.width < wide || sheet.height < rows) { sheet.width = Math.max(sheet.width, wide); sheet.height = Math.max(sheet.height, rows); }

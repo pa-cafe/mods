@@ -186,7 +186,10 @@ export class Shaft3d {
   private warm(place: number) {
     if (this.warming.has(place)) return;
     this.warming.add(place);
-    void this.models.warm(place).then(() => this.restyle(place));
+    void this.models.warm(place).then(
+      () => this.restyle(place),
+      () => { this.warming.delete(place); },
+    );
   }
 
   private parts(key: string, place: number, shadow: boolean, make: (b: Build) => void) {

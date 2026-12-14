@@ -35,7 +35,7 @@ export interface Ui {
   /** Over the whole game, for coins that fly to the takings and for the glow of a fever. */
   fx: HTMLElement;
   /** The canvas the picture is drawn on, and what lies over it: the guest's speech, the thanks of the guest who leaves, the ticket and the meter. */
-  view: HTMLCanvasElement; bubble: HTMLElement; says: HTMLElement; ring: HTMLElement; thanks: HTMLElement;
+  view: HTMLCanvasElement; notice: HTMLElement; noticeText: HTMLElement; noticeRetry: HTMLButtonElement; bubble: HTMLElement; says: HTMLElement; ring: HTMLElement; thanks: HTMLElement;
   verdict: HTMLElement; quiet: HTMLElement; more: HTMLElement; status: HTMLElement;
   /** A word across the window for a moment: the rush, a fever, closing time. */
   banner: HTMLElement;
@@ -57,6 +57,8 @@ export function buildUi(root: HTMLElement): Ui {
   const fx = h('div', { class: 'ctg-fx', 'aria-hidden': 'true' });
   const sound = button('ctg-top ctg-sound'), recipes = button('ctg-top'), assist = button('ctg-top ctg-sound ctg-assist', '💡');
   const view = h('canvas', { class: 'ctg-view', 'aria-hidden': 'true' });
+  const noticeText = h('span', { class: 'ctg-notice-text' }), noticeRetry = button('ctg-notice-retry');
+  const notice = h('div', { class: 'ctg-notice', role: 'status', 'aria-live': 'polite', hidden: '' }, noticeText, noticeRetry);
   const ring = h('span', { class: 'ctg-ring', 'aria-hidden': 'true' }), says = h('span', { class: 'ctg-says' });
   const bubble = h('div', { class: 'ctg-bubble', hidden: '' }, ring, says), thanks = h('div', { class: 'ctg-bubble ctg-thanks', hidden: '' });
   const verdict = h('div', { class: 'ctg-verdict', hidden: '' }), quiet = h('span', { class: 'ctg-quiet', hidden: '' }), more = h('span', { class: 'ctg-more', hidden: '' }), banner = h('div', { class: 'ctg-banner', hidden: '' });
@@ -80,8 +82,10 @@ export function buildUi(root: HTMLElement): Ui {
 
   const hud = h('div', { class: 'ctg-hud' }, h('div', { class: 'ctg-hud-left' }, day, clock, goal, streak, fever), h('div', { class: 'ctg-hud-right' }, recipes));
   const group = (className: string, label: TextKey, ...kids: HTMLElement[]) => h('div', { class: `ctg-row ${className}`, role: 'group', 'data-label': label }, ...kids);
+  const foot = h('div', { class: 'ctg-foot' }, hint, ticket);
   const frame = h('div', { class: 'ctg', 'data-stage': 'opening' },
-    h('section', { class: 'ctg-window' }, view, hud, bubble, thanks, more, quiet, meter, swing, banner, verdict, h('div', { class: 'ctg-foot' }, hint, ticket), status),
+    h('section', { class: 'ctg-window' }, view, hud, notice, bubble, thanks, more, quiet, meter, swing, banner, verdict, status),
+    foot,
     h('section', { class: 'ctg-bench' },
       h('div', { class: 'ctg-make' },
         group('ctg-cups', 'Cups', ...cups.values(), dripper),
@@ -93,7 +97,7 @@ export function buildUi(root: HTMLElement): Ui {
     fx,
     scrim);
   root.replaceChildren(frame);
-  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim };
+  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, notice, noticeText, noticeRetry, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim };
 }
 
 const weatherWord: Record<Weather, TextKey> = { sunny: 'Sunny', rain: 'Rain', dusk: 'Dusk' };
@@ -111,6 +115,14 @@ export function setLabels(ui: Ui, locale: Locale) {
   ui.recipes.textContent = '📖'; ui.recipes.setAttribute('aria-label', t('Recipes')); ui.sound.setAttribute('aria-label', t('Sound')); ui.assist.setAttribute('aria-label', t('Assist: light the next button')); ui.assist.title = t('Assist: light the next button');
   ui.frame.querySelectorAll<HTMLElement>('[data-label]').forEach(node => node.setAttribute('aria-label', t(node.dataset.label as TextKey)));
   ui.quiet.textContent = t('Quiet for now');
+  ui.noticeRetry.textContent = t('Retry');
+}
+
+/** Shows or hides the inline resilience notice banner inside the window. */
+export function setNotice(ui: Ui, text: string | null, showRetry = false) {
+  ui.notice.hidden = !text;
+  ui.noticeText.textContent = text ?? '';
+  ui.noticeRetry.hidden = !text || !showRetry;
 }
 
 /**
@@ -225,6 +237,13 @@ function stepChip(step: Step, locale: Locale) {
 /** Under the cup: the order's steps, or one line when there is no order to show them for. */
 export function setTicket(ui: Ui, steps: readonly Step[] | null, note: string, locale: Locale) {
   ui.ticket.replaceChildren(...(steps ? steps.map(step => stepChip(step, locale)) : note ? [h('span', { class: 'ctg-step note' }, note)] : []));
+  const focus = ui.ticket.querySelector<HTMLElement>('.ctg-step.wrong') ?? ui.ticket.querySelector<HTMLElement>('.ctg-step.todo');
+  if (focus && (typeof matchMedia !== 'function' || matchMedia('(max-width: 520px)').matches)) {
+    if (typeof focus.scrollIntoView === 'function') focus.scrollIntoView({ block: 'nearest', inline: 'center' });
+    if (ui.ticket.scrollWidth > ui.ticket.clientWidth) {
+      ui.ticket.scrollLeft = Math.max(0, focus.offsetLeft - (ui.ticket.clientWidth - focus.offsetWidth) / 2);
+    }
+  }
 }
 
 const drinkName = (drink: DrinkId, locale: Locale) => drinkOf(drink).name[locale];
@@ -298,6 +317,7 @@ export const markText = (mark: Mark) => t(markWords[mark]);
 export type VerdictView = { stars: Stars; tip: number; marks: readonly string[]; art: boolean; streak: number; note?: string };
 /** The verdict at the window: stars, the tip, and which marks missed, in words. */
 export function showVerdict(ui: Ui, view: VerdictView | null) {
+  ui.frame.toggleAttribute('data-verdict', view !== null);
   if (!view) { ui.verdict.hidden = true; ui.verdict.replaceChildren(); return; }
   // Each star pops in after the one before.
   const glyphs = h('div', { class: 'ctg-stars', role: 'img', 'aria-label': t('{stars} out of 3 stars', { stars: view.stars }) }, ...[0, 1, 2].map(at => at < view.stars ? h('b', { style: `animation-delay:${120 + at * 110}ms` }, '★') : h('i', {}, '★')));
