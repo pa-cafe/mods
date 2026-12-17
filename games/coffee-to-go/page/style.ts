@@ -53,7 +53,7 @@ const css = `
 /* A fever: the chip burns, and the whole game glows at its edges. */
 .ctg-fever { background:linear-gradient(90deg, #FF8FB0, #FFC83D); color:var(--ink); font-variant-numeric:tabular-nums; animation:ctg-tick .4s ease-in-out infinite alternate; }
 .ctg[data-fever] .ctg-window { box-shadow:0 0 0 3px #FFC83D, 0 0 22px 6px rgba(255,92,138,.75); animation:ctg-glow 1s ease-in-out infinite alternate; }
-.ctg-notice { position:absolute; left:8px; right:44px; top:42px; z-index:6; display:flex; align-items:center; justify-content:center; gap:8px; padding:4px 10px; border:2.5px solid var(--ink); border-radius:12px; background:rgba(255,248,231,.94); box-shadow:0 2px 0 var(--ink); font-size:12px; font-weight:800; line-height:1.2; text-align:center; }
+.ctg-notice { position:absolute; left:8px; top:42px; max-width:calc(100% - 128px); z-index:6; display:flex; align-items:center; justify-content:center; gap:8px; padding:4px 10px; border:2.5px solid var(--ink); border-radius:12px; background:rgba(255,248,231,.94); box-shadow:0 2px 0 var(--ink); font-size:12px; font-weight:800; line-height:1.2; text-align:center; }
 .ctg-notice[hidden], .ctg-notice-retry[hidden] { display:none; }
 .ctg-notice-retry { flex:none; min-height:26px; padding:0 10px; border:2px solid var(--ink); border-radius:999px; background:var(--gold); font-size:12px; font-weight:900; box-shadow:0 2px 0 var(--ink); }
 .ctg-notice-retry:active { transform:translateY(1px); box-shadow:0 1px 0 var(--ink); }
