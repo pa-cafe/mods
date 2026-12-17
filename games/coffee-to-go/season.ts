@@ -44,9 +44,17 @@ export function season(seed: number, days: number, step: (move: Move) => Shift):
       go(coin ? { action: 'coin', value: coin } : live.paying.given ? { action: 'change' } : { action: 'take' });
       continue;
     }
+    // A resident who has nodded off is woken first.
+    const napping = live.crew.findIndex(hand => hand.doing === 'napping');
+    if (napping >= 0) { go({ action: 'nudge', who: napping }); continue; }
     const front = live.line[0];
     if (!front || front.waited < 0) { go({ action: 'tick', steps: 1 }); continue; }
+    // A pest gets the hammer straight away, and waits from the start again.
+    if (live.plan[front.index].pest && !front.bonked) { go({ action: 'bonk' }); continue; }
     const order = wanting(live.plan[front.index], live.trays[front.index] ?? [])[0];
+    // With too little left on the bench for the cup, the barista waits for the resident who fetches it.
+    const recipe = drinkOf(order.drink), milk = recipe.liquid === 'milk' ? T.line + 6 : 0;
+    if (live.stock.beans < order.shots || live.stock.milk < milk) { go({ action: 'tick', steps: 1 }); continue; }
     for (const move of making(order, ++cups % 5 === 0 ? 4 : 0)) go(move);
     go({ action: 'hand' });
     go({ action: 'tick', steps: 3 });

@@ -95,6 +95,32 @@ const css = `
 .ctg-verdict:not([hidden]) ~ .ctg-foot { display:none; }
 .ctg-verdict[data-stars="3"] { background:#FFF3C9; }
 .ctg-verdict[hidden], .ctg-quiet[hidden], .ctg-more[hidden] { display:none; }
+/* The residents behind the counter, under the takings: what each keeps, how much is left, and a nap to wake. */
+.ctg-crew { position:absolute; right:8px; top:40px; z-index:3; display:flex; flex-direction:column; align-items:flex-end; gap:4px; pointer-events:none; }
+.ctg-crew-chip { pointer-events:auto; display:inline-flex; align-items:center; gap:4px; min-height:26px; padding:0 7px; border:2px solid var(--ink); border-radius:999px; background:rgba(255,248,231,.88); font-size:12px; font-weight:800; }
+.ctg-crew-chip:disabled { cursor:default; opacity:1; }
+.ctg-crew-chip i { font-style:normal; }
+.ctg-crew-bar { width:34px; height:8px; border:1.5px solid var(--ink); border-radius:99px; background:linear-gradient(90deg, #2FA36B calc(var(--ratio,1) * 100%), #fff 0); }
+.ctg-crew-chip[data-empty] .ctg-crew-bar { background:#fff; }
+.ctg-crew-chip[data-empty] { background:#FFE1D6; }
+.ctg-crew-chip[data-doing="napping"] { background:var(--gold); box-shadow:0 2px 0 var(--ink); animation:ctg-nap 1.2s ease-in-out infinite; }
+.ctg-crew-chip[data-doing="napping"]:active { transform:translateY(2px); box-shadow:none; }
+@keyframes ctg-nap { 50% { transform:rotate(-3deg) scale(1.05); } }
+/* Turning round: an arrow on either side of the window. */
+.ctg-turn { position:absolute; top:46%; z-index:3; min-width:44px; min-height:40px; padding:0 8px; border:2.5px solid var(--ink); border-radius:999px; background:rgba(255,248,231,.9); font-size:14px; font-weight:900; box-shadow:0 2px 0 var(--ink); }
+.ctg-turn:active { transform:translateY(2px); box-shadow:none; }
+.ctg-turn-left { left:8px; } .ctg-turn-right { right:8px; }
+.ctg-turn[hidden] { display:none; }
+.ctg[data-view="left"] .ctg-turn-right, .ctg[data-view="right"] .ctg-turn-left { background:var(--gold); }
+/* The squeaky hammer, near the guest at the window. It shakes when the guest there is a pest. */
+.ctg-bonk { position:absolute; left:8px; top:72px; z-index:3; display:inline-flex; align-items:center; gap:4px; min-height:40px; padding:0 12px 0 8px; border:2.5px solid var(--ink); border-radius:999px; background:#FFD1DC; font-weight:900; box-shadow:0 3px 0 var(--ink); }
+.ctg-bonk i { font-style:normal; font-size:20px; display:inline-block; transform-origin:70% 80%; }
+.ctg-bonk:active { transform:translateY(2px); box-shadow:0 1px 0 var(--ink); }
+.ctg-bonk:active i { transform:rotate(-40deg); }
+.ctg-bonk[hidden] { display:none; }
+.ctg-bonk[data-pest] { background:var(--pink); color:#fff; animation:ctg-shake .9s ease-in-out infinite; }
+@keyframes ctg-shake { 0%,60%,100% { transform:rotate(0); } 70% { transform:rotate(-6deg); } 80% { transform:rotate(6deg); } 90% { transform:rotate(-3deg); } }
+.ctg-bubble.ctg-pest { border-color:var(--red); }
 /* The hint's line stays reserved so the street above it does not jump when the hint comes and goes. */
 .ctg-hint[hidden] { display:none; }
 .ctg-stars { font-size:20px; line-height:1; letter-spacing:2px; color:var(--gold); text-shadow:-1px 0 var(--ink), 1px 0 var(--ink), 0 -1px var(--ink), 0 1px var(--ink); }
@@ -249,6 +275,8 @@ ${iconRules}
   .ctg-foot { display:none; }
   .ctg-verdict { left:6px; right:6px; bottom:6px; }
   .ctg-day-word { display:none; }
+  .ctg-crew-chip span { display:none; }
+  .ctg-turn { min-width:38px; min-height:36px; padding:0 6px; font-size:12px; }
   .ctg-hud { gap:5px; }
 }
 @media (max-width:380px) {

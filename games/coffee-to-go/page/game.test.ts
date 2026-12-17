@@ -14,10 +14,10 @@ const steps = () => [...root.querySelectorAll('.ctg-step')].map(node => `${(node
 
 /** A stand-in for the scene: it remembers what it was told, and says where heads are when it is told to. There is no WebGL here. */
 function standIn() {
-  const told = { weather: [] as string[], line: [] as (readonly Queued[])[], bench: [] as { cup: Cup | null; pouring: LiquidId | null }[], served: [] as { key: string; stars: number; cup: Cup }[], kept: [] as Cup[], shelf: [] as number[], tools: [] as number[], owned: [] as (readonly string[])[], light: [] as number[], disposed: 0, resized: 0 };
+  const told = { weather: [] as string[], line: [] as (readonly Queued[])[], bench: [] as { cup: Cup | null; pouring: LiquidId | null }[], served: [] as { key: string; stars: number; cup: Cup }[], kept: [] as Cup[], shelf: [] as number[], turned: [] as string[], bonked: [] as string[], crew: [] as string[], tools: [] as number[], owned: [] as (readonly string[])[], light: [] as number[], disposed: 0, resized: 0 };
   const picture: Picture = {
     resize: () => { told.resized++; }, start: (weather, tools, owned) => { told.weather.push(weather); told.tools.push(tools); told.owned.push(owned); }, daylight: share => { told.light.push(share); }, line: queued => { told.line.push(queued); }, bench: (cup, pouring) => { told.bench.push({ cup, pouring }); },
-    served: (key, stars, cup) => { told.served.push({ key, stars, cup }); }, kept: cup => { told.kept.push(cup); }, shelf: carried => { told.shelf.push(carried); }, calm: false,
+    served: (key, stars, cup) => { told.served.push({ key, stars, cup }); }, kept: cup => { told.kept.push(cup); }, shelf: carried => { told.shelf.push(carried); }, turn: view => { told.turned.push(view); }, bonk: key => { told.bonked.push(key); }, crew: workers => { told.crew.push(workers.map(worker => `${worker.look}:${worker.doing}`).join()); }, calm: false,
     heads: { front: { x: 150, y: 120, on: true }, leaving: { x: 200, y: 120, on: true } },
     draw() {}, dispose: () => { told.disposed++; },
   };
@@ -65,10 +65,18 @@ function pay() {
 }
 
 /** Plays a whole day as well as it can be played: every cup as asked, in the order the guests come, into the carrier while more are to come, and the till. */
+/** Every word that went across the window while a day was played. */
+let banners: string[] = [];
 function playDay(plan: ReturnType<typeof planDay>) {
   let next = 0, made = 0;
   for (let guard = 0; guard < 4000 && $('.ctg-scrim').hasAttribute('hidden'); guard++) {
     vi.advanceTimersByTime(100); frame();
+    if (!$('.ctg-banner').hidden && banners.at(-1) !== $('.ctg-banner').textContent) banners.push($('.ctg-banner').textContent!);
+    // A resident who nods off is woken at once.
+    const napping = [...root.querySelectorAll<HTMLButtonElement>('.ctg-crew-chip')].find(chip => !chip.disabled);
+    if (napping) { press(napping); continue; }
+    // A pest at the window gets the hammer first.
+    if (root.querySelector('.ctg-bonk[data-pest]:not([hidden])')) { press($('.ctg-bonk')); continue; }
     if ($('.ctg').hasAttribute('data-paying')) { pay(); continue; }
     if ($('.ctg-bubble').hidden || next >= plan.length) continue;
     make(plan[next].orders[made]);
@@ -265,6 +273,43 @@ describe('COFFEE TO GO page', () => {
     expect($('.ctg-stars').getAttribute('aria-label')).toBe('0 out of 3 stars');
   });
 
+  it('turns to the beans and the milk behind the counter, and back to the window', () => {
+    press(button('Open the window')); frame();
+    expect($('.ctg-turn-right').hidden).toBe(false);
+    press($('.ctg-turn-left'));
+    expect(scene.told.turned.at(-1)).toBe('left');
+    expect($('.ctg-turn-left').hidden).toBe(true);
+    press($('.ctg-turn-right'));
+    expect(scene.told.turned.at(-1)).toBe('front');
+    press($('.ctg-turn-right'));
+    expect(scene.told.turned.at(-1)).toBe('right');
+    expect(scene.told.crew.at(-1)).toBe('dots:ready,muse:ready');
+    expect([...root.querySelectorAll<HTMLButtonElement>('.ctg-crew-chip')].every(chip => chip.disabled)).toBe(true);
+  });
+
+  it('keeps the hammer away on the first day, before there are pests', () => {
+    press(button('Open the window'));
+    untilGuest();
+    expect($('.ctg-bonk').hidden).toBe(true);
+  });
+
+  it('wakes a resident who naps when their chip is pressed', async () => {
+    game.dispose(); scene = standIn();
+    // A game whose first day has a nap early on: the seed's own day 1 has none, so the tuning is borrowed for this game.
+    const before = { napFrom: T.napFrom, napWindow: T.napWindow };
+    Object.assign(T as Record<string, unknown>, { napFrom: 1, napWindow: [0.01, 0.02] });
+    try {
+      open(); await settle();
+      press(button('Open the window'));
+      for (let guard = 0; guard < 200 && [...root.querySelectorAll<HTMLButtonElement>('.ctg-crew-chip')].every(chip => chip.disabled); guard++) vi.advanceTimersByTime(100);
+      const chip = [...root.querySelectorAll<HTMLButtonElement>('.ctg-crew-chip')].find(node => !node.disabled)!;
+      expect(chip.dataset.doing).toBe('napping');
+      expect(scene.told.crew.at(-1)).toMatch(/napping/);
+      press(chip); frame();
+      expect(chip.disabled).toBe(true);
+    } finally { Object.assign(T as Record<string, unknown>, before); }
+  });
+
   it('opens the recipes over the game, and the clock waits', () => {
     press(button('Open the window'));
     press(button('Recipes'));
@@ -400,8 +445,9 @@ describe('COFFEE TO GO page', () => {
     // Day 1 ended on four perfect cups in a row; the run goes on into day 2 and the eighth sets a fever going.
     expect($('.ctg-banner').textContent).toBe('');
     press(button('Open the window'));
+    banners = [];
     playDay(planDay(seed, 2, 1));
-    expect($('.ctg-banner').textContent).toBe('Fever! Tips ×2');
+    expect(banners).toContain('Fever! Tips ×2');
   });
 
   it('counts the day down to closing time on the clock, and rings last call when the last guest sets out', () => {

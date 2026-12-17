@@ -5,7 +5,7 @@ import { blend, cupLook, framingOf, framings, lightAt, looks } from './look.ts';
 
 const bench = (...moves: Move[]): Cup => {
   const start = startTogo(1);
-  const shift = moves.reduce(stepTogo, { stage: 'serving', day: 1, book: { ...start.book, tools: 4 }, plan: [], goal: 0, clock: 0, arrived: 0, line: [], cup: null, paying: null, trays: {}, fever: 0 });
+  const shift = moves.reduce(stepTogo, { stage: 'serving', day: 1, book: { ...start.book, tools: 4 }, plan: [], goal: 0, clock: 0, arrived: 0, line: [], cup: null, paying: null, trays: {}, fever: 0, stock: { beans: T.beans, milk: T.milk }, crew: [], naps: [] });
   if (shift.stage !== 'serving' || !shift.cup) throw new Error('No cup on the bench');
   return shift.cup;
 };
