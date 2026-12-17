@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { days } from './days.ts';
 import { drinkOf, tools, type Order } from './drinks.ts';
 import { guests } from './guests.ts';
-import { bandOf, closesAt, feverOf, fillOf, heading, judge, madeAs, matchOf, menuOf, owed, patienceOf, planDay, purseOf, spilled, startTogo, stepTogo, togoTuning as T, wanting, type Arrival, type Cup, type Move, type Shift } from './rules.ts';
+import { bandOf, closesAt, feverOf, fillOf, heading, judge, madeAs, matchOf, menuOf, napsOf, owed, patienceOf, planDay, purseOf, spilled, startTogo, stepTogo, togoTuning as T, wanting, type Arrival, type Cup, type Move, type Shift } from './rules.ts';
 import { upgradeIds, upgrades } from './upgrades.ts';
 
 const run = (shift: Shift, ...moves: Move[]) => moves.reduce(stepTogo, shift);
@@ -47,7 +47,7 @@ const open = (seed = 7) => serving(stepTogo(startTogo(seed), { action: 'open' })
 const cupOf = (shift: Shift) => serving(shift).cup!;
 const bench = (tools_: number, ...moves: Move[]): Cup => {
   const start = startTogo(1);
-  return cupOf(run({ stage: 'serving', day: 1, book: { ...start.book, tools: tools_ }, plan: [], goal: 0, clock: 0, arrived: 0, line: [], cup: null, trays: {}, paying: null, fever: 0 }, ...moves));
+  return cupOf(run({ stage: 'serving', day: 1, book: { ...start.book, tools: tools_ }, plan: [], goal: 0, clock: 0, arrived: 0, line: [], cup: null, trays: {}, paying: null, fever: 0, stock: { beans: T.beans, milk: T.milk }, crew: [], naps: [] }, ...moves));
 };
 
 describe('who comes to the window', () => {
@@ -237,7 +237,7 @@ describe('a shift', () => {
     const made = run(open(), ...making({ drink: 'americano', temp: 'hot', shots: 1, pumps: 0 }));
     expect(run(made, { action: 'hand' })).toBe(made);
     const walking = serving(run(made, { action: 'tick', steps: 3 * T.hz }));
-    expect(walking.line).toEqual([{ index: 0, waited: -T.walk + 1 }]);
+    expect(walking.line).toEqual([{ index: 0, waited: -T.walk + 1, bonked: false }]);
     expect(run(walking, { action: 'hand' })).toBe(walking);
     const there = serving(run(walking, { action: 'tick', steps: T.walk }));
     expect(serving(run(there, { action: 'hand' })).paying).toMatchObject({ cash: 0, given: 0, served: [{ verdict: { stars: 3 }, paid: 55 + 28 }] });
@@ -377,7 +377,7 @@ describe('a shift', () => {
 
 describe('more than one cup', () => {
   const plain: Order = { drink: 'americano', temp: 'hot', shots: 1, pumps: 0 }, sweet: Order = { drink: 'latte', temp: 'iced', shots: 1, pumps: 1 };
-  const walkUp = (orders: readonly Order[], at: number, cash = 0): Arrival => ({ guest: 'claude', orders, at, cash, rush: false });
+  const walkUp = (orders: readonly Order[], at: number, cash = 0): Arrival => ({ guest: 'claude', orders, at, cash, rush: false, pest: false });
   const shiftOf = (...plan: Arrival[]) => serving({ ...open(), plan });
 
   it('keeps a guest’s first cup in the carrier until the last is made, then takes payment for them all', () => {
@@ -421,7 +421,7 @@ describe('more than one cup', () => {
 
 describe('fevers, the rush and closing time', () => {
   const plain: Order = { drink: 'americano', temp: 'hot', shots: 1, pumps: 0 };
-  const walkUp = (at: number): Arrival => ({ guest: 'claude', orders: [plain], at, cash: 0, rush: false });
+  const walkUp = (at: number): Arrival => ({ guest: 'claude', orders: [plain], at, cash: 0, rush: false, pest: false });
   const shiftOf = (count: number, gap = 300) => serving({ ...open(), plan: Array.from({ length: count }, (_, at) => walkUp(30 + at * gap)) });
   /** Serves the guest at the window a perfect americano, paid by card. */
   const serve = (shift: Shift) => run(await_(shift), ...making(plain), { action: 'hand' }, { action: 'take' });
@@ -494,5 +494,105 @@ describe('fevers, the rush and closing time', () => {
     const shift = shiftOf(2), sign = serving({ ...shift, book: { ...shift.book, owned: ['neon'] } });
     const tipped = (from: Shift) => serving(serve(from)).book.log[0].verdict.tip;
     expect(tipped(sign)).toBe(Math.round(tipped(shift) * upgrades.neon.tip));
+  });
+});
+
+describe('pests and the squeaky hammer', () => {
+  const plain: Order = { drink: 'americano', temp: 'hot', shots: 1, pumps: 0 };
+  const walkUp = (pest: boolean, at = 30): Arrival => ({ guest: 'claude', orders: [plain], at, cash: 0, rush: false, pest });
+  const shiftOf = (...plan: Arrival[]) => serving({ ...open(), plan });
+
+  it('draws pests only from their day on, never first in line, and leaves the rest of the day as it was', () => {
+    for (const seed of [1, 2, 3, 42, 99]) {
+      expect(planDay(seed, 1, 0).some(arrival => arrival.pest)).toBe(false);
+      for (let day = T.pestFrom; day <= 6; day++) expect(planDay(seed, day, 4)[0].pest).toBe(false);
+    }
+    const days_ = Array.from({ length: 40 }, (_, seed) => planDay(seed, 3, 2)).flat();
+    const share = days_.filter(arrival => arrival.pest).length / days_.length;
+    expect(share).toBeGreaterThan(0.08); expect(share).toBeLessThan(0.3);
+  });
+
+  it('gives a pest half the patience, until the hammer calms them', () => {
+    expect(patienceOf(walkUp(true))).toBeCloseTo(guests.claude.patience * T.pestPatience);
+    expect(patienceOf(walkUp(true), [], true)).toBeCloseTo(guests.claude.patience);
+    expect(patienceOf(walkUp(false))).toBeCloseTo(guests.claude.patience);
+  });
+
+  it('calms a pest who then waits from the start again, and tips nothing for a perfect cup', () => {
+    let now = serving(await_(shiftOf(walkUp(true))));
+    now = serving(run(now, { action: 'tick', steps: 50 }));
+    const bonked = serving(stepTogo(now, { action: 'bonk' }));
+    expect(bonked.line[0]).toMatchObject({ waited: 0, bonked: true });
+    // A second bonk on a calmed pest sends them off.
+    expect(stepTogo(bonked, { action: 'bonk' })).toMatchObject({ stage: 'closing', sales: 0 });
+    const done = run(bonked, ...making(plain), { action: 'hand' }, { action: 'take' });
+    const served = done.book.log[0];
+    expect(served.verdict.stars).toBe(3);
+    expect(served.verdict.tip).toBe(0);
+    expect(served.paid).toBe(drinkOf('americano').price);
+  });
+
+  it('sends a guest who did nothing off with nothing, and ends the run of perfect cups', () => {
+    const now = serving(await_(shiftOf(walkUp(false), walkUp(false, 3000))));
+    const gone = serving(stepTogo({ ...now, book: { ...now.book, streak: 3 } }, { action: 'bonk' }));
+    expect(gone.line).toHaveLength(0);
+    expect(gone.book.streak).toBe(0);
+    expect(gone.book.log[0]).toMatchObject({ cup: null, paid: 0, verdict: { misses: ['bonk'] } });
+  });
+
+  it('does nothing while the guest is still walking up or paying', () => {
+    const walking = serving(run(shiftOf(walkUp(true)), { action: 'tick', steps: 31 }));
+    expect(walking.line[0].waited).toBeLessThan(0);
+    expect(stepTogo(walking, { action: 'bonk' })).toBe(walking);
+    const paying = serving(run(await_(shiftOf(walkUp(false))), ...making(plain), { action: 'hand' }));
+    expect(paying.paying).not.toBeNull();
+    expect(stepTogo(paying, { action: 'bonk' })).toBe(paying);
+  });
+});
+
+describe('the residents behind the counter', () => {
+  const steps = (shift: Shift, count: number) => { let now = shift; for (let at = 0; at < count; at++) now = stepTogo(now, { action: 'tick', steps: 1 }); return serving(now); };
+
+  it('opens with a full bench, and a shot takes a shot of beans and milk only what there is', () => {
+    const now = open();
+    expect(now.stock).toEqual({ beans: T.beans, milk: T.milk });
+    const shot = serving(run(now, { action: 'cup', temp: 'hot' }, { action: 'shot' }, { action: 'shot' }, { action: 'pour', liquid: 'milk', amount: 40 }));
+    expect(shot.stock).toEqual({ beans: T.beans - 2, milk: T.milk - 40 });
+    const dry = serving({ ...shot, stock: { beans: 0, milk: 10 } });
+    expect(stepTogo(dry, { action: 'shot' })).toBe(dry);
+    const last = serving(stepTogo(dry, { action: 'pour', liquid: 'milk', amount: 30 }));
+    expect(last.cup!.poured.milk).toBe(50);
+    expect(last.stock.milk).toBe(0);
+    expect(stepTogo(last, { action: 'pour', liquid: 'milk', amount: 5 })).toBe(last);
+  });
+
+  it('fetches more once the bench runs low, and fills it up when back', () => {
+    const low = serving({ ...open(), plan: [], stock: { beans: T.beansLow - 1, milk: T.milk } });
+    const going = steps(low, 1);
+    expect(going.crew[0]).toMatchObject({ doing: 'fetching', left: T.fetch });
+    const back = steps(going, T.fetch);
+    expect(back.stock.beans).toBe(T.beans);
+    expect(back.crew[0].doing).toBe('ready');
+  });
+
+  it('naps on time from its day on, fetches nothing while napping, and wakes on a nudge or by itself', () => {
+    expect(napsOf(7, 1, 2000)).toEqual([]);
+    const naps = napsOf(7, T.napFrom, 2000);
+    expect(naps).toHaveLength(2 * T.naps);
+    expect(napsOf(7, T.napFrom, 2000)).toEqual(naps);
+    expect(napsOf(7, T.napsMoreFrom, 2000)).toHaveLength(2 * (T.naps + 1));
+    for (const nap of naps) { expect(nap.at).toBeGreaterThanOrEqual(T.napWindow[0] * 2000 - 1); expect(nap.at).toBeLessThanOrEqual(T.napWindow[1] * 2000); }
+    const start = serving({ ...open(), plan: [], naps: [{ who: 1, at: 5 }], stock: { beans: T.beans, milk: 0 } });
+    // Milk ran out before the nap: the resident goes for it at once, and the nap at step 5 stops the fetch.
+    const asleep = steps(start, 5);
+    expect(asleep.crew[1]).toMatchObject({ doing: 'napping', left: T.napMax });
+    expect(steps(asleep, T.fetch).stock.milk).toBe(0);
+    const woken = serving(stepTogo(asleep, { action: 'nudge', who: 1 }));
+    expect(woken.crew[1].doing).toBe('ready');
+    expect(stepTogo(woken, { action: 'nudge', who: 1 })).toBe(woken);
+    expect(stepTogo(woken, { action: 'nudge', who: 7 })).toBe(woken);
+    expect(steps(woken, T.fetch + 1).stock.milk).toBe(T.milk);
+    const slept = steps(asleep, T.napMax);
+    expect(slept.crew[1].doing).not.toBe('napping');
   });
 });

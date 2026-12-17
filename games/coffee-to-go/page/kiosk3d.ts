@@ -12,6 +12,11 @@ export const WALL = -0.8;
 /** The opening of the window, from the sill up to the lintel. */
 const OPENING = { half: 1.05, top: 2.35 };
 const WOOD = '#C99560', PLASTER = '#F1E0C2', TRIM = '#7A4B3A', CARD = '#3B2418';
+/** The room behind the barista: its side walls, its back wall, and where each resident stands, beans on the left and milk on the right. */
+const ROOM = { side: 2.3, back: 3.4 };
+export const CREW_SPOTS: readonly { x: number; z: number }[] = [{ x: -1.2, z: 3.0 }, { x: 1.2, z: 3.0 }];
+/** Where a resident who goes to fetch more walks to: the door in the back wall, out of sight. */
+export const CREW_DOOR: readonly { x: number; z: number }[] = [{ x: -0.55, z: 3.3 }, { x: 0.55, z: 3.3 }];
 
 /** What stands on the counter: the cafe's furniture by id, with where (across, back from the middle), how it is turned, its size, and the tool it comes with, if it is not there from the first day. */
 const furniture: readonly (readonly [id: string, x: number, z: number, turn: number, size: number, needs?: ToolId])[] = [
@@ -87,6 +92,8 @@ export class Kiosk {
   /** What an upgrade takes the place of: the striped awning goes when the mint one comes, the board when the neon does. */
   private readonly replaced = new Map<UpgradeId, THREE.Object3D>(); private bought: readonly UpgradeId[] = [];
   private readonly bulbs: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>[] = [];
+  /** The beans in the big jar on the left, and the milk cartons on the right: they show how much is left. */
+  private readonly beans: THREE.Mesh; private readonly cartons: THREE.Object3D[] = [];
 
   constructor(pool: FurnitureModels) {
     this.pool = pool;
@@ -200,6 +207,45 @@ export class Kiosk {
     }
     for (const [id, extra] of [['awning', awning], ['guide', guide], ['neon', lit], ['lights', lights]] as const) { extra.visible = false; this.extras.set(id, extra); group.add(extra); }
 
+    // Behind the barista: a floor, two side walls and a back wall with a door, the bean corner on the left and the milk corner on the right.
+    const floor = new THREE.Mesh(own(new THREE.PlaneGeometry(ROOM.side * 2, ROOM.back - WALL)), material('#8C6A52', { roughness: 0.95 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0.005, (ROOM.back + WALL) / 2); floor.receiveShadow = true; group.add(floor);
+    const inside = material('#F6E7CC', { roughness: 0.92 }), paneled = material('#E8C9A0', { roughness: 0.9 });
+    for (const sign of [-1, 1]) {
+      const wallSide = new THREE.Mesh(own(new THREE.BoxGeometry(0.12, 3, ROOM.back - WALL)), inside); wallSide.position.set(sign * (ROOM.side + 0.06), 1.5, (ROOM.back + WALL) / 2); wallSide.receiveShadow = true; group.add(wallSide);
+      const wainscot = new THREE.Mesh(own(new THREE.BoxGeometry(0.02, 0.9, ROOM.back - WALL - 0.4)), paneled); wainscot.position.set(sign * (ROOM.side - 0.01), 0.45, (ROOM.back + WALL) / 2 + 0.2); group.add(wainscot);
+    }
+    block(inside, ROOM.side * 2, 3, 0.12, 0, 0, ROOM.back + 0.06, false);
+    block(material('#9A6544', { roughness: 0.7 }), 0.9, 2.05, 0.04, 0, 0, ROOM.back - 0.02, false);
+    block(material('#D9A877', { roughness: 0.5, metalness: 0.4 }), 0.06, 0.06, 0.05, 0.3, 1.0, ROOM.back - 0.05, false);
+    // A back bench along each side wall, at hip height.
+    for (const sign of [-1, 1]) {
+      block(material('#B07A52', { roughness: 0.8 }), 0.62, 0.9, 1.5, sign * (ROOM.side - 0.31), 0, 1.75);
+      block(top, 0.68, 0.05, 1.56, sign * (ROOM.side - 0.34), 0.9, 1.75);
+    }
+    // The bean corner: a tall glass jar whose beans go down as shots are pulled, a grinder, and sacks on a shelf.
+    const glass = material('#DDF3FF', { roughness: 0.08, transparent: true, opacity: 0.22, depthWrite: false }), roast = material('#6B3B1C', { roughness: 0.85, emissive: '#3A1A08', emissiveIntensity: 0.25 });
+    const jar = part(new THREE.CylinderGeometry(0.2, 0.2, 0.62, 28, 1, true), glass, -ROOM.side + 0.34, 0.95 + 0.31, 1.45); jar.castShadow = false; group.add(jar);
+    group.add(part(new THREE.CylinderGeometry(0.21, 0.21, 0.05, 28), material('#7A4B3A'), -ROOM.side + 0.34, 0.95 + 0.645, 1.45));
+    this.beans = part(new THREE.CylinderGeometry(0.19, 0.19, 1, 24).translate(0, 0.5, 0), roast, -ROOM.side + 0.34, 0.955, 1.45); this.beans.scale.y = 0.6; group.add(this.beans);
+    const grinder = new THREE.Group();
+    grinder.add(part(new THREE.BoxGeometry(0.2, 0.3, 0.2), material('#2E2A28', { roughness: 0.4, metalness: 0.3 }), 0, 0.15, 0), part(new THREE.ConeGeometry(0.11, 0.2, 20, 1, true).rotateX(Math.PI), glass, 0, 0.42, 0));
+    grinder.position.set(-ROOM.side + 0.34, 0.95, 2.05); group.add(grinder);
+    const sack = material('#C9A979', { roughness: 1 });
+    block(frame, 0.3, 0.04, 1.2, -ROOM.side + 0.15, 1.85, 1.75, false);
+    for (const z of [1.35, 1.75, 2.15]) group.add(part(new THREE.SphereGeometry(0.15, 14, 10).scale(0.9, 1.2, 0.8), sack, -ROOM.side + 0.16, 2.02, z));
+    // The milk corner: a fridge with a round handle, and cartons on the bench, one gone for every quarter used.
+    const fridge = material('#F7F4EE', { roughness: 0.35 });
+    block(fridge, 0.66, 1.9, 0.7, ROOM.side - 0.33, 0, 2.95);
+    group.add(part(new THREE.BoxGeometry(0.03, 0.5, 0.04), material('#C9CED3', { metalness: 0.7, roughness: 0.25 }), ROOM.side - 0.68, 1.15, 2.7));
+    group.add(part(new THREE.BoxGeometry(0.005, 1.8, 0.6), material('#DAD5CC'), ROOM.side - 0.665, 0.95, 2.95));
+    const carton = material('#FFFFFF', { roughness: 0.6 }), cap = material('#5BA7E0', { roughness: 0.5 });
+    for (let at = 0; at < 4; at++) {
+      const one = new THREE.Group(), x = ROOM.side - 0.22 - (at % 2) * 0.2, z = 1.15 + Math.floor(at / 2) * 0.22;
+      one.add(part(new THREE.BoxGeometry(0.12, 0.24, 0.12), carton, 0, 0.12, 0), part(new THREE.BoxGeometry(0.12, 0.06, 0.12), cap, 0, 0.27, 0));
+      one.position.set(x, 0.95, z); one.rotation.y = at * 0.2; this.cartons.push(one); group.add(one);
+    }
+
     this.lantern.position.set(0, 2.5, 0.2); group.add(this.lantern);
     void this.dress();
   }
@@ -245,6 +291,12 @@ export class Kiosk {
       if (old) old.visible = !on;
     }
     this.bought = [...owned];
+  }
+
+  /** How much is left of the beans and the milk, as shares of full. */
+  stock(beans: number, milk: number) {
+    this.beans.scale.y = Math.max(0.001, Math.min(1, beans) * 0.6);
+    this.cartons.forEach((carton, at) => { carton.visible = milk > at / this.cartons.length + 0.001; });
   }
 
   /** How many cups wait in the carrier. */

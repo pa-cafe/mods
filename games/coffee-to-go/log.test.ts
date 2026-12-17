@@ -13,7 +13,7 @@ const every: Move[] = [
   ...syrupIds.map((syrup): Move => ({ action: 'pump', syrup })), { action: 'art', quality: 0 }, { action: 'art', quality: 2 },
   { action: 'lid' }, { action: 'toss' }, { action: 'hand' },
   ...T.coins.map((value): Move => ({ action: 'coin', value })), { action: 'change' }, { action: 'clear' }, { action: 'take' },
-  { action: 'tick', steps: 600 }, ...upgradeIds.map((upgrade): Move => ({ action: 'buy', upgrade })), { action: 'next' },
+  { action: 'tick', steps: 600 }, ...upgradeIds.map((upgrade): Move => ({ action: 'buy', upgrade })), { action: 'next' }, { action: 'bonk' }, { action: 'nudge', who: 0 }, { action: 'nudge', who: 1 },
 ];
 
 describe('the log of a game', () => {

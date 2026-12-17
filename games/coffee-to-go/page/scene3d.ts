@@ -15,8 +15,8 @@ import { Crowd } from './crowd3d.ts';
 import { CupModel } from './cup3d.ts';
 import { togoHost } from './host.ts';
 import { COUNTER, Kiosk, WALL } from './kiosk3d.ts';
-import { cupLook, framingOf, framings, lightAt, looks, type Framing, type WeatherLook } from './look.ts';
-import type { Picture, Queued, Spot } from './picture.ts';
+import { cupLook, framingOf, framings, lightAt, looks, type Framing, type View, type WeatherLook } from './look.ts';
+import type { Picture, Queued, Spot, Worker } from './picture.ts';
 import { loadAtlas } from './sprites.ts';
 
 const rad = THREE.MathUtils.degToRad, deg = THREE.MathUtils.radToDeg;
@@ -94,7 +94,9 @@ class Scene3d implements Picture {
 
   private width = 0; private height = 0;
   private now = 0;
-  private cup: Cup | null = null; private pouring: LiquidId | null = null;
+  private cup: Cup | null = null; private pouring: LiquidId | null = null; private leaning = false;
+  /** Where the barista has turned. */
+  private view: View = 'front';
   /** The cup that is going out of the window to the guest `key`, or into the bin. */
   private flight: { kind: 'hand' | 'toss' | 'keep'; key: string; since: number } | null = null;
   private readonly point = new THREE.Vector3(); private readonly hand = new THREE.Vector3();
@@ -196,9 +198,9 @@ class Scene3d implements Picture {
     this.weather = weather; this.share = 0; this.lit = 0;
     this.crowd.clear();
     this.onBench.set(null, this.now); this.outgoing.set(null, this.now);
-    this.flight = null; this.cup = null; this.pouring = null;
+    this.flight = null; this.cup = null; this.pouring = null; this.leaning = false;
     this.dress(looks[weather]);
-    this.framing = 'window';
+    this.view = 'front'; this.framing = 'window';
     this.cut();
   }
 
@@ -220,9 +222,23 @@ class Scene3d implements Picture {
     if (cup && spilled(cup) && !(before && spilled(before))) this.jolt = this.now;
     this.onBench.set(cup ? cupLook(cup) : null, this.now);
     if (before && !cup && !this.flight) this.toss(before);
-    const framing = framingOf(cup, leaning);
+    this.leaning = leaning;
+    this.reframe();
+  }
+
+  private reframe() {
+    const framing = framingOf(this.cup, this.leaning, this.view);
     if (framing !== this.framing) { this.framing = framing; this.frame(); }
   }
+
+  turn(view: View) { this.view = view; this.reframe(); }
+
+  crew(workers: readonly Worker[], stock: { beans: number; milk: number }) {
+    this.crowd.crew(workers, this.now);
+    this.kiosk.stock(stock.beans, stock.milk);
+  }
+
+  bonk(key: string) { this.crowd.bonk(key, this.now); }
 
   private toss(cup: Cup) {
     this.outgoing.set(cupLook(cup), this.now, true);

@@ -4,7 +4,8 @@
 // kiosk, which is the only way the sheet's poses read.
 import * as THREE from 'three';
 import { type AtlasLook, hash } from '../../barista-blast/page/art.ts';
-import type { Queued } from './picture.ts';
+import { CREW_DOOR, CREW_SPOTS } from './kiosk3d.ts';
+import type { Queued, Worker } from './picture.ts';
 import { poseBox, type Pose } from './sprites.ts';
 
 /** How tall a guest stands, soles to hair. */
@@ -53,7 +54,13 @@ type Walker = {
   go: number;
   /** The face that rises over a served guest's head, and when it began; and whether they sip as they go. */
   mood: THREE.Sprite | null; moodAt: number; sips: boolean;
+  /** A pest not yet bonked, one seeing stars, and when the hammer came down. */
+  pest: boolean; dazed: boolean; bonked: number;
 };
+/** A resident behind the counter: where they stand now, where they are going, and since when they have been doing what they do. */
+type Hand = { figure: Figure | null; worker: Worker; x: number; z: number; since: number; back: number; badge: THREE.Sprite | null; glyph: string };
+/** How long a bonked guest lies flat before they stand up again, seeing stars. */
+const SPLAT_MS = 900, HAMMER_MS = 420;
 /** What rises over the head of a served guest, by the stars of what they were handed. */
 const MOODS = ['😠', '😐', '🙂', '😍'] as const;
 const MOOD_MS = 2200;
@@ -81,6 +88,7 @@ export class Crowd {
       figure.show(look, 'stand', this.sheet);
     });
     for (const walker of this.walkers) this.attach(walker);
+    for (const hand of this.hands) if (hand && !hand.figure) hand.figure = this.figure();
   }
 
   private figure() {
@@ -97,18 +105,20 @@ export class Crowd {
 
   /** The mark over the head of a guest who has waited too long: drawn once, and shown over whoever it is. */
   private fume: THREE.Sprite | null = null;
-  private readonly moods = new Map<number, THREE.SpriteMaterial>();
-  private moodOf(stars: number) {
-    let material = this.moods.get(stars);
+  private readonly moods = new Map<string, THREE.SpriteMaterial>();
+  private moodOf(stars: number) { return this.badge(MOODS[stars] ?? MOODS[0]); }
+  /** A round white badge with `glyph` on it, as a sprite: a mood, a temper, stars, a nap. */
+  private badge(glyph: string, ring = '#263F35') {
+    let material = this.moods.get(glyph);
     if (!material) {
       const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
       const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = '#263F35'; ctx.lineWidth = 7;
+      ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = ring; ctx.lineWidth = 7;
       ctx.beginPath(); ctx.arc(64, 60, 50, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.font = '64px system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(MOODS[stars] ?? MOODS[0], 64, 64);
+      ctx.font = '64px system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(glyph, 64, 64);
       const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
       material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
-      this.moods.set(stars, material);
+      this.moods.set(glyph, material);
     }
     const sprite = new THREE.Sprite(material); sprite.scale.setScalar(0.34); sprite.renderOrder = 3;
     this.group.add(sprite);
@@ -147,8 +157,8 @@ export class Crowd {
     queued.forEach((guest, place) => {
       const at = places[place] ?? { x: ENTRY.x, z: ENTRY.z };
       const walker = this.walkers.find(other => other.key === guest.key && !other.leaving);
-      if (walker) { walker.tx = at.x; walker.tz = at.z; walker.late = guest.late; return; }
-      const made: Walker = { key: guest.key, look: guest.look, figure: null, x: ENTRY.x, z: ENTRY.z, tx: at.x, tz: at.z, pose: 'stand', later: null, leaving: false, since: this.now, gone: false, go: 0, late: guest.late, cheered: 0, mood: null, moodAt: 0, sips: false };
+      if (walker) { walker.tx = at.x; walker.tz = at.z; walker.late = guest.late; walker.pest = guest.pest; walker.dazed = guest.dazed; return; }
+      const made: Walker = { key: guest.key, look: guest.look, figure: null, x: ENTRY.x, z: ENTRY.z, tx: at.x, tz: at.z, pose: 'stand', later: null, leaving: false, since: this.now, gone: false, go: 0, late: guest.late, cheered: 0, mood: null, moodAt: 0, sips: false, pest: guest.pest, dazed: guest.dazed, bonked: 0 };
       this.attach(made);
       this.walkers.push(made);
     });
@@ -169,6 +179,28 @@ export class Crowd {
     if (walker.mood) this.group.remove(walker.mood);
     walker.mood = this.moodOf(stars); walker.mood.visible = false; walker.moodAt = now + 600; walker.sips = stars >= 2;
   }
+
+  /** The squeaky hammer comes down on the guest `key`: they go flat for a moment, then stand up seeing stars. */
+  bonk(key: string, now: number) {
+    const walker = this.walkers.find(other => other.key === key);
+    if (!walker) return;
+    walker.bonked = now; walker.pose = 'splat'; walker.later = { pose: 'stand', at: now + SPLAT_MS };
+  }
+
+  /** The residents behind the counter, beans first. */
+  crew(workers: readonly Worker[], now: number) {
+    workers.forEach((worker, at) => {
+      const spot = CREW_SPOTS[at];
+      if (!spot) return;
+      let hand = this.hands[at];
+      if (!hand) { hand = this.hands[at] = { figure: null, worker, x: spot.x, z: spot.z, since: now, back: 0, badge: null, glyph: '' }; if (this.material) hand.figure = this.figure(); }
+      if (hand.worker.doing === 'fetching' && worker.doing === 'ready') hand.back = now;
+      if (hand.worker.doing !== worker.doing) hand.since = now;
+      hand.worker = worker;
+    });
+  }
+  private readonly hands: Hand[] = [];
+  private hammer: THREE.Sprite | null = null;
 
   private spot(walker: Walker | undefined, height: number, out: THREE.Vector3) {
     if (!walker || !walker.figure || walker.x < HIDDEN) return false;
@@ -233,9 +265,12 @@ export class Crowd {
           walker.mood.material.opacity = k > 0.75 ? (1 - k) / 0.25 : 1;
         }
       }
+      this.temper(walker, now, calm, aside);
       if (fuming && !calm) { fumed = true; const fume = this.fumeOf(); fume.position.set(walker.x + 0.3, TALL + 0.12 + Math.sin(now / 110) * 0.02, walker.z + 0.02); fume.scale.setScalar(0.26 + Math.sin(now / 110) * 0.04); }
     }
     if (this.fume) this.fume.visible = fumed;
+    this.swing(now, calm);
+    this.work(now, step, calm);
     if (this.walkers.some(walker => walker.gone)) {
       for (const walker of this.walkers) if (walker.gone) this.release(walker);
       this.walkers = this.walkers.filter(walker => !walker.gone);
@@ -249,8 +284,71 @@ export class Crowd {
     }
   }
 
+  /** The mark over a pest who has not been bonked, and the stars over one who has. */
+  private temper(walker: Walker, now: number, calm: boolean, aside: number) {
+    const glyph = walker.leaving ? '' : walker.pest ? '💢' : walker.dazed && now >= walker.bonked + SPLAT_MS * 0.6 ? '💫' : '';
+    const badge = (walker as Walker & { badge?: THREE.Sprite }).badge;
+    if (!glyph) { if (badge) badge.visible = false; return; }
+    let sprite = badge;
+    if (!sprite || (sprite.userData.glyph as string) !== glyph) {
+      if (sprite) this.group.remove(sprite);
+      sprite = this.badge(glyph, glyph === '💢' ? '#E0572F' : '#7A5CC8'); sprite.userData.glyph = glyph;
+      (walker as Walker & { badge?: THREE.Sprite }).badge = sprite;
+    }
+    sprite.visible = walker.x > HIDDEN && !!walker.figure;
+    const bob = calm ? 0 : Math.sin(now / (glyph === '💢' ? 120 : 260)) * 0.03;
+    sprite.position.set(walker.x + aside + 0.34, TALL + 0.05 + bob, walker.z + 0.04);
+    sprite.scale.setScalar(0.3 * (glyph === '💫' && !calm ? 1 + Math.sin(now / 180) * 0.08 : 1));
+  }
+
+  /** The hammer over the head of the guest who was just bonked: up, down, gone. */
+  private swing(now: number, calm: boolean) {
+    const walker = this.walkers.find(other => other.bonked && now - other.bonked < HAMMER_MS);
+    if (!walker) { if (this.hammer) this.hammer.visible = false; return; }
+    if (!this.hammer) { const own = this.badge('🔨', '#FFC83D'); this.group.remove(own); this.hammer = new THREE.Sprite(own.material.clone()); this.hammer.renderOrder = 4; this.group.add(this.hammer); }
+    const k = (now - walker.bonked) / HAMMER_MS, down = calm ? 1 : Math.min(1, k * 2.4);
+    this.hammer.visible = true;
+    this.hammer.position.set(walker.x + 0.45 - down * 0.3, TALL + 0.55 - down * 0.4, walker.z + 0.1);
+    this.hammer.material.rotation = 0.9 - down * 1.6;
+    this.hammer.scale.setScalar(0.46);
+  }
+
+  /** The residents behind the counter: standing by, off through the back door to fetch more, or nodding off. */
+  private work(now: number, step: number, calm: boolean) {
+    this.hands.forEach((hand, at) => {
+      const { figure } = hand, spot = CREW_SPOTS[at], door = CREW_DOOR[at];
+      if (!figure || !spot || !door) return;
+      const { doing, look } = hand.worker, away = doing === 'fetching' && now - hand.since > 400;
+      const tx = away ? door.x : spot.x, tz = away ? door.z : spot.z, gap = Math.hypot(tx - hand.x, tz - hand.z), pace = 1.6 * step;
+      if (gap <= pace || calm) { hand.x = tx; hand.z = tz; } else { hand.x += (tx - hand.x) / gap * pace; hand.z += (tz - hand.z) / gap * pace; }
+      const moving = gap > 0.02 && !calm, gone = away && !moving;
+      const pose: Pose = doing === 'fetching' ? 'help' : doing !== 'napping' && now - hand.back < 900 ? 'cheer' : 'stand';
+      figure.show(look, pose, this.sheet);
+      let hop = 0, lean = 0, breath = 1;
+      if (!calm) {
+        if (moving) hop = Math.abs(Math.sin(now / 95 + at)) * 0.05;
+        else if (doing === 'napping') { lean = 0.2 + Math.sin(now / 900) * 0.04; breath = 1 + Math.sin(now / 700) * 0.02; }
+        else if (now - hand.back < 900) hop = Math.abs(Math.sin((now - hand.back) / 900 * Math.PI * 2)) * 0.2;
+        else breath = 1 + Math.sin(now / 640 + at * 2) * 0.012;
+      } else if (doing === 'napping') lean = 0.2;
+      figure.at(hand.x, hop, hand.z, at ? -lean : lean, breath);
+      // They face the barista, who stands at the counter.
+      figure.mesh.rotation.y = Math.atan2(0 - hand.x, 0.75 - hand.z);
+      figure.mesh.visible = figure.blob.visible = !gone;
+      const glyph = doing === 'napping' ? '💤' : '';
+      if (glyph !== hand.glyph) { if (hand.badge) this.group.remove(hand.badge); hand.badge = glyph ? this.badge(glyph, '#5BA7E0') : null; hand.glyph = glyph; }
+      if (hand.badge) {
+        hand.badge.visible = !gone;
+        hand.badge.position.set(hand.x - Math.sign(hand.x) * 0.3, TALL + 0.02 + (calm ? 0 : Math.sin(now / 500) * 0.05), hand.z - 0.15);
+        hand.badge.scale.setScalar(0.3);
+      }
+    });
+  }
+
   dispose() {
     this.clear();
+    for (const hand of this.hands) hand?.figure?.mesh.geometry.dispose();
+    if (this.hammer) { this.hammer.material.dispose(); }
     for (const other of this.outsiders) other.figure.mesh.geometry.dispose();
     if (this.fume) { this.fume.material.map?.dispose(); this.fume.material.dispose(); }
     for (const material of this.moods.values()) { material.map?.dispose(); material.dispose(); }
