@@ -45,5 +45,7 @@ export interface Picture {
   /** Above the front guest's head once they stand at the window, and above the head of the guest who has just left. Updated by `draw`. */
   readonly heads: { front: Spot; leaving: Spot };
   draw(now: number, dt: number): void;
+  /** Manually retries any failed background artwork downloads. */
+  retryAssets?(): void;
   dispose(): void;
 }

@@ -171,4 +171,9 @@ export const togoMessages = [
   ['From today some guests are pests 💢 with half the patience. Bonk one with the squeaky hammer and they calm down, but tip nothing. Bonk a nice guest and they storm off.', '從今天起會有奧客 💢，耐心只有一半。用嗶嗶槌敲一下會冷靜下來，但不給小費。敲到好客人，客人會氣走。', '从今天起会有奥客 💢，耐心只有一半。用哔哔锤敲一下会冷静下来，但不给小费。敲到好客人，客人会气走。', '今日から迷惑客 💢 が来る。我慢は半分。ピコハンでたたくとおとなしくなるけど、チップはくれない。普通のお客さんをたたくと怒って帰る。', '오늘부터 진상 손님 💢이 와요. 인내심이 절반이에요. 뿅망치로 콩 하면 진정하지만 팁은 없어요. 착한 손님을 때리면 화나서 가요.'],
   ['From today the residents sometimes nod off 😴. Wake them before the beans or milk run out.', '從今天起住民偶爾會摸魚 😴。咖啡豆或牛奶用完前記得叫醒他們。', '从今天起住民偶尔会摸鱼 😴。咖啡豆或牛奶用完前记得叫醒他们。', '今日から住民がときどき居眠りする 😴。豆やミルクが切れる前に起こそう。', '오늘부터 주민이 가끔 졸아요 😴. 원두나 우유가 떨어지기 전에 깨우세요.'],
   ['Share this season', '分享這一季', '分享这一季', 'このシーズンをシェア', '이번 시즌 공유하기'],
+  ['3D view paused. Restoring…', '3D 畫面暫停，正在恢復…', '3D 画面暂停，正在恢复…', '3D表示を一時停止中。復帰しています…', '3D 화면 일시 중지됨. 복구 중…'],
+  ['3D view unavailable.', '無法顯示 3D 畫面。', '无法显示 3D 画面。', '3D表示を利用できません。', '3D 화면을 표시할 수 없어요.'],
+  ['Loading artwork…', '正在載入圖素…', '正在加载图素…', 'アートを読み込み中…', '아트워크 불러오는 중…'],
+  ['Some artwork failed to load.', '部分圖素載入失敗。', '部分图素加载失败。', '一部のアートを読み込めませんでした。', '일부 아트워크를 불러오지 못했어요.'],
+  ['Retry', '重試', '重试', '再試行', '다시 시도'],
 ] as const;

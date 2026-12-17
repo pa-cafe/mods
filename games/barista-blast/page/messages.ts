@@ -349,4 +349,6 @@ export const blastMessages = [
   ['Neon’s on. The whole street is mine tonight', '氖燈亮了，今晚整條街都歸我', '氖灯亮了，今晚整条街都归我', 'ネオン点灯。今夜はこの通り、全部私のもの', '네온 점등. 오늘 밤 이 거리는 전부 제 거예요'],
   ['Gemini 4 is speedrunning the table', 'Gemini 4 速通週期表中', 'Gemini 4 速通元素周期表中', 'Gemini 4 が周期表をスピードラン中', 'Gemini 4, 주기율표 스피드런 중'],
   ['Hydrogen, Carbon, Neon, Argon… who is next week?', '氫、碳、氖、氬……下週輪到誰？', '氢、碳、氖、氩……下周轮到谁？', '水素、炭素、ネオン、アルゴン…来週は誰？', '수소, 탄소, 네온, 아르곤… 다음 주는 누구?'],
+  ['Loading art…', '正在載入角色圖…', '正在加载角色图…', 'アートを読み込み中…', '아트워크 불러오는 중…'],
+  ['Art unavailable · Tap to retry', '角色圖載入失敗 · 點此重試', '角色图加载失败 · 点此重试', 'アート読み込み失敗 · タップで再試行', '아트워크 불러오기 실패 · 탭하여 재시도'],
 ] as const;

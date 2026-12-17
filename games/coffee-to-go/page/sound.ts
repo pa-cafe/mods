@@ -27,10 +27,10 @@ const cues: Record<Cue, { tones?: readonly Tone[]; noise?: { at: number; ms: num
   goal: { tones: [0, 120, 240, 360].map((at, index) => ({ at, from: [523, 659, 784, 1047][index], ms: index === 3 ? 500 : 130 })) },
 };
 
-export interface Sound { play(cue: Cue): void; pour(on: boolean): void; dispose(): void; }
+export interface Sound { play(cue: Cue): void; pour(on: boolean): void; hush(muted: boolean): void; dispose(): void; }
 
 export function openSound(enabled: () => boolean): Sound {
-  let audio: AudioContext | null = null, stream: { source: AudioBufferSourceNode; gain: GainNode } | null = null, noise: AudioBuffer | null = null;
+  let audio: AudioContext | null = null, stream: { source: AudioBufferSourceNode; gain: GainNode } | null = null, noise: AudioBuffer | null = null, hushed = false;
   const context = () => {
     if (audio || typeof AudioContext === 'undefined') return audio;
     try { audio = new AudioContext(); } catch { return null; }
@@ -48,9 +48,16 @@ export function openSound(enabled: () => boolean): Sound {
     source.start(at); if (!loop) source.stop(at + ms / 1000 + 0.02);
     return { source, gain: level };
   };
+  const stopStream = () => {
+    if (stream && audio) {
+      stream.gain.gain.setTargetAtTime(0.0001, audio.currentTime, 0.04);
+      stream.source.stop(audio.currentTime + 0.2);
+    }
+    stream = null;
+  };
   return {
     play(cue) {
-      const ctx = enabled() ? context() : null;
+      const ctx = !hushed && enabled() ? context() : null;
       if (!ctx) return;
       void ctx.resume();
       const now = ctx.currentTime, { tones = [], noise: air } = cues[cue];
@@ -65,11 +72,20 @@ export function openSound(enabled: () => boolean): Sound {
     },
     /** The sound of pouring, for as long as it pours. */
     pour(on) {
-      if (!on) { if (stream && audio) { stream.gain.gain.setTargetAtTime(0.0001, audio.currentTime, 0.04); stream.source.stop(audio.currentTime + 0.2); } stream = null; return; }
-      const ctx = !stream && enabled() ? context() : null;
+      if (!on) { stopStream(); return; }
+      const ctx = !hushed && !stream && enabled() ? context() : null;
       if (!ctx) return;
       void ctx.resume();
       stream = breath(ctx, ctx.currentTime, 0, 0.035, true);
+    },
+    hush(muted) {
+      hushed = muted;
+      if (muted) {
+        stopStream();
+        void audio?.suspend?.();
+      } else if (enabled()) {
+        void audio?.resume?.();
+      }
     },
     dispose() { try { stream?.source.stop(); } catch { /* never started */ } stream = null; void audio?.close(); audio = null; },
   };

@@ -35,7 +35,7 @@ export interface Ui {
   /** Over the whole game, for coins that fly to the takings and for the glow of a fever. */
   fx: HTMLElement;
   /** The canvas the picture is drawn on, and what lies over it: the guest's speech, the thanks of the guest who leaves, the ticket and the meter. */
-  view: HTMLCanvasElement; bubble: HTMLElement; says: HTMLElement; ring: HTMLElement; thanks: HTMLElement;
+  view: HTMLCanvasElement; notice: HTMLElement; noticeText: HTMLElement; noticeRetry: HTMLButtonElement; bubble: HTMLElement; says: HTMLElement; ring: HTMLElement; thanks: HTMLElement;
   verdict: HTMLElement; quiet: HTMLElement; more: HTMLElement; status: HTMLElement;
   /** A word across the window for a moment: the rush, a fever, closing time. */
   banner: HTMLElement;
@@ -67,6 +67,8 @@ export function buildUi(root: HTMLElement): Ui {
   const fx = h('div', { class: 'ctg-fx', 'aria-hidden': 'true' });
   const sound = button('ctg-top ctg-sound'), recipes = button('ctg-top'), assist = button('ctg-top ctg-sound ctg-assist', '💡');
   const view = h('canvas', { class: 'ctg-view', 'aria-hidden': 'true' });
+  const noticeText = h('span', { class: 'ctg-notice-text' }), noticeRetry = button('ctg-notice-retry');
+  const notice = h('div', { class: 'ctg-notice', role: 'status', 'aria-live': 'polite', hidden: '' }, noticeText, noticeRetry);
   const ring = h('span', { class: 'ctg-ring', 'aria-hidden': 'true' }), says = h('span', { class: 'ctg-says' });
   const bubble = h('div', { class: 'ctg-bubble', hidden: '' }, ring, says), thanks = h('div', { class: 'ctg-bubble ctg-thanks', hidden: '' });
   const verdict = h('div', { class: 'ctg-verdict', hidden: '' }), quiet = h('span', { class: 'ctg-quiet', hidden: '' }), more = h('span', { class: 'ctg-more', hidden: '' }), banner = h('div', { class: 'ctg-banner', hidden: '' });
@@ -104,7 +106,7 @@ export function buildUi(root: HTMLElement): Ui {
       hand),
     panel);
   const frame = h('div', { class: 'ctg', 'data-stage': 'opening' },
-    h('section', { class: 'ctg-window' }, view, hud, h('div', { class: 'ctg-crew' }, ...crew), turns.left, turns.right, bonk, bubble, thanks, more, quiet, meter, swing, banner, verdict, h('div', { class: 'ctg-foot' }, hint, ticket), status),
+    h('section', { class: 'ctg-window' }, view, hud, notice, h('div', { class: 'ctg-crew' }, ...crew), turns.left, turns.right, bonk, bubble, thanks, more, quiet, meter, swing, banner, verdict, h('div', { class: 'ctg-foot' }, hint, ticket), status),
     bench,
     fx,
     finger,
@@ -112,7 +114,7 @@ export function buildUi(root: HTMLElement): Ui {
   root.replaceChildren(frame);
   // What is said over the picture sits just above the dock, however tall it is now.
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => frame.style.setProperty('--dock', `${bench.offsetHeight}px`)).observe(bench);
-  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim, bonk, crew, turns, bench, finger };
+  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, notice, noticeText, noticeRetry, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim, bonk, crew, turns, bench, finger };
 }
 
 const weatherWord: Record<Weather, TextKey> = { sunny: 'Sunny', rain: 'Rain', dusk: 'Dusk' };
@@ -130,6 +132,7 @@ export function setLabels(ui: Ui, locale: Locale) {
   ui.recipes.textContent = '📖'; ui.recipes.setAttribute('aria-label', t('Recipes')); ui.sound.setAttribute('aria-label', t('Sound')); ui.assist.setAttribute('aria-label', t('Assist: light the next button')); ui.assist.title = t('Assist: light the next button');
   ui.frame.querySelectorAll<HTMLElement>('[data-label]').forEach(node => node.setAttribute('aria-label', t(node.dataset.label as TextKey)));
   ui.quiet.textContent = t('Quiet for now');
+  ui.noticeRetry.textContent = t('Retry');
   (ui.bonk.querySelector('span') ?? ui.bonk).textContent = t('Bonk'); ui.bonk.setAttribute('aria-label', t('Bonk the guest at the window'));
 }
 
@@ -157,6 +160,13 @@ export function setTurn(ui: Ui, view: 'front' | 'left' | 'right') {
   left.setAttribute('aria-label', t(view === 'right' ? 'Look at the window' : 'Turn to the beans'));
   right.setAttribute('aria-label', t(view === 'left' ? 'Look at the window' : 'Turn to the milk'));
   ui.frame.dataset.view = view;
+}
+
+/** Shows or hides the inline resilience notice banner inside the window. */
+export function setNotice(ui: Ui, text: string | null, showRetry = false) {
+  ui.notice.hidden = !text;
+  ui.noticeText.textContent = text ?? '';
+  ui.noticeRetry.hidden = !text || !showRetry;
 }
 
 /**
