@@ -55,6 +55,10 @@ export interface Ui {
   crew: HTMLButtonElement[];
   /** Turns the barista to the left or the right, and back to the window. */
   turns: { left: HTMLButtonElement; right: HTMLButtonElement };
+  /** The floating dock of buttons over the bottom of the picture. */
+  bench: HTMLElement;
+  /** First-day guide: a finger over the button to press next. */
+  finger: HTMLElement;
 }
 
 /** Builds the game inside `root`, with no words in it yet: `setLabels` puts them in. */
@@ -89,21 +93,26 @@ export function buildUi(root: HTMLElement): Ui {
   const panel = h('div', { class: 'ctg-till' }, bill, h('div', { class: 'ctg-coins', role: 'group' }, ...coins.values(), clear), take);
 
   const hud = h('div', { class: 'ctg-hud' }, h('div', { class: 'ctg-hud-left' }, day, clock, goal, streak, fever), h('div', { class: 'ctg-hud-right' }, recipes));
+  const finger = h('div', { class: 'ctg-finger', 'aria-hidden': 'true', hidden: '' }, h('i', {}, '👇'));
   const group = (className: string, label: TextKey, ...kids: HTMLElement[]) => h('div', { class: `ctg-row ${className}`, role: 'group', 'data-label': label }, ...kids);
+  const bench = h('section', { class: 'ctg-bench' },
+    h('div', { class: 'ctg-make' },
+      group('ctg-cups', 'Cups', ...cups.values(), dripper),
+      group('ctg-machine', 'Machine', shot, ...pumps.values()),
+      group('ctg-pours', 'Pour', ...pours.values()),
+      group('ctg-finish', 'Finish', art, lid, toss),
+      hand),
+    panel);
   const frame = h('div', { class: 'ctg', 'data-stage': 'opening' },
     h('section', { class: 'ctg-window' }, view, hud, h('div', { class: 'ctg-crew' }, ...crew), turns.left, turns.right, bonk, bubble, thanks, more, quiet, meter, swing, banner, verdict, h('div', { class: 'ctg-foot' }, hint, ticket), status),
-    h('section', { class: 'ctg-bench' },
-      h('div', { class: 'ctg-make' },
-        group('ctg-cups', 'Cups', ...cups.values(), dripper),
-        group('ctg-machine', 'Machine', shot, ...pumps.values()),
-        group('ctg-pours', 'Pour', ...pours.values()),
-        group('ctg-finish', 'Finish', art, lid, toss),
-        hand),
-      panel),
+    bench,
     fx,
+    finger,
     scrim);
   root.replaceChildren(frame);
-  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim, bonk, crew, turns };
+  // What is said over the picture sits just above the dock, however tall it is now.
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => frame.style.setProperty('--dock', `${bench.offsetHeight}px`)).observe(bench);
+  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim, bonk, crew, turns, bench, finger };
 }
 
 const weatherWord: Record<Weather, TextKey> = { sunny: 'Sunny', rain: 'Rain', dusk: 'Dusk' };

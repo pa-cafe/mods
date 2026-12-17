@@ -283,10 +283,28 @@ ${iconRules}
   .ctg-hud, .ctg-hud-left, .ctg-hud-right { gap:3px; }
   .ctg-hud .ctg-chip { padding:0 5px; }
 }
-@media (min-width:860px) {
-  .ctg { grid-template-columns:minmax(0,1.3fr) minmax(340px,430px); grid-template-rows:minmax(0,1fr); column-gap:14px; align-items:stretch; }
-  .ctg-bench { align-self:center; }
-}
+
+/* The HUD: the picture takes the whole game and the bench floats over its bottom edge, showing only what can be pressed
+   now. A group with nothing to press is gone, and the big hand-over button comes up only once the cup can go out.
+   The page keeps --dock at the dock's height, so what is said over the picture sits just above it. */
+.ctg { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); }
+.ctg-window { grid-area:1 / 1; }
+.ctg-bench { grid-area:1 / 1; align-self:end; z-index:4; margin:0 6px 6px; padding:0; border:0; background:none; pointer-events:none; }
+.ctg-make { display:flex; flex-wrap:wrap; justify-content:center; align-items:flex-end; gap:6px; }
+.ctg-make .ctg-row { pointer-events:auto; display:flex; flex-wrap:wrap; justify-content:center; gap:5px; max-width:100%; padding:5px; border:2.5px solid var(--ink); border-radius:16px; background:rgba(255,248,231,.8); -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px); box-shadow:0 3px 0 rgba(38,63,53,.35); animation:ctg-pop .2s ease-out; }
+.ctg-make .ctg-btn { flex:0 1 auto; min-width:66px; }
+.ctg-make .ctg-btn:disabled { display:none; }
+.ctg-make .ctg-row:not(:has(> .ctg-btn:not([hidden]):not(:disabled))) { display:none; }
+.ctg-make .ctg-hand { pointer-events:auto; flex:0 0 min(300px, 100%); border-radius:999px; background:linear-gradient(180deg, #FF86A8, var(--pink)); color:#fff; text-shadow:0 1px 0 var(--ink); animation:ctg-pop .25s ease-out; }
+.ctg-make .ctg-hand:disabled { display:none; }
+.ctg-till { pointer-events:auto; width:min(440px, 100%); margin:0 auto; padding:8px; border:3px solid var(--ink); border-radius:18px; background:var(--cream); box-shadow:0 4px 0 var(--ink); animation:ctg-pop .2s ease-out; }
+.ctg-foot, .ctg-verdict { bottom:calc(var(--dock, 0px) + 12px); transition:bottom .15s; }
+/* First-day guide: a finger over the button to press next. */
+.ctg-finger { position:absolute; left:0; top:0; z-index:7; font-size:30px; line-height:1; pointer-events:none; filter:drop-shadow(0 2px 0 rgba(38,63,53,.5)); transform:translate(-50%,-100%); }
+.ctg-finger > i { display:block; font-style:normal; animation:ctg-point .8s ease-in-out infinite alternate; }
+.ctg-finger[hidden] { display:none; }
+@keyframes ctg-point { from { transform:translateY(-8px); } to { transform:translateY(0); } }
+@media (max-width:520px) { .ctg-make .ctg-btn { min-width:58px; min-height:40px; } .ctg-bench { margin:0 4px 4px; } }
 @media (prefers-reduced-motion:reduce) {
   .ctg *, .ctg *::before, .ctg *::after { animation:none !important; transition:none !important; }
   .ctg .ctg-btn[data-cue], .ctg .ctg-hand[data-cue] { box-shadow:0 3px 0 var(--ink), 0 0 0 3px rgb(var(--cue)), 0 0 10px 4px rgba(var(--cue),.7); }

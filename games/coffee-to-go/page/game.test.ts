@@ -371,7 +371,7 @@ describe('COFFEE TO GO page', () => {
     expect($('.ctg-says').textContent).toBe('Hot Americano, 1 shot, no syrup.');
   });
 
-  it('lights the one button to press next while assist is on, and nothing when it is off', () => {
+  it('lights the one button to press next while assist is on, always on the first day, and nothing after it when off', async () => {
     const lit = () => [...root.querySelectorAll<HTMLElement>('[data-cue]')].map(node => `${node.getAttribute('aria-label') ?? node.textContent}:${node.dataset.cue}`);
     press(button('Open the window')); untilGuest();
     const order = planDay(seed, 1, 0)[0].orders[0], recipe = drinkOf(order.drink);
@@ -383,9 +383,18 @@ describe('COFFEE TO GO page', () => {
     frame();
     expect(lit()).toEqual(['Toss:bad']);
     press(button('Recipes')); press(button('Assist: light the next button'));
-    expect([button('Assist: light the next button').getAttribute('aria-pressed'), lit(), $('.ctg-hint').hidden]).toEqual(['false', [], true]);
-    game.dispose(); open();
+    expect(button('Assist: light the next button').getAttribute('aria-pressed')).toBe('false');
+    // The first day is a lesson: the guide stays on.
+    press(button('Recipes')); frame();
+    expect(lit()).toEqual(['Toss:bad']);
+    press(button('Toss'));
+    game.dispose(); scene = standIn(); open(); await settle();
     expect(root.querySelector('.ctg')!.hasAttribute('data-assist')).toBe(false);
+    press(button('Open the window'));
+    playDay(planDay(seed, 1, 0));
+    vi.advanceTimersByTime(3000); frame();
+    press(button('Next day')); press(button('Open the window')); untilGuest();
+    expect([lit(), $('.ctg-hint').hidden]).toEqual([[], true]);
   });
 
   it('keeps the sound in the recipes, and remembers that it was turned off', () => {

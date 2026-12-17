@@ -108,6 +108,8 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   let toldLight = -1;
   let locale = togoHost().locale();
   let heard = soundOn(), assisted = assistOn();
+  /** On the first day, the button the finger points at. */
+  let pointAt: HTMLButtonElement | null = null;
   const sound = openSound(() => heard);
   const shown = { stage: '', day: 0, hud: '', cup: undefined as Cup | null | undefined, bench: '', ticket: '', paying: undefined as Paying | null | undefined, more: -1, quiet: false, hint: '', hand: '', shelf: -1, look: null as CupLook | null };
   /** What the picture was last told, so it hears only what changed. */
@@ -592,9 +594,12 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     if (carried !== shown.shelf) { shown.shelf = carried; picture.shelf(carried); }
     const ticket = steps ? JSON.stringify(steps) : note;
     if (ticket !== shown.ticket) { shown.ticket = ticket; setTicket(ui, steps, note, locale); }
-    // With assist off, nothing says or lights what comes next.
-    const [said, tone, cue] = assisted && shift.stage === 'serving' && !paying ? nextStep(steps, cup, `${handing}!`) : ['', 'do' as const, null];
+    // With assist off, nothing says or lights what comes next. The first day is guided whatever assist says, and a finger
+    // points at the button to press.
+    const firstDay = shift.stage === 'serving' && shift.day === 1;
+    const [said, tone, cue] = (assisted || firstDay) && shift.stage === 'serving' && !paying ? nextStep(steps, cup, `${handing}!`) : ['', 'do' as const, null];
     setCue(ui, cue, tone);
+    pointAt = !firstDay ? null : paying ? (ui.till.take.disabled ? null : ui.till.take) : cue;
     const hint = said;
     if (hint !== shown.hint) { shown.hint = hint; ui.hint.hidden = !hint; ui.hint.textContent = hint; ui.hint.dataset.tone = tone; }
     const more = now ? Math.max(0, now.line.length - 3) : 0;
@@ -634,6 +639,17 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     if (closingAt && now >= closingAt && running()) { closingAt = 0; showStageCard(); }
   }
 
+  /** Keeps the first-day finger over the button it points at, wherever the dock has put that button this frame. */
+  function tellFinger() {
+    const target = pointAt && running() ? pointAt : null, box = target?.getBoundingClientRect();
+    const shown = !!box && box.width > 0 && box.height > 0;
+    if (ui.finger.hidden === shown) ui.finger.hidden = !shown;
+    if (!shown || !box) return;
+    const frameBox = ui.frame.getBoundingClientRect();
+    ui.finger.style.left = `${Math.round(box.left - frameBox.left + box.width / 2 + ui.frame.scrollLeft)}px`;
+    ui.finger.style.top = `${Math.round(box.top - frameBox.top + ui.frame.scrollTop + 4)}px`;
+  }
+
   function frame(stamp: number) {
     if (disposed) return;
     raf = requestAnimationFrame(frame);
@@ -642,6 +658,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     update(paused ? 0 : dt, stamp);
     sync();
     tellBench();
+    tellFinger();
     picture.draw(stamp, dt);
     tellBubbles(stamp);
   }
