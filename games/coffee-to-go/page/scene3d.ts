@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { hash } from '../../barista-blast/page/art.ts';
 import { Kit, loadMarks } from '../../barista-blast/page/street3d-kit.ts';
 import { StreetModels } from '../../barista-blast/page/street3d-models.ts';
+import { createAssetLoader, type AssetLoader, type AssetStatus } from '../../kit/page/resilience.ts';
 import type { Weather } from '../days.ts';
 import type { LiquidId } from '../drinks.ts';
 import { spilled, type Cup } from '../rules.ts';
@@ -100,8 +101,12 @@ class Scene3d implements Picture {
   private flight: { kind: 'hand' | 'toss' | 'keep'; key: string; since: number } | null = null;
   private readonly point = new THREE.Vector3(); private readonly hand = new THREE.Vector3();
   private alive = true;
+  private readonly atlasLoader: AssetLoader;
+  private readonly streetLoader: AssetLoader;
+  private readonly onAssetStatus?: (status: AssetStatus) => void;
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(private readonly canvas: HTMLCanvasElement, onAssetStatus?: (status: AssetStatus) => void) {
+    this.onAssetStatus = onAssetStatus;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     const { renderer, scene } = this;
     renderer.toneMapping = THREE.NeutralToneMapping;
@@ -154,14 +159,29 @@ class Scene3d implements Picture {
     this.eyeTo.copy(this.eye); this.aimTo.copy(this.aim); Object.assign(this.lensTo, this.lens);
     this.dress(looks.sunny);
     this.resize();
-    void this.load();
+    const reportAssets = () => {
+      if (!this.alive || !this.onAssetStatus) return;
+      const a = this.atlasLoader.state().status, s = this.streetLoader.state().status;
+      if (a === 'error' || s === 'error') this.onAssetStatus('error');
+      else if (a === 'ready' && s === 'ready') this.onAssetStatus('ready');
+      else this.onAssetStatus('loading');
+    };
+    this.atlasLoader = createAssetLoader(() => loadAtlas(), {
+      onSuccess: image => { if (this.alive) this.crowd.ready(image); },
+      onState: reportAssets,
+    });
+    this.streetLoader = createAssetLoader(() => Promise.all([loadMarks(), this.models.warm(0)]), {
+      onSuccess: () => { if (this.alive) this.avenue.build(); },
+      onState: reportAssets,
+    });
+    this.atlasLoader.start();
+    this.streetLoader.start();
   }
 
-  /** Everything that takes a download: the poses, the street's models, the marks on its signs. Each is added as it arrives. */
-  private async load() {
-    const atlas = loadAtlas().then(image => { if (this.alive) this.crowd.ready(image); }, () => {});
-    const street = Promise.all([loadMarks(), this.models.warm(0)]).catch(() => {}).then(() => { if (this.alive) this.avenue.build(); });
-    await Promise.all([atlas, street]);
+  retryAssets() {
+    if (!this.alive) return;
+    if (this.atlasLoader.state().status !== 'ready') this.atlasLoader.retry();
+    if (this.streetLoader.state().status !== 'ready') this.streetLoader.retry();
   }
 
   resize() {
@@ -368,6 +388,7 @@ class Scene3d implements Picture {
   dispose() {
     if (!this.alive) return;
     this.alive = false;
+    this.atlasLoader.dispose(); this.streetLoader.dispose();
     this.crowd.dispose(); this.onBench.dispose(); this.outgoing.dispose(); this.kiosk.dispose(); this.avenue.dispose(); this.models.dispose(); this.kit.dispose();
     for (const item of this.owned) item.dispose();
     this.env?.dispose(); this.pmrem.dispose();
@@ -376,4 +397,6 @@ class Scene3d implements Picture {
 }
 
 /** Stands the scene up on `canvas`. Throws where there is no WebGL. */
-export function openScene(canvas: HTMLCanvasElement): Picture { return new Scene3d(canvas); }
+export function openScene(canvas: HTMLCanvasElement, onAssetStatus?: (status: AssetStatus) => void): Picture {
+  return new Scene3d(canvas, onAssetStatus);
+}

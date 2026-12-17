@@ -1,4 +1,5 @@
 import { BLAST_HZ, BLAST_VERSION, blastLooks, blastPower, blastTokens, blastTuning, replayBlast, type BlastHit, type BlastInputs, type BlastKind, type BlastPilot, type BlastRun } from '../rules.ts';
+import { attachWebGLContext, createAssetLoader, watchVisibility } from '../../kit/page/resilience.ts';
 import { blastProofSchema, type BlastProof, type BlastRunReport, type TicketBook } from './contract.ts';
 import { readStored as read, writeStored as write } from './storage.ts';
 import { t } from './i18n.ts';
@@ -109,7 +110,7 @@ export function playBlast(canvas: HTMLCanvasElement, shell: BlastShell, stage: B
   const tourPhase = (at: number): BlastPhase => ({ ...aimingPhase(TOUR_RUN.seed, at, TOUR_RUN.cast, null), tour: true });
 
   let owed: (() => void) | null = null;
-  let hidden = 0, hiddenAt: number | null = null, frame = 0, last = performance.now(), alive = true;
+  let hidden = 0, frame = 0, last = performance.now(), alive = true;
   const game = (wall: number) => wall - hidden;
 
   const stamp = (event: Event) => {
@@ -255,6 +256,14 @@ export function playBlast(canvas: HTMLCanvasElement, shell: BlastShell, stage: B
   const down = (event: PointerEvent) => {
     if (!event.isPrimary || event.button > 0) return;
     event.preventDefault();
+    const retry = scene.retryButton();
+    if (retry) {
+      const box = canvas.getBoundingClientRect(), x = event.clientX - box.left, y = event.clientY - box.top;
+      if (x >= retry.x && x <= retry.x + retry.w && y >= retry.y && y <= retry.y + retry.h) {
+        atlasLoader.retry();
+        return;
+      }
+    }
     canvas.setPointerCapture?.(event.pointerId);
     sound.wake();
     press(stamp(event));
@@ -267,14 +276,16 @@ export function playBlast(canvas: HTMLCanvasElement, shell: BlastShell, stage: B
     if (event.type === 'keyup') release(stamp(event));
     else if (!event.repeat) { sound.wake(); press(stamp(event)); }
   };
-  const visibility = () => {
-    const wall = performance.now();
-    sound.hush(document.hidden);
-    if (document.hidden) { hiddenAt = wall; cancelAnimationFrame(frame); return; }
-    if (hiddenAt !== null) hidden += wall - hiddenAt;
-    hiddenAt = null; last = wall;
-    cancelAnimationFrame(frame); frame = requestAnimationFrame(tick);
-  };
+  const visibility = watchVisibility({
+    onMute: muted => sound.hush(muted),
+    onHiddenChange: (isHidden, delta) => {
+      if (isHidden) { cancelAnimationFrame(frame); frame = 0; return; }
+      hidden += delta;
+      last = performance.now();
+      cancelAnimationFrame(frame);
+      if (alive) frame = requestAnimationFrame(tick);
+    },
+  });
   const resized = new ResizeObserver(fit);
   resized.observe(canvas);
   fit();
@@ -284,23 +295,28 @@ export function playBlast(canvas: HTMLCanvasElement, shell: BlastShell, stage: B
   window.addEventListener('keydown', key);
   window.addEventListener('pointerdown', anyPress);
   window.addEventListener('keyup', key);
-  document.addEventListener('visibilitychange', visibility);
   // The 3D street is its own download: the game plays on the 2D one until it arrives, and keeps it where there is no WebGL or the link says `&2d`.
-  // If the browser takes the 3D street's graphics away mid-run (a busy phone, a driver reset), the 2D street comes back for the rest of the visit.
-  let lost = false;
-  streetCanvas?.addEventListener('webglcontextlost', () => { lost = true; street?.dispose(); street = null; scene.bare = false; }, { once: true });
-
-  let graphics = storedGraphics(), opening = 0;
-  const flat = () => { opening++; street?.dispose(); street = null; scene.bare = false; };
-  const stand = () => {
-    if (!streetCanvas || lost || graphics === 'saver' || flatStreet()) return;
-    if (street) { street.hold(graphics === 'sharp'); return; }
-    const mine = ++opening;
-    void import('./street3d').then(({ Street3d }) => Street3d.open(streetCanvas, graphics === 'sharp')).then(made => { if (!alive || lost || mine !== opening || graphics === 'saver') { made.dispose(); return; } street = made; scene.bare = true; fit(); }).catch(error => console.warn(error));
-  };
-  stand();
-  loadAtlas().then(atlas => { scene.atlas = atlas; }, error => console.warn(error));
-  frame = requestAnimationFrame(tick);
+  // If the browser takes the 3D street's graphics away mid-run, it falls back to 2D and restores 3D on `webglcontextrestored` unless `saver` mode is chosen.
+  let graphics = storedGraphics();
+  const webgl = streetCanvas ? attachWebGLContext(streetCanvas, {
+    canOpen: () => graphics !== 'saver' && !flatStreet(),
+    open: async () => {
+      const { Street3d } = await import('./street3d');
+      return Street3d.open(streetCanvas, graphics === 'sharp');
+    },
+    onChange: made => {
+      street = made;
+      scene.bare = made !== null;
+      if (made) fit();
+    },
+    onError: error => console.warn(error),
+  }) : null;
+  const atlasLoader = createAssetLoader(() => loadAtlas(), {
+    onSuccess: atlas => { scene.atlas = atlas; },
+    onState: state => { scene.atlasStatus = state.status; },
+  });
+  atlasLoader.start();
+  if (!visibility.isHidden()) frame = requestAnimationFrame(tick);
 
   return {
 
@@ -335,20 +351,27 @@ export function playBlast(canvas: HTMLCanvasElement, shell: BlastShell, stage: B
     touring: () => tour.on,
     skipTour: endTour,
     pause: on => { paused = on; },
-    graphics: mode => { if (mode === graphics) return; graphics = mode; storeGraphics(mode); if (mode === 'saver') flat(); else stand(); },
+    graphics: mode => {
+      if (mode === graphics) return;
+      graphics = mode;
+      storeGraphics(mode);
+      if (mode === 'saver') webgl?.release();
+      else if (street) street.hold(mode === 'sharp');
+      else webgl?.open();
+    },
     foot: pixels => { scene.foot = pixels; },
     picture: kind => { try { return scene.picture(kind)?.toDataURL() ?? null; } catch { return null; } },
     recast: next => { scene.stage = next; },
     relabel: () => scene.relabel(),
     destroy: () => {
-      alive = false; cancelAnimationFrame(frame); resized.disconnect(); street?.dispose(); sound.close();
+      alive = false; cancelAnimationFrame(frame); frame = 0; resized.disconnect();
+      webgl?.dispose(); visibility.dispose(); atlasLoader.dispose(); sound.close();
       canvas.removeEventListener('pointerdown', down);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
       window.removeEventListener('keydown', key);
       window.removeEventListener('pointerdown', anyPress);
       window.removeEventListener('keyup', key);
-      document.removeEventListener('visibilitychange', visibility);
     },
   };
 }
