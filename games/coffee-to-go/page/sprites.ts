@@ -6,7 +6,9 @@ import { togoHost } from './host.ts';
 
 /** The looks a guest may have. */
 export type Look = Exclude<AtlasLook, 'dots'>;
-export type Pose = 'stand' | 'cheer' | 'hurt';
+/** The looks a resident behind the counter may have: any on the sheet. */
+export type CrewLook = AtlasLook;
+export type Pose = 'stand' | 'cheer' | 'hurt' | 'help' | 'splat';
 const frames = poses.frames as unknown as Record<string, [number, number, number, number]>, bodies = poses.bodies as Record<string, number>;
 
 let loading: Promise<HTMLImageElement> | null = null;

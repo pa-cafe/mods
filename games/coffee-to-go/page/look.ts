@@ -100,19 +100,24 @@ export function lightAt(weather: Weather, share: number): WeatherLook {
   };
 }
 
-export type Framing = 'window' | 'bench' | 'over';
+/** Where the barista has turned: to the window, or to the beans on the left or the milk on the right, behind them. */
+export type View = 'front' | 'left' | 'right';
+export type Framing = 'window' | 'bench' | 'over' | 'left' | 'right';
 /**
  * The camera looks out of the window until a cup is on the bench; then it tilts down onto the cup. It leans right over
  * an open cup when what matters is on top of it: a heart being poured (`leaning`) or already there, or the dripper.
+ * Turned to one side, it looks there whatever is on the bench.
  */
-export const framingOf = (cup: Cup | null, leaning = false): Framing =>
-  !cup ? 'window' : !cup.lid && (leaning || cup.art !== null || cup.dripper) ? 'over' : 'bench';
+export const framingOf = (cup: Cup | null, leaning = false, view: View = 'front'): Framing =>
+  view !== 'front' ? view : !cup ? 'window' : !cup.lid && (leaning || cup.art !== null || cup.dripper) ? 'over' : 'bench';
 
 /** Where the eye stands and what it looks at, in metres from the middle of the counter, with the narrowest view it may have across. */
 export const framings: Record<Framing, { eye: Vec; at: Vec; fov: number; across: number }> = {
   window: { eye: [0, 1.6, 1.0], at: [0, 1.5, -4], fov: 44, across: 58 },
   bench: { eye: [0, 1.46, 0.52], at: [0, 1.15, 0.03], fov: 36, across: 40 },
   over: { eye: [0, 1.66, 0.4], at: [0, 1.21, 0.03], fov: 36, across: 40 },
+  left: { eye: [0.35, 1.5, 0.6], at: [-1.45, 1.0, 2.55], fov: 58, across: 72 },
+  right: { eye: [-0.35, 1.5, 0.6], at: [1.45, 1.0, 2.55], fov: 58, across: 72 },
 };
 
 /** How the drink stands against the band it should stop in: short of it, in it, or past it. */

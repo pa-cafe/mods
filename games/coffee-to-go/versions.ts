@@ -6,6 +6,8 @@ import * as live from './log.ts';
 import { TOGO_VERSION } from './rules.ts';
 import * as v3 from './v3/log.ts';
 import { TOGO_VERSION as V3 } from './v3/rules.ts';
+import * as v4 from './v4/log.ts';
+import { TOGO_VERSION as V4 } from './v4/rules.ts';
 import type { UpgradeId } from './upgrades.ts';
 
 /** A whole game as the page wrote it down: its moves, in the log's letters. */
@@ -39,9 +41,9 @@ function version<M>(log: LogOf<M>): RulesVersion<TogoAnswer, TogoDetail> {
 }
 
 /** The file of each version's rules, under games/. */
-const togoRuleFiles = { [V3]: 'coffee-to-go/v3/rules.ts', [TOGO_VERSION]: 'coffee-to-go/rules.ts' } as const;
+const togoRuleFiles = { [V3]: 'coffee-to-go/v3/rules.ts', [V4]: 'coffee-to-go/v4/rules.ts', [TOGO_VERSION]: 'coffee-to-go/rules.ts' } as const;
 
-export const togoVersions: Readonly<Record<number, RulesVersion<TogoAnswer, TogoDetail>>> = { [V3]: version(v3), [TOGO_VERSION]: version(live) };
+export const togoVersions: Readonly<Record<number, RulesVersion<TogoAnswer, TogoDetail>>> = { [V3]: version(v3), [V4]: version(v4), [TOGO_VERSION]: version(live) };
 
 /**
  * How the cafe plays a season handed in again, through `rescore`. It is not the card's `play`: that says a resident can

@@ -95,6 +95,32 @@ const css = `
 .ctg-verdict:not([hidden]) ~ .ctg-foot { display:none; }
 .ctg-verdict[data-stars="3"] { background:#FFF3C9; }
 .ctg-verdict[hidden], .ctg-quiet[hidden], .ctg-more[hidden] { display:none; }
+/* The residents behind the counter, under the takings: what each keeps, how much is left, and a nap to wake. */
+.ctg-crew { position:absolute; right:8px; top:40px; z-index:3; display:flex; flex-direction:column; align-items:flex-end; gap:4px; pointer-events:none; }
+.ctg-crew-chip { pointer-events:auto; display:inline-flex; align-items:center; gap:4px; min-height:26px; padding:0 7px; border:2px solid var(--ink); border-radius:999px; background:rgba(255,248,231,.88); font-size:12px; font-weight:800; }
+.ctg-crew-chip:disabled { cursor:default; opacity:1; }
+.ctg-crew-chip i { font-style:normal; }
+.ctg-crew-bar { width:34px; height:8px; border:1.5px solid var(--ink); border-radius:99px; background:linear-gradient(90deg, #2FA36B calc(var(--ratio,1) * 100%), #fff 0); }
+.ctg-crew-chip[data-empty] .ctg-crew-bar { background:#fff; }
+.ctg-crew-chip[data-empty] { background:#FFE1D6; }
+.ctg-crew-chip[data-doing="napping"] { background:var(--gold); box-shadow:0 2px 0 var(--ink); animation:ctg-nap 1.2s ease-in-out infinite; }
+.ctg-crew-chip[data-doing="napping"]:active { transform:translateY(2px); box-shadow:none; }
+@keyframes ctg-nap { 50% { transform:rotate(-3deg) scale(1.05); } }
+/* Turning round: an arrow on either side of the window. */
+.ctg-turn { position:absolute; top:46%; z-index:3; min-width:44px; min-height:40px; padding:0 8px; border:2.5px solid var(--ink); border-radius:999px; background:rgba(255,248,231,.9); font-size:14px; font-weight:900; box-shadow:0 2px 0 var(--ink); }
+.ctg-turn:active { transform:translateY(2px); box-shadow:none; }
+.ctg-turn-left { left:8px; } .ctg-turn-right { right:8px; }
+.ctg-turn[hidden] { display:none; }
+.ctg[data-view="left"] .ctg-turn-right, .ctg[data-view="right"] .ctg-turn-left { background:var(--gold); }
+/* The squeaky hammer, near the guest at the window. It shakes when the guest there is a pest. */
+.ctg-bonk { position:absolute; left:8px; top:72px; z-index:3; display:inline-flex; align-items:center; gap:4px; min-height:40px; padding:0 12px 0 8px; border:2.5px solid var(--ink); border-radius:999px; background:#FFD1DC; font-weight:900; box-shadow:0 3px 0 var(--ink); }
+.ctg-bonk i { font-style:normal; font-size:20px; display:inline-block; transform-origin:70% 80%; }
+.ctg-bonk:active { transform:translateY(2px); box-shadow:0 1px 0 var(--ink); }
+.ctg-bonk:active i { transform:rotate(-40deg); }
+.ctg-bonk[hidden] { display:none; }
+.ctg-bonk[data-pest] { background:var(--pink); color:#fff; animation:ctg-shake .9s ease-in-out infinite; }
+@keyframes ctg-shake { 0%,60%,100% { transform:rotate(0); } 70% { transform:rotate(-6deg); } 80% { transform:rotate(6deg); } 90% { transform:rotate(-3deg); } }
+.ctg-bubble.ctg-pest { border-color:var(--red); }
 /* The hint's line stays reserved so the street above it does not jump when the hint comes and goes. */
 .ctg-hint[hidden] { display:none; }
 .ctg-stars { font-size:20px; line-height:1; letter-spacing:2px; color:var(--gold); text-shadow:-1px 0 var(--ink), 1px 0 var(--ink), 0 -1px var(--ink), 0 1px var(--ink); }
@@ -249,16 +275,36 @@ ${iconRules}
   .ctg-foot { display:none; }
   .ctg-verdict { left:6px; right:6px; bottom:6px; }
   .ctg-day-word { display:none; }
+  .ctg-crew-chip span { display:none; }
+  .ctg-turn { min-width:38px; min-height:36px; padding:0 6px; font-size:12px; }
   .ctg-hud { gap:5px; }
 }
 @media (max-width:380px) {
   .ctg-hud, .ctg-hud-left, .ctg-hud-right { gap:3px; }
   .ctg-hud .ctg-chip { padding:0 5px; }
 }
-@media (min-width:860px) {
-  .ctg { grid-template-columns:minmax(0,1.3fr) minmax(340px,430px); grid-template-rows:minmax(0,1fr); column-gap:14px; align-items:stretch; }
-  .ctg-bench { align-self:center; }
-}
+
+/* The HUD: the picture takes the whole game and the bench floats over its bottom edge, showing only what can be pressed
+   now. A group with nothing to press is gone, and the big hand-over button comes up only once the cup can go out.
+   The page keeps --dock at the dock's height, so what is said over the picture sits just above it. */
+.ctg { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); }
+.ctg-window { grid-area:1 / 1; }
+.ctg-bench { grid-area:1 / 1; align-self:end; z-index:4; margin:0 6px 6px; padding:0; border:0; background:none; pointer-events:none; }
+.ctg-make { display:flex; flex-wrap:wrap; justify-content:center; align-items:flex-end; gap:6px; }
+.ctg-make .ctg-row { pointer-events:auto; display:flex; flex-wrap:wrap; justify-content:center; gap:5px; max-width:100%; padding:5px; border:2.5px solid var(--ink); border-radius:16px; background:rgba(255,248,231,.8); -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px); box-shadow:0 3px 0 rgba(38,63,53,.35); animation:ctg-pop .2s ease-out; }
+.ctg-make .ctg-btn { flex:0 1 auto; min-width:66px; }
+.ctg-make .ctg-btn:disabled { display:none; }
+.ctg-make .ctg-row:not(:has(> .ctg-btn:not([hidden]):not(:disabled))) { display:none; }
+.ctg-make .ctg-hand { pointer-events:auto; flex:0 0 min(300px, 100%); border-radius:999px; background:linear-gradient(180deg, #FF86A8, var(--pink)); color:#fff; text-shadow:0 1px 0 var(--ink); animation:ctg-pop .25s ease-out; }
+.ctg-make .ctg-hand:disabled { display:none; }
+.ctg-till { pointer-events:auto; width:min(440px, 100%); margin:0 auto; padding:8px; border:3px solid var(--ink); border-radius:18px; background:var(--cream); box-shadow:0 4px 0 var(--ink); animation:ctg-pop .2s ease-out; }
+.ctg-foot, .ctg-verdict { bottom:calc(var(--dock, 0px) + 12px); transition:bottom .15s; }
+/* First-day guide: a finger over the button to press next. */
+.ctg-finger { position:absolute; left:0; top:0; z-index:7; font-size:30px; line-height:1; pointer-events:none; filter:drop-shadow(0 2px 0 rgba(38,63,53,.5)); transform:translate(-50%,-100%); }
+.ctg-finger > i { display:block; font-style:normal; animation:ctg-point .8s ease-in-out infinite alternate; }
+.ctg-finger[hidden] { display:none; }
+@keyframes ctg-point { from { transform:translateY(-8px); } to { transform:translateY(0); } }
+@media (max-width:520px) { .ctg-make .ctg-btn { min-width:58px; min-height:40px; } .ctg-bench { margin:0 4px 4px; } }
 @media (prefers-reduced-motion:reduce) {
   .ctg *, .ctg *::before, .ctg *::after { animation:none !important; transition:none !important; }
   .ctg .ctg-btn[data-cue], .ctg .ctg-hand[data-cue] { box-shadow:0 3px 0 var(--ink), 0 0 0 3px rgb(var(--cue)), 0 0 10px 4px rgba(var(--cue),.7); }

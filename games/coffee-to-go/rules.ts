@@ -8,7 +8,7 @@ import { guestIds, guests, type GuestId } from './guests.ts';
 import type { Mark, Temp } from './types.ts';
 import { upgradeIds, upgrades, type UpgradeId } from './upgrades.ts';
 
-export const TOGO_VERSION = 4;
+export const TOGO_VERSION = 5;
 
 export const togoTuning = {
   /** Steps a second. The clock is kept in whole steps. */
@@ -59,6 +59,14 @@ export const togoTuning = {
   calm: 25,
   /** Seconds the window stays open after last call. At closing, everyone still waiting behind the window goes home. */
   grace: 35,
+  /** From this day on `pest` of the guests are pests: they want it now, and stand only `pestPatience` of their patience before waiting counts against them. */
+  pestFrom: 2, pest: 0.18, pestPatience: 0.5,
+  /** What the bench holds when it is full: shots of beans, and hundredths of a cup of milk. Below `beansLow` and `milkLow` the resident who keeps it goes to fetch more. */
+  beans: 12, beansLow: 3, milk: 320, milkLow: 90,
+  /** Steps a resident takes to fetch more. */
+  fetch: 60,
+  /** From this day on each resident naps `naps` times a day (one more from `napsMoreFrom`), somewhere between these shares of the day, and wakes by themselves after `napMax` steps. */
+  napFrom: 2, naps: 1, napsMoreFrom: 4, napWindow: [0.15, 0.75], napMax: 300,
 } as const;
 const T = togoTuning;
 
@@ -129,10 +137,12 @@ export function judge(order: Order, cup: Cup, patience: number, waited: number, 
  * One guest of a day's plan: who, the cups they ask for, when in steps they come up the street, and the cash they pay
  * with (0 is a card).
  */
-export type Arrival = { guest: GuestId; orders: readonly Order[]; at: number; cash: number; rush: boolean };
-/** How long this guest will stand at the window before waiting counts against their cups: longer for more cups, and under an awning. */
-export const patienceOf = (arrival: Arrival, owned: readonly UpgradeId[] = []) =>
-  guests[arrival.guest].patience * (1 + T.more * (arrival.orders.length - 1)) * (owned.includes('awning') ? upgrades.awning.patience : 1);
+export type Arrival = { guest: GuestId; orders: readonly Order[]; at: number; cash: number; rush: boolean;
+  /** A pest wants it now and has half the patience. A bonk on the head calms them, and they tip nothing. */
+  pest: boolean };
+/** How long this guest will stand at the window before waiting counts against their cups: longer for more cups, and under an awning; a pest half as long, until bonked. */
+export const patienceOf = (arrival: Arrival, owned: readonly UpgradeId[] = [], bonked = false) =>
+  guests[arrival.guest].patience * (1 + T.more * (arrival.orders.length - 1)) * (owned.includes('awning') ? upgrades.awning.patience : 1) * (arrival.pest && !bonked ? T.pestPatience : 1);
 /** How far either side of the line still counts as filled to it, with what the kiosk owns. */
 export const bandOf = (owned: readonly UpgradeId[]) => T.band + (owned.includes('guide') ? upgrades.guide.band : 0);
 /** How many perfect cups in a row set off a fever. */
@@ -140,18 +150,40 @@ export const feverOf = (owned: readonly UpgradeId[]) => T.feverAt - (owned.inclu
 /** The step the window shuts at: some time after the last guest of the day sets out. */
 export const closesAt = (plan: readonly Arrival[]) => (plan[plan.length - 1]?.at ?? 0) + T.grace * T.hz;
 
-/**
- * Who comes on `day` to a kiosk with `tools` tools, for the game of `seed`. The first guest of the first day asks for
- * the plainest cup there is; on later days the first asks for the newest thing on the menu.
- */
-export function planDay(seed: number, day: number, toolCount: number): readonly Arrival[] {
-  let state = (seed ^ Math.imul(day, 0x9E3779B1)) | 0;
-  const roll = () => {
+/** A stream of numbers from 0 up to 1, the same for the same start. */
+function rolls(start: number) {
+  let state = start;
+  return () => {
     state = (state + 0x6D2B79F5) | 0;
     let mixed = Math.imul(state ^ (state >>> 15), state | 1);
     mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
     return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** What a resident behind the counter is doing: ready, fetching what they keep for `left` more steps, or napping for at most `left` more. */
+export type Hand = { job: 'beans' | 'milk'; doing: 'ready' | 'fetching' | 'napping'; left: number };
+/** When, in steps after opening, resident `who` nods off. */
+export type Nap = { who: number; at: number };
+export type Stock = { beans: number; milk: number };
+const crewAtOpening: readonly Hand[] = [{ job: 'beans', doing: 'ready', left: 0 }, { job: 'milk', doing: 'ready', left: 0 }];
+const fullStock: Stock = { beans: T.beans, milk: T.milk };
+/** When each resident naps on `day`, drawn from the seed, in the order they come. */
+export function napsOf(seed: number, day: number, shuts: number): readonly Nap[] {
+  if (day < T.napFrom) return [];
+  const roll = rolls((seed ^ Math.imul(day, 0xC2B2AE35)) | 0), count = T.naps + (day >= T.napsMoreFrom ? 1 : 0), [from, to] = T.napWindow, naps: Nap[] = [];
+  for (let who = 0; who < crewAtOpening.length; who++) for (let at = 0; at < count; at++) naps.push({ who, at: Math.max(1, Math.floor((from + roll() * (to - from)) * shuts)) });
+  return naps.sort((a, b) => a.at - b.at || a.who - b.who);
+}
+
+/**
+ * Who comes on `day` to a kiosk with `tools` tools, for the game of `seed`. The first guest of the first day asks for
+ * the plainest cup there is; on later days the first asks for the newest thing on the menu.
+ */
+export function planDay(seed: number, day: number, toolCount: number): readonly Arrival[] {
+  const roll = rolls((seed ^ Math.imul(day, 0x9E3779B1)) | 0);
+  // Who is a pest comes from a stream of its own, so the rest of the day is drawn as it was before there were pests.
+  const temper = rolls((seed ^ Math.imul(day, 0x85EBCA6B)) | 0);
   const pick = <Item>(from: readonly Item[]) => from[Math.floor(roll() * from.length)];
   const { guests: count, hot } = dayAt(day), menu = menuOf(toolCount), plan: Arrival[] = [];
   let at = 3, last: GuestId | null = null;
@@ -171,7 +203,7 @@ export function planDay(seed: number, day: number, toolCount: number): readonly 
     }
     const price = orders.reduce((sum, order) => sum + drinkOf(order.drink).price, 0), note = Math.ceil((price + 1) / 100) * 100;
     const cash = plain || paid < 0.35 ? 0 : paid < 0.5 ? price : paid < 0.9 ? note : note + 100;
-    plan.push({ guest, orders, at: at * T.hz, cash, rush: rushing(index) });
+    plan.push({ guest, orders, at: at * T.hz, cash, rush: rushing(index), pest: index > 0 && day >= T.pestFrom && temper() < T.pest });
     last = guest;
     // In the rush the next guest is close behind, and after it the street is quiet for a while.
     at += Math.round((T.gap + Math.floor(roll() * T.spread)) * (rushing(index + 1) ? T.rushGap : 1)) + (cups - 1) * T.extra + (rushing(index) && !rushing(index + 1) ? T.calm : 0);
@@ -187,10 +219,13 @@ export type Guest = {
   index: number;
   /** Steps at the front of the line. Negative while they step up to the window. */
   waited: number;
+  /** Has been bonked on the head: a pest who has calmed down. */
+  bonked: boolean;
 };
 /** One guest who has come and gone. `cup` is null for a guest who gave up waiting and left with nothing. `paid` is what went into the till. */
 export type Served = { day: number; guest: GuestId; order: Order; cup: Cup | null; waited: number; verdict: Verdict; paid: number };
 const WALKED: Verdict = { misses: ['wait'], stars: 0, tip: 0, art: false, streak: 0 };
+const BONKED: Verdict = { misses: ['bonk'], stars: 0, tip: 0, art: false, streak: 0 };
 /**
  * What rides through every stage of the game: the till, how many tools the kiosk has, perfect cups in a row, days that
  * made their goal, and the upgrades bought. `till` is all that was ever taken in; `spent` is what the upgrades cost, so
@@ -227,6 +262,10 @@ export type Shift =
     paying: Paying | null;
     /** Steps left of a fever, 0 when there is none. */
     fever: number;
+    /** What is left on the bench to make cups with, the residents who keep it, and when they nap today. */
+    stock: Stock;
+    crew: readonly Hand[];
+    naps: readonly Nap[];
   }
   /** `won` is the tool the day's takings have earned, if they made the goal and there is one left to earn. */
   | { stage: 'closing'; day: number; book: Book; goal: number; sales: number; won: ToolId | null }
@@ -277,7 +316,11 @@ export type Move =
   | { action: 'tick'; steps: number }
   /** While the window is shut for the day: buys an upgrade with what is in the till. */
   | { action: 'buy'; upgrade: UpgradeId }
-  | { action: 'next' };
+  | { action: 'next' }
+  /** A squeaky hammer on the head of the guest at the window. A pest calms down and waits again from the start, but tips nothing; anyone else walks off. */
+  | { action: 'bonk' }
+  /** Wakes resident `who` from a nap. */
+  | { action: 'nudge'; who: number };
 
 const opening = (day: number, book: Book): Shift => { const plan = planDay(book.seed, day, book.tools); return { stage: 'opening', day, book, plan, goal: goalOf(plan, day) }; };
 /** A new game. The page draws `seed`; the same seed gives the same guests asking for the same cups. */
@@ -363,12 +406,14 @@ function tick(shift: Serving, steps: number): Shift {
     let { clock, arrived, line } = now;
     clock++;
     if (now.fever) now = { ...now, fever: now.fever - 1 };
-    for (; arrived < now.plan.length && now.plan[arrived].at <= clock; arrived++) line = [...line, { index: arrived, waited: -T.walk }];
+    // The residents behind the counter keep their own time, whatever happens at the window this step.
+    now = staff({ ...now, clock });
+    for (; arrived < now.plan.length && now.plan[arrived].at <= clock; arrived++) line = [...line, { index: arrived, waited: -T.walk, bonked: false }];
     // A guest who is paying has their cups, and waits for nothing.
     if (line.length && !now.paying) {
       const front = { ...line[0], waited: line[0].waited + 1 }, arrival = now.plan[front.index];
       line = [front, ...line.slice(1)];
-      if (front.waited > patienceOf(arrival, now.book.owned) * T.leave * T.hz) {
+      if (front.waited > patienceOf(arrival, now.book.owned, front.bonked) * T.leave * T.hz) {
         const lost = arrival.orders.map((order): Served => ({ day: now.day, guest: arrival.guest, order, cup: null, waited: front.waited / T.hz, verdict: WALKED, paid: 0 }));
         const gone = leave({ ...now, line }, lost, clock, arrived);
         if (gone.stage !== 'serving') return gone;
@@ -383,11 +428,60 @@ function tick(shift: Serving, steps: number): Shift {
   return now;
 }
 
+/** The residents behind the counter, one step on: one nods off on time, a nap or a fetch runs down, and a ready one fetches what has run low. */
+function staff(shift: Serving): Serving {
+  let { stock } = shift, changed = false;
+  const crew = shift.crew.map((hand, who): Hand => {
+    let next = hand;
+    if (shift.naps.some(nap => nap.who === who && nap.at === shift.clock)) next = { ...next, doing: 'napping', left: T.napMax };
+    else if (next.doing !== 'ready') {
+      next = { ...next, left: next.left - 1 };
+      if (next.left <= 0) {
+        if (next.doing === 'fetching') stock = { ...stock, [next.job]: fullStock[next.job] };
+        next = { ...next, doing: 'ready', left: 0 };
+      }
+    }
+    if (next.doing === 'ready' && stock[next.job] < (next.job === 'beans' ? T.beansLow : T.milkLow) && stock[next.job] < fullStock[next.job]) next = { ...next, doing: 'fetching', left: T.fetch };
+    if (next !== hand) changed = true;
+    return next;
+  });
+  return changed || stock !== shift.stock ? { ...shift, crew, stock } : shift;
+}
+
+/** A bonk on the head of the guest at the window: a pest calms down and starts waiting again, anyone else walks off with nothing. */
+function bonk(shift: Serving): Shift {
+  const front = shift.line[0];
+  if (shift.paying || !front || front.waited < 0) return shift;
+  const arrival = shift.plan[front.index];
+  if (arrival.pest && !front.bonked) return { ...shift, line: [{ ...front, waited: 0, bonked: true }, ...shift.line.slice(1)] };
+  const lost = arrival.orders.map((order): Served => ({ day: shift.day, guest: arrival.guest, order, cup: null, waited: Math.max(0, front.waited) / T.hz, verdict: BONKED, paid: 0 }));
+  return leave(shift, lost);
+}
+
+/** Resident `who` wakes from a nap, and fetches what has run low on the next step. */
+function nudge(shift: Serving, who: number): Shift {
+  const hand = shift.crew[who];
+  if (!Number.isInteger(who) || !hand || hand.doing !== 'napping') return shift;
+  return { ...shift, crew: shift.crew.map((each, at) => at === who ? { ...each, doing: 'ready', left: 0 } : each) };
+}
+
+/** The bench's own moves, with what is left on it: a shot takes a shot of beans, and milk pours only while there is milk. */
+function make(shift: Serving, move: Move): Shift {
+  const { stock } = shift;
+  if (move.action === 'shot' && stock.beans < 1) return shift;
+  const pour = move.action === 'pour' && move.liquid === 'milk' ? (stock.milk < 1 ? null : { ...move, amount: Math.min(move.amount, stock.milk) }) : move;
+  if (!pour) return shift;
+  const before = shift.cup, cup = bench(before, pour, shift.book.tools);
+  if (cup === before) return shift;
+  const used = { beans: cup && before ? cup.shots - before.shots : 0, milk: cup && before ? cup.poured.milk - before.poured.milk : 0 };
+  return { ...shift, cup, stock: used.beans || used.milk ? { beans: stock.beans - used.beans, milk: stock.milk - used.milk } : stock };
+}
+
 /** The guest at the window takes everything made for them: each cup is judged, and they pay. */
 function settle(shift: Serving): Shift {
-  const front = shift.line[0], arrival = shift.plan[front.index], waited = front.waited / T.hz, { owned } = shift.book, patience = patienceOf(arrival, owned);
-  // A fever doubles the tip, and the neon sign adds to it.
-  const boost = (shift.fever ? T.feverTip : 1) * (owned.includes('neon') ? upgrades.neon.tip : 1);
+  const front = shift.line[0], arrival = shift.plan[front.index], waited = front.waited / T.hz, { owned } = shift.book, patience = patienceOf(arrival, owned, front.bonked);
+  // A fever doubles the tip, and the neon sign adds to it. A pest who had to be bonked tips nothing at all.
+  const boost = front.bonked ? 0 : (shift.fever ? T.feverTip : 1) * (owned.includes('neon') ? upgrades.neon.tip : 1);
   let streak = shift.book.streak;
   const served = (shift.trays[front.index] ?? []).map(({ order, cup }): Served => {
     const judged = judge(order, cup, patience, waited, streak, bandOf(owned)), verdict = boost === 1 ? judged : { ...judged, tip: Math.round(judged.tip * boost) };
@@ -432,7 +526,10 @@ function pay(shift: Serving, move: Move): Shift {
 /** One move of the shift. A move that cannot be made now returns the very shift it was given. */
 export function stepTogo(shift: Shift, move: Move): Shift {
   switch (shift.stage) {
-    case 'opening': return move.action === 'open' ? { stage: 'serving', day: shift.day, book: shift.book, plan: shift.plan, goal: shift.goal, clock: 0, arrived: 0, line: [], cup: null, trays: {}, paying: null, fever: 0 } : shift;
+    case 'opening': return move.action === 'open' ? {
+      stage: 'serving', day: shift.day, book: shift.book, plan: shift.plan, goal: shift.goal, clock: 0, arrived: 0, line: [], cup: null, trays: {}, paying: null, fever: 0,
+      stock: fullStock, crew: crewAtOpening, naps: napsOf(shift.book.seed, shift.day, closesAt(shift.plan)),
+    } : shift;
     case 'closing': {
       if (move.action === 'buy') {
         const { upgrade } = move, { book } = shift;
@@ -448,9 +545,11 @@ export function stepTogo(shift: Shift, move: Move): Shift {
     case 'serving':
       if (move.action === 'tick') return tick(shift, move.steps);
       if (move.action === 'hand') return hand(shift);
+      if (move.action === 'nudge') return nudge(shift, move.who);
+      if (move.action === 'bonk') return bonk(shift);
       if (move.action === 'coin' || move.action === 'clear' || move.action === 'change' || move.action === 'take') return pay(shift, move);
       // The hands are on the till while a guest pays.
       if (shift.paying) return shift;
-      { const cup = bench(shift.cup, move, shift.book.tools); return cup === shift.cup ? shift : { ...shift, cup }; }
+      return make(shift, move);
   }
 }

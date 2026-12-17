@@ -1,6 +1,6 @@
 // The game's sounds, each made with Web Audio from an oscillator or a little noise, so there is no file to fetch. No
 // AudioContext is made until the player's first press, as browsers ask. Where there is no Web Audio the game is silent.
-export type Cue = 'cup' | 'ice' | 'shot' | 'pump' | 'lid' | 'toss' | 'coin' | 'paid' | 'good' | 'fine' | 'bad' | 'art' | 'goal';
+export type Cue = 'cup' | 'ice' | 'shot' | 'pump' | 'lid' | 'toss' | 'coin' | 'paid' | 'good' | 'fine' | 'bad' | 'art' | 'goal' | 'bonk';
 
 const KEY = 'coffee-to-go-sound';
 export function soundOn() { try { return localStorage.getItem(KEY) !== 'off'; } catch { return true; } }
@@ -22,6 +22,8 @@ const cues: Record<Cue, { tones?: readonly Tone[]; noise?: { at: number; ms: num
   fine: { tones: [{ at: 0, from: 660, ms: 110 }, { at: 110, from: 784, ms: 220 }] },
   bad: { tones: [{ at: 0, from: 220, to: 150, ms: 320, type: 'sawtooth', gain: 0.05 }] },
   art: { tones: [{ at: 0, from: 880, to: 1320, ms: 260, type: 'sine' }] },
+  // A squeaky toy hammer: a quick rising squeak and a soft thud.
+  bonk: { tones: [{ at: 0, from: 900, to: 1900, ms: 90, type: 'square', gain: 0.04 }, { at: 80, from: 1700, to: 1100, ms: 110, type: 'triangle', gain: 0.05 }, { at: 20, from: 140, to: 70, ms: 120, type: 'sine', gain: 0.1 }] },
   goal: { tones: [0, 120, 240, 360].map((at, index) => ({ at, from: [523, 659, 784, 1047][index], ms: index === 3 ? 500 : 130 })) },
 };
 

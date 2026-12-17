@@ -5,10 +5,15 @@ import type { Weather } from '../days.ts';
 import type { LiquidId } from '../drinks.ts';
 import type { Cup } from '../rules.ts';
 import type { UpgradeId } from '../upgrades.ts';
-import type { Look } from './sprites.ts';
+import type { View } from './look.ts';
+import type { CrewLook, Look } from './sprites.ts';
 
 /** Someone in the line: who, the number they have come to pick up (0 for a guest who orders at the window), and whether they have waited past their patience. */
-export type Queued = { key: string; look: Look; late: boolean };
+export type Queued = { key: string; look: Look; late: boolean;
+  /** A pest who has not been bonked yet, and one who has and is seeing stars. */
+  pest: boolean; dazed: boolean };
+/** A resident behind the counter: who, and what they are doing. */
+export type Worker = { look: CrewLook; doing: 'ready' | 'fetching' | 'napping' };
 /** Where something on the picture is on the canvas, in CSS pixels, and whether it can be seen. */
 export type Spot = { x: number; y: number; on: boolean };
 
@@ -29,6 +34,12 @@ export interface Picture {
   kept(cup: Cup): void;
   /** How many cups wait in the carrier at the side of the bench. */
   shelf(carried: number): void;
+  /** Where the barista looks: out of the window, or turned to the beans on the left or the milk on the right. */
+  turn(view: View): void;
+  /** The residents behind the counter, beans first, and how full what they keep is, as shares of full. */
+  crew(workers: readonly Worker[], stock: { beans: number; milk: number }): void;
+  /** The squeaky hammer comes down on the head of the guest `key`. */
+  bonk(key: string): void;
   /** Set from the user's choice of calm: the camera cuts instead of easing, and nothing sways, flickers or falls. */
   calm: boolean;
   /** Above the front guest's head once they stand at the window, and above the head of the guest who has just left. Updated by `draw`. */
