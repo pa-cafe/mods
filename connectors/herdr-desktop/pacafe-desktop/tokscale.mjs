@@ -228,11 +228,10 @@ export async function syncTokscale(origin, { mode = 'preview', paired, env = pro
     const original = settings?.scanner;
     const saved = readSource();
     const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const zone = saved?.zone ?? original?.bucketTimezone ?? (!legacy ? local : null);
+    const zone = saved?.zone ?? original?.bucketTimezone ?? legacy?.pacafeTimezone ?? (!legacy ? local : null);
     const device = stableDevice(saved ?? legacy, env.TOKSCALE_DEVICE_ID);
-    const scheduled = async () => (await configuration(join(config, 'settings.json'), 128 * 1024))?.autosubmit?.enabled === true;
-    if (uploading && await scheduled()) return fail('autosubmit');
     if (uploading && ((legacy || saved || env.TOKSCALE_DEVICE_ID) && !device || saved && legacy && saved.id !== legacy.id)) return fail('no-device');
+    if (uploading && original?.bucketTimezone && original.bucketTimezone !== zone) return fail('no-timezone');
     if (uploading && !zone) return fail('no-timezone');
     if (zone) new Intl.DateTimeFormat('en', { timeZone: zone });
     const source = { id: device?.id ?? (uploading ? randomUUID() : 'preview-only'), zone };
@@ -245,6 +244,15 @@ export async function syncTokscale(origin, { mode = 'preview', paired, env = pro
       const response = await call('check', { method: 'GET' });
       const proof = response.ok ? await response.json() : null;
       if (!proof?.houseMatched || proof.version !== 1 || !permitted()) return fail('house-not-verified');
+      if (!legacy) {
+        await mkdir(config, { recursive: true, mode: 0o700 });
+        try {
+          await writeFile(join(config, 'device.json'), JSON.stringify({ id: source.id, createdAt: new Date(now()).toISOString(), pacafeTimezone: zone }), { flag: 'wx', mode: 0o600 });
+        } catch (error) {
+          if (error.code === 'EEXIST') return fail('busy');
+          throw error;
+        }
+      }
       if (!saved) saveSource(source);
       if (mode === 'enable' || mode === 'quota-on') {
         if (prior.revision !== readSharing().revision) return fail('off');
@@ -257,7 +265,6 @@ export async function syncTokscale(origin, { mode = 'preview', paired, env = pro
     const send = async (path, data, limit) => {
       const body = JSON.stringify(data);
       if (Buffer.byteLength(body) > limit) return 'too-large';
-      if (await scheduled()) return 'autosubmit';
       if (!allowed(path === 'quota')) return 'disconnected';
       try {
         const response = await call(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
