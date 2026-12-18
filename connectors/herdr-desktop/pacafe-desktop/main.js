@@ -37,7 +37,6 @@ const mod = 'pacafe-desktop';
 const badge = `mods/${mod}/pa-cafe-badge.svg`;
 const usageMessages = {
   sent: '已上傳', preview: '僅在本機預覽', off: '未開啟', unchanged: '未變更', partial: '部分資料未採用',
-  autosubmit: '請先在本機執行 tokscale autosubmit disable，保留原有裝置與時區，再開啟同步',
   'no-device': '裝置識別有衝突，請先確認原有裝置設定',
   'no-timezone': '找不到原有統計時區，請先恢復舊版 Tokscale 的報表時區',
   provisional: '依本機時區暫估，未傳送', 'no-observation': '還沒有新的額度讀數',

@@ -93,7 +93,10 @@ test('a new install persists one source without any Tokscale profile or account'
   const id = JSON.parse(f.calls[1].init.body).device.id;
   assert.match(id, /^[a-f0-9-]{36}$/);
   assert.equal(JSON.parse(f.calls[3].init.body).device.id, id);
-  assert.ok(f.opts.readSource().zone);
+  const device = JSON.parse(await readFile(join(f.config, 'device.json'), 'utf8'));
+  assert.equal(device.id, id);
+  assert.equal(device.pacafeTimezone, f.opts.readSource().zone);
+  assert.ok(Date.parse(device.createdAt));
 });
 
 test('only fresh quota with independent consent is sent, sanitized and revocable', async t => {
@@ -145,16 +148,30 @@ test('no uploads to another origin, legacy host, mismatched house or after revoc
   assert.equal(f.calls.length, 2);
 });
 
-test('legacy conflicts, missing timezone, concurrent upload and autosubmit leave history untouched', async t => {
+test('legacy conflicts, missing timezone, concurrent upload leave history untouched', async t => {
   const f = await fixture(t);
   f.semaphore.locked = true;
   assert.equal((await f.run('upload')).history, 'busy');
   f.semaphore.locked = false;
-  await f.save('settings.json', { autosubmit: { enabled: true } });
-  assert.equal((await f.run('upload')).history, 'autosubmit');
   await f.save('settings.json', {});
   assert.equal((await f.run('upload')).history, 'no-timezone');
   f.opts.saveSource({ id: 'different', zone: 'UTC' });
   assert.equal((await f.run('upload')).history, 'no-device');
   assert.deepEqual(f.calls, []);
+});
+
+test('Tokscale, the desktop companion and Herdr share an identity with autosubmit still active', async t => {
+  const f = await fixture(t);
+  const settings = { scanner: { bucketTimezone: 'Asia/Taipei' }, autosubmit: { enabled: true } };
+  await f.save('settings.json', settings);
+  for (const mode of ['upload', 'enable', 'auto']) {
+    assert.equal((await f.run(mode)).history, 'sent');
+    assert.equal(JSON.parse(f.calls.at(-1).init.body).device.id, 'existing_device');
+  }
+  assert.deepEqual(JSON.parse(await readFile(join(f.config, 'settings.json'), 'utf8')), settings);
+  const fresh = await fixture(t);
+  await fresh.save('settings.json', {});
+  await fresh.save('device.json', { id: 'pet', createdAt: new Date().toISOString(), pacafeTimezone: 'Asia/Taipei' });
+  assert.equal((await fresh.run('enable')).history, 'sent');
+  assert.equal(JSON.parse(fresh.calls.at(-1).init.body).device.id, 'pet');
 });
