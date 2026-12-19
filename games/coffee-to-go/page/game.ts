@@ -16,6 +16,7 @@ import { cupLook, type CupLook, type View } from './look.ts';
 import type { Picture, Queued, Spot, Worker } from './picture.ts';
 import { chooseSound, openSound, soundOn, type Cue } from './sound.ts';
 import { assistOn, chooseAssist } from './assist.ts';
+import { loadAtlas, poseBox } from './sprites.ts';
 import { installStyle } from './style.ts';
 import { ticketOf, type Step } from './ticket.ts';
 import { buildUi, cupNote, dayOf, flyCoins, hideBanner, hideScrim, markText, orderSays, paySays, setHud, setLabels, setAssist, setCue, setMeter, setNotice, setSound, setTicket, setTill, setCrew, setTurn, showBanner, showCard, showRecipes, showVerdict, syncBench, weatherGlyph, type Card, type CrewChip, type Ui } from './ui.ts';
@@ -128,7 +129,9 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   const clockNow = () => visibility.gameTime(performance.now());
   let noticeKind: 'none' | 'lost' | 'unavailable' | 'loading' | 'asset-error' = 'none';
   let noticeCanRetry = false;
+  const flat = () => picture === blank && noticeKind !== 'none';
   const syncNotice = () => {
+    ui.frame.toggleAttribute('data-flat', flat());
     if (noticeKind === 'none') { setNotice(ui, null); return; }
     const key: TextKey = noticeKind === 'lost' ? '3D view paused. Restoring…'
       : noticeKind === 'unavailable' ? '3D view unavailable.'
@@ -510,7 +513,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
         ui.ring.style.setProperty('--tone', late || ratio <= 0.25 ? '#E0572F' : ratio > 0.5 ? '#2FA36B' : '#FFC83D');
         ui.bubble.classList.toggle('late', late);
       }
-      const spot = picture.heads.front, waiting = !spot.on && !live.cup && now - speech.since < SPEECH_WAIT;
+      const spot = picture.heads.front, waiting = picture !== blank && !spot.on && !live.cup && now - speech.since < SPEECH_WAIT;
       pin(bubble, waiting ? '' : spot.on ? 'above' : 'docked', spot);
     } else { pin(bubble, '', picture.heads.front); speech.key = ''; }
     const gone = picture.heads.leaving;
@@ -560,6 +563,22 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   /** The chip of a resident who is napping, to be pressed. */
   function napper(): HTMLButtonElement | null { const at = serving()?.crew.findIndex(hand => hand.doing === 'napping') ?? -1; return at >= 0 ? ui.crew[at] : null; }
 
+  let portraitLook: AtlasLook | undefined;
+  async function showPortrait(look: AtlasLook | undefined) {
+    portraitLook = look;
+    ui.portrait.hidden = true;
+    if (!look) return;
+    const atlas = await loadAtlas().catch(() => null);
+    if (!atlas || disposed || portraitLook !== look) return;
+    const { x, y, width, height } = poseBox(look, 'stand');
+    const ctx = ui.portrait.getContext('2d');
+    if (!ctx) return;
+    ui.portrait.width = width;
+    ui.portrait.height = height;
+    ctx.drawImage(atlas, x, y, width, height, 0, 0, width, height);
+    ui.portrait.hidden = false;
+  }
+
   /** Tells the picture and the chips who works behind the counter and how much is left, when that has changed. */
   function tellCrew() {
     const live = serving(), looks = crewLooks();
@@ -593,6 +612,11 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     // The light follows the clock toward evening, and is nearly there by last call: a day that is served quickly closes soon after it.
     if (live) { const dusk = (live.plan[live.plan.length - 1]?.at ?? 0) + EVENING_AFTER * T.hz, light = Math.min(100, Math.round(live.clock / Math.max(1, dusk) * 100)); if (light !== toldLight) { toldLight = light; picture.daylight(light / 100); } }
     const now = serving(), cup = now?.cup ?? null, guest = now?.line[0], paying = now?.paying ?? null;
+    if (now && flat()) {
+      const look = view !== 'front' ? crewLooks()[view === 'left' ? 0 : 1]
+        : guest && guest.waited >= 0 ? guests[now.plan[guest.index].guest].look : undefined;
+      if (look !== portraitLook) void showPortrait(look);
+    } else if (portraitLook) void showPortrait(undefined);
     const target = now && !paying ? targetOf(now) : null, arrival = now && target !== null ? now.plan[target] : null;
     const left = now && arrival && target !== null ? wanting(arrival, now.trays[target] ?? []) : [];
     const stock = now?.stock ?? { beans: T.beans, milk: T.milk };
@@ -739,7 +763,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
       syncNotice();
     },
     onRestored: () => {
-      noticeKind = 'none';
+      noticeKind = 'loading';
       noticeCanRetry = false;
       syncNotice();
     },

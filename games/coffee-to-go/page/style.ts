@@ -80,6 +80,17 @@ const css = `
 
 .ctg-window { position:relative; min-height:0; border:3px solid var(--ink); border-radius:18px; overflow:hidden; background:#87A9D9; }
 .ctg-view { position:absolute; inset:0; display:block; width:100%; height:100%; }
+.ctg[data-flat] .ctg-window {
+  background:
+    repeating-linear-gradient(90deg,#F68593 0 34px,#FFF2D5 34px 68px) top / 100% 45px no-repeat,
+    linear-gradient(to bottom, var(--ink) 48px, transparent 48px 75%, var(--ink) 75% calc(75% + 3px), #EDB17D calc(75% + 3px) calc(75% + 18px), #AF674C calc(75% + 18px) calc(75% + 21px), #D08556 calc(75% + 21px)),
+    radial-gradient(ellipse 100% 46% at 85% 85%, #A9CFA5 65%, transparent 65.5%),
+    radial-gradient(ellipse 110% 45% at 10% 90%, #7BB49D 75%, transparent 75.5%),
+    linear-gradient(#9ADBED, #FFF4CE 70%);
+}
+.ctg[data-flat] .ctg-view { visibility:hidden; }
+.ctg-portrait { position:absolute; left:25%; bottom:24%; width:50%; height:min(44%, 315px); object-fit:contain; object-position:center bottom; filter:drop-shadow(0 4px 0 rgba(38,63,53,.2)); pointer-events:none; }
+.ctg:not([data-flat]) .ctg-portrait { display:none; }
 /* The guest's words, over their head; or docked at the top while the cup is on the bench and the head is out of view. */
 .ctg-bubble { position:absolute; left:0; top:0; z-index:2; max-width:min(260px, var(--order-width, calc(100% - 16px))); padding:7px 13px 8px; border:3px solid var(--ink); border-radius:16px; background:#fff; box-shadow:0 3px 0 rgba(38,63,53,.35); font-size:14px; font-weight:800; line-height:1.25; pointer-events:none;
   transform:translate(var(--x,0px), var(--y,0px)) translate(-50%,-100%); animation:ctg-pop .25s ease-out; }
@@ -321,9 +332,11 @@ ${iconRules}
   .ctg-turn { padding:0 6px; font-size:12px; }
   .ctg-hud { gap:5px; }
 }
-@media (max-width:380px) {
-  .ctg-hud, .ctg-hud-left, .ctg-hud-right { gap:3px; }
-  .ctg-hud .ctg-chip { padding:0 5px; }
+@media (max-width:420px) {
+  .ctg-hud, .ctg-hud-right { gap:4px; }
+  .ctg-hud-left { flex:1; display:grid; grid-template:repeat(2,20px) / auto auto; grid-auto-flow:column; gap:2px 4px; }
+  .ctg-hud .ctg-chip { justify-content:center; padding:0 4px; min-height:20px; line-height:1; }
+  .ctg-hud-left:not(:has(.ctg-streak:not([hidden]), .ctg-fever:not([hidden]))) .ctg-goal { grid-area:1 / 2 / 3; min-height:28px; }
 }
 
 /* The HUD: the picture takes the whole game and the bench floats over its bottom edge, showing only what can be pressed
@@ -361,7 +374,7 @@ ${iconRules}
 .ctg[data-paying] { container:cashier / size; }
 .ctg-coins:not(:has(.ctg-coin:not([hidden]))) { display:none; }
 .ctg-coins .ctg-btn { min-width:0; min-height:44px; }
-@container cashier (max-height:610px) or (max-width:380px) {
+@container cashier (max-height:610px) {
   .ctg-window, .ctg-bench { --till-width:clamp(212px, 51cqw, 376px); }
   .ctg-service {
     position:absolute; inset:48px 4px calc(var(--dock, 0px) + 12px); display:grid;
@@ -376,7 +389,7 @@ ${iconRules}
   .ctg-service .ctg-turn-right { order:2; grid-column:3; }
   .ctg-service .ctg-verdict { order:3; grid-column:1/-1; padding:4px 6px; gap:3px 6px; font-size:13px; }
   .ctg-service .ctg-verdict > * { max-width:100%; }
-  .ctg-service :is(.ctg-crew-chip span, .ctg-bubble, .ctg-foot, .ctg-quiet), .ctg-finger { display:none; }
+  .ctg-service :is(.ctg-crew-chip span, .ctg-bubble, .ctg-foot, .ctg-quiet), .ctg-finger, .ctg-portrait { display:none; }
   .ctg-short { display:inline-block; margin-inline-start:6px; color:#B23A16; font-size:12px; }
   .ctg-bench { min-width:0; margin:0 8px 9px; }
   .ctg-till { padding:6px; gap:6px; }

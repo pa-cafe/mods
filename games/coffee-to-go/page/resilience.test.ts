@@ -94,6 +94,7 @@ describe('Coffee To Go resilience', () => {
     await Promise.resolve();
     expect(notice.hidden).toBe(false);
     expect(retry.hidden).toBe(false);
+    expect(root.querySelector('.ctg')?.hasAttribute('data-flat')).toBe(true);
     retry.click();
     expect(retry.hidden).toBe(true);
     expect(notice.hidden).toBe(false);
@@ -101,6 +102,7 @@ describe('Coffee To Go resilience', () => {
     expect(notice.hidden).toBe(true);
     expect(open).toHaveBeenCalledTimes(3);
     expect(root.querySelector('.ctg')?.getAttribute('data-stage')).toBe('serving');
+    expect(root.querySelector('.ctg')?.hasAttribute('data-flat')).toBe(false);
     game.dispose();
     root.remove();
   });

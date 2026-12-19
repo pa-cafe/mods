@@ -35,7 +35,7 @@ export interface Ui {
   /** Over the whole game, for coins that fly to the takings and for the glow of a fever. */
   fx: HTMLElement;
   /** The canvas the picture is drawn on, and what lies over it: the guest's speech, the thanks of the guest who leaves, the ticket and the meter. */
-  view: HTMLCanvasElement; notice: HTMLElement; noticeText: HTMLElement; noticeRetry: HTMLButtonElement; bubble: HTMLElement; says: HTMLElement; ring: HTMLElement; thanks: HTMLElement;
+  view: HTMLCanvasElement; portrait: HTMLCanvasElement; notice: HTMLElement; noticeText: HTMLElement; noticeRetry: HTMLButtonElement; bubble: HTMLElement; says: HTMLElement; ring: HTMLElement; thanks: HTMLElement;
   verdict: HTMLElement; quiet: HTMLElement; more: HTMLElement; status: HTMLElement;
   /** A word across the window for a moment: the rush, a fever, closing time. */
   banner: HTMLElement;
@@ -68,6 +68,7 @@ export function buildUi(root: HTMLElement): Ui {
   const fx = h('div', { class: 'ctg-fx', 'aria-hidden': 'true' });
   const sound = button('ctg-top ctg-sound'), recipes = button('ctg-top'), assist = button('ctg-top ctg-sound ctg-assist', '💡');
   const view = h('canvas', { class: 'ctg-view', 'aria-hidden': 'true' });
+  const portrait = h('canvas', { class: 'ctg-portrait', 'aria-hidden': 'true', hidden: '' });
   const noticeText = h('span', { class: 'ctg-notice-text' }), noticeRetry = button('ctg-notice-retry');
   const notice = h('div', { class: 'ctg-notice', role: 'status', 'aria-live': 'polite', hidden: '' }, noticeText, noticeRetry);
   const ring = h('span', { class: 'ctg-ring', 'aria-hidden': 'true' }), says = h('span', { class: 'ctg-says' });
@@ -108,7 +109,7 @@ export function buildUi(root: HTMLElement): Ui {
       hand),
     panel);
   const frame = h('div', { class: 'ctg', 'data-stage': 'opening' },
-    h('section', { class: 'ctg-window' }, view, hud,
+    h('section', { class: 'ctg-window' }, view, portrait, hud,
       h('div', { class: 'ctg-service' }, notice, crewPanel, turns.left, turns.right, bubble, thanks, quiet, meter, swing, banner, verdict, h('div', { class: 'ctg-foot' }, hint, ticket)), status),
     bench,
     fx,
@@ -117,7 +118,7 @@ export function buildUi(root: HTMLElement): Ui {
   root.replaceChildren(frame);
   // What is said over the picture sits just above the dock, however tall it is now.
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => frame.style.setProperty('--dock', `${bench.offsetHeight}px`)).observe(bench);
-  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, notice, noticeText, noticeRetry, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim, bonk, crew, crewPanel, turns, bench, finger };
+  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, portrait, notice, noticeText, noticeRetry, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim, bonk, crew, crewPanel, turns, bench, finger };
 }
 
 const weatherWord: Record<Weather, TextKey> = { sunny: 'Sunny', rain: 'Rain', dusk: 'Dusk' };
