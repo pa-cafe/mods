@@ -726,7 +726,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
         attach(next);
       } else {
         picture = blank;
-        if (!disposed && !webgl.isLost() && noticeKind === 'none') {
+        if (!disposed && !webgl.isLost() && (noticeKind === 'none' || noticeKind === 'loading')) {
           noticeKind = 'unavailable';
           noticeCanRetry = Boolean(options.picture) || typeof WebGL2RenderingContext !== 'undefined';
           syncNotice();
@@ -752,7 +752,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   });
   ui.noticeRetry.addEventListener('click', () => {
     if (picture === blank) {
-      noticeKind = 'none'; noticeCanRetry = false; syncNotice();
+      noticeKind = 'loading'; noticeCanRetry = false; syncNotice();
       webgl.open();
     } else {
       picture.retryAssets?.();

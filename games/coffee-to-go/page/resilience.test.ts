@@ -81,6 +81,30 @@ describe('Coffee To Go resilience', () => {
     root.remove();
   });
 
+  it('keeps the fallback available across unsuccessful retries until the window can render', async () => {
+    const root = document.createElement('div');
+    document.body.append(root);
+    const open = vi.fn<() => Picture | null>().mockReturnValueOnce(null).mockReturnValueOnce(null).mockReturnValue(fakePicture());
+    const game = playTogo(root, { seed: () => 1, picture: open });
+    await Promise.resolve();
+    const retry = root.querySelector<HTMLButtonElement>('.ctg-notice-retry')!;
+    const notice = root.querySelector<HTMLElement>('.ctg-notice')!;
+    root.querySelector<HTMLButtonElement>('.ctg-go')!.click();
+    retry.click();
+    await Promise.resolve();
+    expect(notice.hidden).toBe(false);
+    expect(retry.hidden).toBe(false);
+    retry.click();
+    expect(retry.hidden).toBe(true);
+    expect(notice.hidden).toBe(false);
+    await Promise.resolve();
+    expect(notice.hidden).toBe(true);
+    expect(open).toHaveBeenCalledTimes(3);
+    expect(root.querySelector('.ctg')?.getAttribute('data-stage')).toBe('serving');
+    game.dispose();
+    root.remove();
+  });
+
   it('freezes the day while the tab is hidden', () => {
     vi.useFakeTimers();
     const root = document.createElement('div');

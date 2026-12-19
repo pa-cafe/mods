@@ -74,7 +74,7 @@ export function attachWebGLContext<T extends { dispose(): void }>(
           mounted = renderer;
           notifiedNull = false;
           options.onChange(renderer);
-        } else if (!notifiedNull) {
+        } else {
           notifiedNull = true;
           options.onChange(null);
         }
