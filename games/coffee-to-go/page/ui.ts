@@ -108,7 +108,8 @@ export function buildUi(root: HTMLElement): Ui {
       hand),
     panel);
   const frame = h('div', { class: 'ctg', 'data-stage': 'opening' },
-    h('section', { class: 'ctg-window' }, view, hud, notice, crewPanel, turns.left, turns.right, bubble, thanks, quiet, meter, swing, banner, verdict, h('div', { class: 'ctg-foot' }, hint, ticket), status),
+    h('section', { class: 'ctg-window' }, view, hud,
+      h('div', { class: 'ctg-service' }, notice, crewPanel, turns.left, turns.right, bubble, thanks, quiet, meter, swing, banner, verdict, h('div', { class: 'ctg-foot' }, hint, ticket)), status),
     bench,
     fx,
     finger,
@@ -333,19 +334,28 @@ export function setMeter(ui: Ui, look: CupLook | null) {
 
 /** The till, while the guest at the window pays: what the cup costs, what they handed over, and the change counted out so far. */
 export function setTill(ui: Ui, paying: Paying | null) {
+  const open = ui.frame.hasAttribute('data-paying');
+  const focused = document.activeElement;
   ui.frame.toggleAttribute('data-paying', paying !== null);
-  if (!paying) return;
+  if (!paying) {
+    if (open && ui.till.panel.contains(focused)) ui.cups.get('hot')?.focus({ preventScroll: true });
+    return;
+  }
   const price = billOf(paying.served), tip = paying.served.reduce((sum, cup) => sum + cup.verdict.tip, 0), due = paying.cash ? paying.cash - price : 0;
-  const row = (label: string, value: string, className = '') => h('div', { class: className }, h('dt', {}, label), h('dd', {}, value));
+  const row = (label: string, value: string, className = '', warning = '') => h('div', { class: className },
+    h('dt', {}, label, ...(warning ? [h('span', { class: 'ctg-short' }, warning)] : [])), h('dd', {}, value));
   ui.till.bill.replaceChildren(
     row(t('Price'), `${price}${tip ? `  (${t('+{coins} tip', { coins: tip })})` : ''}`),
     row(t('Paid'), paying.cash ? String(paying.cash) : t('Card')),
     // What the change comes to is the barista's sum to do: the till shows only what has been counted out.
-    ...(due ? [row(t('Counted'), String(paying.given), 'ctg-change')] : []));
+    ...(due ? [row(t('Counted'), String(paying.given), 'ctg-change', paying.short && owed(paying) > 0 ? paySays(paying) : '')] : []));
   for (const [value, node] of ui.till.coins) { node.hidden = due === 0; node.disabled = paying.given + value > paying.cash; }
   ui.till.clear.hidden = due === 0; ui.till.clear.disabled = paying.given === 0;
   ui.till.take.textContent = due ? t('Hand over the change') : t('Take payment');
   ui.till.take.disabled = due !== 0 && paying.given === 0;
+  if (!open || (focused?.hasAttribute('disabled') && ui.till.panel.contains(focused))) {
+    ([...ui.till.coins.values()].find(coin => !coin.hidden && !coin.disabled) ?? ui.till.take).focus({ preventScroll: true });
+  }
 }
 
 const markWords: Record<Mark, TextKey> = {
@@ -443,7 +453,7 @@ function showPanel(ui: Ui, panel: HTMLElement, initial: HTMLElement) {
 }
 
 export function hideScrim(ui: Ui) {
-  ui.hud.insertAdjacentElement('afterend', ui.notice);
+  ui.crewPanel.before(ui.notice);
   ui.view.parentElement!.inert = ui.bench.inert = false;
   ui.scrim.hidden = true;
   ui.scrim.replaceChildren();

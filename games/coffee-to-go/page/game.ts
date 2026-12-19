@@ -603,7 +603,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
       shown.look = cup ? cupLook(cup, bandOf(shift.book.owned)) : null;
       setMeter(ui, shown.look);
     }
-    if (shown.paying !== paying) { shown.paying = paying; setTill(ui, paying); if (paying) (paying.cash && paying.cash !== billOf(paying.served) ? ui.till.coins.values().next().value : ui.till.take)?.focus({ preventScroll: true }); }
+    if (shown.paying !== paying) { shown.paying = paying; setTill(ui, paying); }
     const steps = left.length ? ticketOf(left[cup ? matchOf(left, cup) : 0], cup, bandOf(shift.book.owned)) : null;
     const note = shift.stage !== 'serving' ? '' : paying ? (paying.cash && paying.cash !== billOf(paying.served) ? t('Count out the change.') : '') : cupNote(cup, locale);
     // What the big button does with this cup: out of the window, or into the carrier to wait for the rest.

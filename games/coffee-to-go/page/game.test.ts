@@ -197,11 +197,13 @@ describe('COFFEE TO GO page', () => {
     expect($('.ctg').hasAttribute('data-paying')).toBe(true);
     expect($('.ctg-says').textContent).toBe('Card, please.');
     expect($('.ctg-bill').textContent).toContain('Card');
+    expect(document.activeElement).toBe(button('Take payment'));
     expect($('.ctg-goal').textContent).toMatch(/^💰0 \/ \d+$/);
     press(button('Take payment'));
     frame();
     expect($('.ctg').hasAttribute('data-paying')).toBe(false);
     expect($('.ctg-goal').textContent).toMatch(/^💰83 \/ \d+$/);
+    expect(document.activeElement).toBe(button('Hot cup'));
   });
 
   it('counts change out for a guest who pays in cash', () => {
@@ -216,13 +218,20 @@ describe('COFFEE TO GO page', () => {
     // The till shows only what has been counted: what the change comes to is the barista's sum.
     expect($('.ctg-change dd').textContent).toBe('0');
     expect(button('Hand over the change').disabled).toBe(true);
+    button('10').focus();
     press(button('10'));
     expect($('.ctg-change dd').textContent).toBe('10');
+    expect(document.activeElement).toBe(button('10'));
+    button('Take back').focus();
     press(button('Take back'));
     expect($('.ctg-change dd').textContent).toBe('0');
+    expect(document.activeElement).toBe(button('100'));
     // Too little, and the guest asks for the rest.
     press(button('10')); press(button('Hand over the change')); frame();
     expect($('.ctg-says').textContent).toBe(`That is ${due - 10} short.`);
+    expect($('.ctg-change').textContent).toContain(`That is ${due - 10} short.`);
+    press(button('5'));
+    expect($('.ctg-change').textContent).toContain(`That is ${due - 15} short.`);
     expect($('.ctg').hasAttribute('data-paying')).toBe(true);
     pay();
     expect($('.ctg').hasAttribute('data-paying')).toBe(false);
