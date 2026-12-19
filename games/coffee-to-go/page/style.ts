@@ -40,7 +40,7 @@ const css = `
 .ctg-hud .ctg-chip { min-height:26px; padding:0 7px; border-width:2px; font-size:12px; background-color:rgba(255,248,231,.82); }
 .ctg-hud .ctg-goal:not(.made) { background:linear-gradient(90deg, rgba(255,224,138,.9) calc(var(--ratio,0) * 100%), rgba(255,248,231,.82) 0); }
 .ctg-hud .ctg-clock:not(.low):not(.over) { background:linear-gradient(90deg, rgba(205,239,224,.9) calc(var(--ratio,0) * 100%), rgba(255,248,231,.82) 0); }
-.ctg-hud .ctg-top { min-width:32px; min-height:32px; padding:0; border-width:2px; font-size:16px; box-shadow:0 2px 0 var(--ink); }
+.ctg-hud .ctg-top { padding:0; border-width:2px; font-size:16px; box-shadow:0 2px 0 var(--ink); }
 .ctg-hud-left { display:flex; align-items:center; gap:5px; min-width:0; overflow-x:auto; scrollbar-width:none; }
 .ctg-hud-right { display:flex; align-items:center; gap:6px; flex:none; }
 .ctg-chip { flex:none; display:inline-flex; align-items:center; gap:4px; min-height:32px; padding:0 9px; border:2.5px solid var(--ink); border-radius:999px; background:var(--cream); font-weight:800; white-space:nowrap; }
@@ -53,9 +53,9 @@ const css = `
 /* A fever: the chip burns, and the whole game glows at its edges. */
 .ctg-fever { background:linear-gradient(90deg, #FF8FB0, #FFC83D); color:var(--ink); font-variant-numeric:tabular-nums; animation:ctg-tick .4s ease-in-out infinite alternate; }
 .ctg[data-fever] .ctg-window { box-shadow:0 0 0 3px #FFC83D, 0 0 22px 6px rgba(255,92,138,.75); animation:ctg-glow 1s ease-in-out infinite alternate; }
-.ctg-notice { position:absolute; left:8px; top:42px; max-width:calc(100% - 128px); z-index:6; display:flex; align-items:center; justify-content:center; gap:8px; padding:4px 10px; border:2.5px solid var(--ink); border-radius:12px; background:rgba(255,248,231,.94); box-shadow:0 2px 0 var(--ink); font-size:12px; font-weight:800; line-height:1.2; text-align:center; }
+.ctg-notice { position:absolute; left:8px; top:52px; max-width:var(--order-width, calc(100% - 128px)); z-index:6; display:flex; align-items:center; justify-content:center; gap:8px; padding:4px 10px; border:2.5px solid var(--ink); border-radius:12px; background:rgba(255,248,231,.94); box-shadow:0 2px 0 var(--ink); font-size:12px; font-weight:800; line-height:1.2; text-align:center; }
 .ctg-notice[hidden], .ctg-notice-retry[hidden] { display:none; }
-.ctg-notice-retry { flex:none; min-height:26px; padding:0 10px; border:2px solid var(--ink); border-radius:999px; background:var(--gold); font-size:12px; font-weight:900; box-shadow:0 2px 0 var(--ink); }
+.ctg-notice-retry { flex:none; min-height:40px; padding:0 10px; border:2px solid var(--ink); border-radius:12px; background:var(--gold); font-size:14px; font-weight:900; box-shadow:0 2px 0 var(--ink); }
 .ctg-notice-retry:active { transform:translateY(1px); box-shadow:0 1px 0 var(--ink); }
 @keyframes ctg-glow { from { box-shadow:0 0 0 3px #FFC83D, 0 0 14px 3px rgba(255,92,138,.55); } to { box-shadow:0 0 0 3px #FF5C8A, 0 0 26px 8px rgba(255,200,61,.8); } }
 @media (prefers-reduced-motion: reduce) { .ctg-fever, .ctg[data-fever] .ctg-window { animation:none; } }
@@ -81,7 +81,7 @@ const css = `
 .ctg-window { position:relative; min-height:0; border:3px solid var(--ink); border-radius:18px; overflow:hidden; background:#87A9D9; }
 .ctg-view { position:absolute; inset:0; display:block; width:100%; height:100%; }
 /* The guest's words, over their head; or docked at the top while the cup is on the bench and the head is out of view. */
-.ctg-bubble { position:absolute; left:0; top:0; z-index:2; max-width:min(260px, calc(100% - 16px)); padding:7px 13px 8px; border:3px solid var(--ink); border-radius:16px; background:#fff; box-shadow:0 3px 0 rgba(38,63,53,.35); font-size:14px; font-weight:800; line-height:1.25; pointer-events:none;
+.ctg-bubble { position:absolute; left:0; top:0; z-index:2; max-width:min(260px, var(--order-width, calc(100% - 16px))); padding:7px 13px 8px; border:3px solid var(--ink); border-radius:16px; background:#fff; box-shadow:0 3px 0 rgba(38,63,53,.35); font-size:14px; font-weight:800; line-height:1.25; pointer-events:none;
   transform:translate(var(--x,0px), var(--y,0px)) translate(-50%,-100%); animation:ctg-pop .25s ease-out; }
 .ctg-bubble::after { content:''; position:absolute; left:var(--tail,50%); bottom:-9px; width:12px; height:12px; background:#fff; border-right:3px solid var(--ink); border-bottom:3px solid var(--ink); transform:translateX(-50%) rotate(45deg); }
 .ctg-bubble.docked::after { display:none; }
@@ -91,8 +91,8 @@ const css = `
 .ctg-ring { position:absolute; right:-10px; top:-10px; width:22px; height:22px; border:2.5px solid var(--ink); border-radius:50%; background:conic-gradient(var(--tone,#2FA36B) calc(var(--ratio,1) * 360deg), var(--cream) 0); }
 .ctg-bubble.late .ctg-ring { animation:ctg-late .6s ease-in-out infinite alternate; }
 @keyframes ctg-late { from { transform:scale(1); } to { transform:scale(1.25); } }
-.ctg-quiet { position:absolute; left:10px; top:42px; padding:4px 10px; border:2px solid var(--ink); border-radius:999px; background:var(--cream); font-size:12px; font-weight:800; }
-.ctg-more { position:absolute; left:10px; top:42px; padding:4px 10px; border:2px solid var(--ink); border-radius:999px; background:var(--cream); font-size:12px; font-weight:800; }
+.ctg-quiet { position:absolute; left:10px; top:52px; padding:4px 10px; border:2px solid var(--ink); border-radius:999px; background:var(--cream); font-size:12px; font-weight:800; }
+.ctg-more { padding:4px 8px; text-align:center; border:2px solid var(--ink); border-radius:999px; background:var(--cream); font-size:12px; font-weight:800; }
 .ctg-verdict { position:absolute; left:8px; right:8px; bottom:8px; z-index:3; display:flex; flex-wrap:wrap; align-items:center; gap:3px 10px; padding:6px 10px; border:3px solid var(--ink); border-radius:14px; background:var(--cream); box-shadow:0 3px 0 var(--ink); pointer-events:none; animation:ctg-pop .25s ease-out; }
 .ctg-verdict > * { flex:none; }
 .ctg-verdict-line { padding:1px 8px; border-radius:999px; background:rgba(138,90,60,.14); }
@@ -100,29 +100,31 @@ const css = `
 .ctg-verdict[data-stars="3"] { background:#FFF3C9; }
 .ctg-verdict[hidden], .ctg-quiet[hidden], .ctg-more[hidden] { display:none; }
 /* The residents behind the counter, under the takings: what each keeps, how much is left, and a nap to wake. */
-.ctg-crew { position:absolute; right:8px; top:40px; z-index:3; display:flex; flex-direction:column; align-items:flex-end; gap:4px; pointer-events:none; }
-.ctg-crew-chip { pointer-events:auto; display:inline-flex; align-items:center; gap:4px; min-height:26px; padding:0 7px; border:2px solid var(--ink); border-radius:999px; background:rgba(255,248,231,.88); font-size:12px; font-weight:800; }
+.ctg-crew { position:absolute; right:8px; top:52px; max-width:40%; z-index:3; display:flex; flex-direction:column; align-items:flex-end; gap:4px; pointer-events:none; }
+.ctg-crew-chip { pointer-events:auto; max-width:100%; display:inline-flex; align-items:center; gap:4px; min-height:26px; padding:0 7px; border:2px solid var(--ink); border-radius:999px; background:rgba(255,248,231,.88); font-size:12px; font-weight:800; }
 .ctg-crew-chip:disabled { cursor:default; opacity:1; }
 .ctg-crew-chip i { font-style:normal; }
-.ctg-crew-bar { width:34px; height:8px; border:1.5px solid var(--ink); border-radius:99px; background:linear-gradient(90deg, #2FA36B calc(var(--ratio,1) * 100%), #fff 0); }
+.ctg-crew-bar { flex:none; width:34px; height:8px; border:1.5px solid var(--ink); border-radius:99px; background:linear-gradient(90deg, #2FA36B calc(var(--ratio,1) * 100%), #fff 0); }
 .ctg-crew-chip[data-empty] .ctg-crew-bar { background:#fff; }
 .ctg-crew-chip[data-empty] { background:#FFE1D6; }
-.ctg-crew-chip[data-doing="napping"] { background:var(--gold); box-shadow:0 2px 0 var(--ink); animation:ctg-nap 1.2s ease-in-out infinite; }
+.ctg-crew-chip[data-doing="napping"] { min-height:40px; background:var(--gold); box-shadow:0 2px 0 var(--ink); animation:ctg-nap 1.2s ease-in-out infinite; }
 .ctg-crew-chip[data-doing="napping"]:active { transform:translateY(2px); box-shadow:none; }
 @keyframes ctg-nap { 50% { transform:rotate(-3deg) scale(1.05); } }
 /* Turning round: an arrow on either side of the window. */
-.ctg-turn { position:absolute; top:46%; z-index:3; min-width:44px; min-height:40px; padding:0 8px; border:2.5px solid var(--ink); border-radius:999px; background:rgba(255,248,231,.9); font-size:14px; font-weight:900; box-shadow:0 2px 0 var(--ink); }
+.ctg-turn { position:absolute; top:clamp(106px, 46%, calc(100% - var(--dock, 0px) - 56px)); z-index:3; min-width:44px; min-height:40px; padding:0 8px; border:2.5px solid var(--ink); border-radius:999px; background:rgba(255,248,231,.9); font-size:14px; font-weight:900; box-shadow:0 2px 0 var(--ink); }
 .ctg-turn:active { transform:translateY(2px); box-shadow:none; }
 .ctg-turn-left { left:8px; } .ctg-turn-right { right:8px; }
+.ctg-window:has(.ctg-meter:not([hidden])) .ctg-turn-right { right:46px; }
+.ctg-window:has(.ctg-notice:not([hidden])) .ctg-quiet { display:none; }
 .ctg-turn[hidden] { display:none; }
 .ctg[data-view="left"] .ctg-turn-right, .ctg[data-view="right"] .ctg-turn-left { background:var(--gold); }
 /* The squeaky hammer, near the guest at the window. It shakes when the guest there is a pest. */
-.ctg-bonk { position:absolute; left:8px; top:72px; z-index:3; display:inline-flex; align-items:center; gap:4px; min-height:40px; padding:0 12px 0 8px; border:2.5px solid var(--ink); border-radius:999px; background:#FFD1DC; font-weight:900; box-shadow:0 3px 0 var(--ink); }
+.ctg-bonk { pointer-events:auto; display:inline-flex; align-items:center; gap:4px; min-height:40px; padding:0 12px 0 8px; border:2.5px solid var(--ink); border-radius:999px; background:#FFD1DC; font-weight:900; box-shadow:0 3px 0 var(--ink); }
 .ctg-bonk i { font-style:normal; font-size:20px; display:inline-block; transform-origin:70% 80%; }
 .ctg-bonk:active { transform:translateY(2px); box-shadow:0 1px 0 var(--ink); }
 .ctg-bonk:active i { transform:rotate(-40deg); }
 .ctg-bonk[hidden] { display:none; }
-.ctg-bonk[data-pest] { background:var(--pink); color:#fff; animation:ctg-shake .9s ease-in-out infinite; }
+.ctg-bonk[data-pest] { background:#FF8FB0; animation:ctg-shake .9s ease-in-out infinite; }
 @keyframes ctg-shake { 0%,60%,100% { transform:rotate(0); } 70% { transform:rotate(-6deg); } 80% { transform:rotate(6deg); } 90% { transform:rotate(-3deg); } }
 .ctg-bubble.ctg-pest { border-color:var(--red); }
 /* The hint's line stays reserved so the street above it does not jump when the hint comes and goes. */
@@ -201,7 +203,7 @@ ${iconRules}
 .ctg-step[data-kind="pour"] .ctg-pips i.on { background:#3E9BD1; }
 
 /* The meter beside the cup: a tube that fills as the cup does, with the bands the drink should stop in. */
-.ctg-meter { position:absolute; right:12px; top:46%; z-index:1; width:24px; height:46%; min-height:96px; overflow:hidden; border:3px solid var(--ink); border-radius:12px; background:rgba(255,248,236,.88); box-shadow:0 3px 0 rgba(38,63,53,.35); transform:translateY(-50%); pointer-events:none; }
+.ctg-meter { position:absolute; right:12px; top:max(23%, var(--after-crew, 120px)); bottom:max(31%, calc(var(--dock, 0px) + 16px)); z-index:1; width:24px; overflow:hidden; border:3px solid var(--ink); border-radius:12px; background:rgba(255,248,236,.88); box-shadow:0 3px 0 rgba(38,63,53,.35); pointer-events:none; }
 .ctg-meter[hidden], .ctg-meter-band[hidden] { display:none; }
 .ctg-meter-fill { position:absolute; left:0; right:0; bottom:0; height:var(--fill,0%); background:var(--bean); transition:height .08s linear; }
 .ctg-meter-band { position:absolute; left:0; right:0; bottom:var(--from,0%); height:calc(var(--to,0%) - var(--from,0%)); box-sizing:border-box; border-block:2.5px solid #FF5C8A; background:rgba(255,92,138,.4); }
@@ -235,7 +237,6 @@ ${iconRules}
 .ctg-card-info { display:grid; align-content:start; gap:10px; min-height:0; overflow:auto; overscroll-behavior:contain; padding:4px 5px 7px; }
 .ctg-card-info:focus-visible { outline:3px solid var(--ink); outline-offset:1px; border-radius:8px; }
 .ctg-scrim .ctg-notice { position:static; max-width:none; padding:5px 8px; background:#FFE8CC; font-size:13px; box-shadow:none; }
-.ctg-scrim .ctg-notice-retry { min-height:40px; border-radius:12px; font-size:14px; }
 .ctg-card h2 { margin:0; font-size:24px; font-weight:900; }
 .ctg-card-sub { margin:0; font-size:15px; font-weight:800; color:var(--bean); }
 .ctg-card-glyph { font-size:40px; line-height:1; }
@@ -292,7 +293,7 @@ ${iconRules}
   .ctg-verdict { left:6px; right:6px; bottom:6px; }
   .ctg-day-word { display:none; }
   .ctg-crew-chip span { display:none; }
-  .ctg-turn { min-width:38px; min-height:36px; padding:0 6px; font-size:12px; }
+  .ctg-turn { padding:0 6px; font-size:12px; }
   .ctg-hud { gap:5px; }
 }
 @media (max-width:380px) {
@@ -311,7 +312,7 @@ ${iconRules}
 .ctg-make .ctg-btn { flex:0 1 auto; min-width:66px; }
 .ctg-make .ctg-btn:disabled { display:none; }
 .ctg-make .ctg-row:not(:has(> .ctg-btn:not([hidden]):not(:disabled))) { display:none; }
-.ctg-make .ctg-hand { pointer-events:auto; flex:0 0 min(300px, 100%); border-radius:999px; background:linear-gradient(180deg, #FF86A8, var(--pink)); color:#fff; text-shadow:0 1px 0 var(--ink); animation:ctg-pop .25s ease-out; }
+.ctg-make .ctg-hand { pointer-events:auto; flex:0 0 min(300px, 100%); animation:ctg-pop .25s ease-out; }
 .ctg-make .ctg-hand:disabled { display:none; }
 .ctg-till { pointer-events:auto; width:min(440px, 100%); margin:0 auto; padding:8px; border:3px solid var(--ink); border-radius:18px; background:var(--cream); box-shadow:0 4px 0 var(--ink); animation:ctg-pop .2s ease-out; }
 .ctg-foot, .ctg-verdict { bottom:calc(var(--dock, 0px) + 12px); transition:bottom .15s; }
@@ -320,7 +321,16 @@ ${iconRules}
 .ctg-finger > i { display:block; font-style:normal; animation:ctg-point .8s ease-in-out infinite alternate; }
 .ctg-finger[hidden] { display:none; }
 @keyframes ctg-point { from { transform:translateY(-8px); } to { transform:translateY(0); } }
-@media (max-width:520px) { .ctg-make .ctg-btn { min-width:58px; min-height:40px; } .ctg-bench { margin:0 4px 4px; } }
+@media (max-width:520px) { .ctg-make .ctg-btn { min-width:58px; min-height:40px; } .ctg-bench { margin:0 7px 9px; } }
+@media (min-width:521px) and (max-height:475px) {
+  .ctg-crew { right:46px; flex-direction:row; flex-wrap:wrap; justify-content:flex-end; }
+  .ctg-crew-chip span, .ctg-foot { display:none; }
+  .ctg-meter { right:8px; top:52px; bottom:10px; }
+  .ctg-bench { margin-right:44px; }
+  .ctg-make .ctg-row { gap:3px; padding:3px; }
+  .ctg-make .ctg-btn { min-width:54px; gap:2px; padding-inline:4px; font-size:13px; }
+  .ctg-make .ctg-hand { flex:1 1 106px; max-width:230px; font-size:14px; }
+}
 @media (prefers-reduced-motion:reduce) {
   .ctg *, .ctg *::before, .ctg *::after { animation:none !important; transition:none !important; }
   .ctg .ctg-btn[data-cue], .ctg .ctg-hand[data-cue] { box-shadow:0 3px 0 var(--ink), 0 0 0 3px rgb(var(--cue)), 0 0 10px 4px rgba(var(--cue),.7); }

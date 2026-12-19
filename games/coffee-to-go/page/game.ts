@@ -147,7 +147,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   const speech = { key: '', since: 0, ring: -1 };
   const bubble = pinned(ui.bubble), thanks = pinned(ui.thanks);
   let thanksFrom = 0, thanksUntil = 0, thanksText = '';
-  let viewWidth = 0;
+  let viewWidth = 0, orderRight = 0;
 
   const reduce = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   const calm = () => { picture.calm = reduce?.matches ?? false; };
@@ -480,12 +480,15 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     if (at.mode !== mode) { if (!at.mode) at.el.hidden = false; at.el.classList.toggle('docked', mode === 'docked'); at.mode = mode; at.stale = true; at.x = NaN; }
     if (at.stale) { at.w = at.el.offsetWidth; at.h = at.el.offsetHeight; at.stale = false; }
     // The day and the clock sit over the top of the window: a bubble stays under them.
-    const top = ui.hud.offsetTop + ui.hud.offsetHeight;
-    const left = Math.min(Math.max(spot.x, at.w / 2 + 8), viewWidth - at.w / 2 - 8), x = Math.round(mode === 'docked' ? viewWidth / 2 : left), y = Math.round(mode === 'docked' ? top + at.h + 8 : Math.max(spot.y - 12, top + at.h + 4));
+    const ceiling = ui.notice.hidden ? ui.hud : ui.notice;
+    const top = ceiling.offsetTop + ceiling.offsetHeight + 14 + at.h;
+    const center = mode === 'docked' ? viewWidth / 2 : spot.x;
+    const x = Math.round(Math.min(Math.max(center, at.w / 2 + 8), orderRight - at.w / 2));
+    const y = Math.round(mode === 'docked' ? top : Math.max(spot.y - 12, top));
     if (x === at.x && y === at.y) return;
     at.x = x; at.y = y;
     at.el.style.setProperty('--x', `${x}px`); at.el.style.setProperty('--y', `${y}px`);
-    at.el.style.setProperty('--tail', `${Math.round(Math.min(Math.max(spot.x - (left - at.w / 2), 16), Math.max(16, at.w - 16)))}px`);
+    at.el.style.setProperty('--tail', `${Math.round(Math.min(Math.max(spot.x - (x - at.w / 2), 16), Math.max(16, at.w - 16)))}px`);
   }
 
   /** The words of the guest at the window, with their patience on the corner; and the thanks of the one who has just left. */
@@ -689,15 +692,22 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     tellBubbles(now);
   }
 
-  const measure = () => {
+  const fitOrders = () => {
     viewWidth = ui.view.clientWidth;
-    bubble.stale = thanks.stale = true; picture.resize();
+    orderRight = (ui.crewPanel.offsetLeft || viewWidth) - 16;
+    ui.frame.style.setProperty('--after-crew', `${ui.crewPanel.offsetTop + ui.crewPanel.offsetHeight + 10}px`);
+    ui.frame.style.setProperty('--order-width', `${Math.max(0, orderRight - 8)}px`);
+    bubble.stale = thanks.stale = true;
   };
+  const measure = () => { fitOrders(); picture.resize(); };
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
   observer?.observe(ui.view);
   // A bubble whose words grow to a second line is measured again, so it still clears the HUD and the head.
-  const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { bubble.stale = thanks.stale = true; bubble.x = thanks.x = NaN; }) : null;
-  sized?.observe(ui.bubble); sized?.observe(ui.thanks);
+  const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
+    if (entries.some(entry => entry.target === ui.crewPanel)) fitOrders();
+    bubble.stale = thanks.stale = true; bubble.x = thanks.x = NaN;
+  }) : null;
+  sized?.observe(ui.bubble); sized?.observe(ui.thanks); sized?.observe(ui.crewPanel);
   measure();
 
   /** Takes the picture the page opened and tells it all it has missed. */

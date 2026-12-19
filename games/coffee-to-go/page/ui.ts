@@ -53,6 +53,7 @@ export interface Ui {
   bonk: HTMLButtonElement;
   /** One chip for each resident behind the counter: what they keep, how much is left, and what they are doing. Pressed, it wakes one who naps. */
   crew: HTMLButtonElement[];
+  crewPanel: HTMLElement;
   /** Turns the barista to the left or the right, and back to the window. */
   turns: { left: HTMLButtonElement; right: HTMLButtonElement };
   /** The floating dock of buttons over the bottom of the picture. */
@@ -88,6 +89,7 @@ export function buildUi(root: HTMLElement): Ui {
   const bonk = button('ctg-bonk', h('i', { 'aria-hidden': 'true' }, '🔨'), h('span'));
   bonk.hidden = true;
   const crew = [0, 1].map(at => button(`ctg-crew-chip ctg-crew-${at}`));
+  const crewPanel = h('div', { class: 'ctg-crew' }, ...crew, more, bonk);
   const turns = { left: button('ctg-turn ctg-turn-left'), right: button('ctg-turn ctg-turn-right') };
 
   const coins = new Map<number, HTMLButtonElement>(T.coins.map(value => [value, button('ctg-coin', String(value))]));
@@ -106,7 +108,7 @@ export function buildUi(root: HTMLElement): Ui {
       hand),
     panel);
   const frame = h('div', { class: 'ctg', 'data-stage': 'opening' },
-    h('section', { class: 'ctg-window' }, view, hud, notice, h('div', { class: 'ctg-crew' }, ...crew), turns.left, turns.right, bonk, bubble, thanks, more, quiet, meter, swing, banner, verdict, h('div', { class: 'ctg-foot' }, hint, ticket), status),
+    h('section', { class: 'ctg-window' }, view, hud, notice, crewPanel, turns.left, turns.right, bubble, thanks, quiet, meter, swing, banner, verdict, h('div', { class: 'ctg-foot' }, hint, ticket), status),
     bench,
     fx,
     finger,
@@ -114,7 +116,7 @@ export function buildUi(root: HTMLElement): Ui {
   root.replaceChildren(frame);
   // What is said over the picture sits just above the dock, however tall it is now.
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => frame.style.setProperty('--dock', `${bench.offsetHeight}px`)).observe(bench);
-  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, notice, noticeText, noticeRetry, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim, bonk, crew, turns, bench, finger };
+  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, notice, noticeText, noticeRetry, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim, bonk, crew, crewPanel, turns, bench, finger };
 }
 
 const weatherWord: Record<Weather, TextKey> = { sunny: 'Sunny', rain: 'Rain', dusk: 'Dusk' };

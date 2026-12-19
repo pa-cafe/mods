@@ -148,6 +148,30 @@ describe('COFFEE TO GO page', () => {
     expect($('.ctg-ticket').textContent).toContain('Not on the menu');
   });
 
+  it('keeps the order and its patience ring clear of the crew while facing the window and when turned away', async () => {
+    game.dispose();
+    const left = vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.ctg-crew') ? 186 : 0; });
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(154);
+    const screen = vi.spyOn(HTMLCanvasElement.prototype, 'clientWidth', 'get').mockReturnValue(272);
+    try {
+      open(); await settle();
+      press(button('Open the window'));
+      untilGuest();
+      const bubble = $('.ctg-bubble');
+      for (const on of [true, false]) {
+        scene.picture.heads.front.on = on;
+        vi.advanceTimersByTime(2000);
+        expect(bubble.hidden).toBe(false);
+        expect(bubble.classList.contains('docked')).toBe(!on);
+        const center = parseFloat(bubble.style.getPropertyValue('--x'));
+        expect(center - bubble.offsetWidth / 2).toBeGreaterThanOrEqual(8);
+        expect(center + bubble.offsetWidth / 2 + 10).toBeLessThan($('.ctg-crew').offsetLeft);
+      }
+    } finally {
+      screen.mockRestore(); width.mockRestore(); left.mockRestore();
+    }
+  });
+
   it('shows the first guest’s order as words and as a ticket that ticks off', () => {
     press(button('Open the window'));
     untilGuest();
