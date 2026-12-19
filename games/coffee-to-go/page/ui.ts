@@ -431,7 +431,7 @@ function showPanel(ui: Ui, panel: HTMLElement, initial: HTMLElement) {
 }
 
 export function hideScrim(ui: Ui) {
-  ui.hud.after(ui.notice);
+  ui.hud.insertAdjacentElement('afterend', ui.notice);
   ui.view.parentElement!.inert = ui.bench.inert = false;
   ui.scrim.hidden = true;
   ui.scrim.replaceChildren();
