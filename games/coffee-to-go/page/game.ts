@@ -3,7 +3,7 @@
 // What this file keeps is the pace: when the clock runs, when a card waits for a tap, how long a verdict stays.
 import type { Receipt } from '../../kit/receipt.ts';
 import { attachWebGLContext, watchVisibility, type AssetStatus } from '../../kit/page/resilience.ts';
-import { togoReceipt } from './receipt.ts';
+import { togoClosingCard, togoReceipt } from './receipt.ts';
 import { days } from '../days.ts';
 import { tools, type LiquidId, type ToolId } from '../drinks.ts';
 import { guests } from '../guests.ts';
@@ -16,6 +16,7 @@ import { cupLook, type CupLook, type View } from './look.ts';
 import type { Picture, Queued, Spot, Worker } from './picture.ts';
 import { chooseSound, openSound, soundOn, type Cue } from './sound.ts';
 import { assistOn, chooseAssist } from './assist.ts';
+import { loadAtlas, poseBox } from './sprites.ts';
 import { installStyle } from './style.ts';
 import { ticketOf, type Step } from './ticket.ts';
 import { buildUi, cupNote, dayOf, flyCoins, hideBanner, hideScrim, markText, orderSays, paySays, setHud, setLabels, setAssist, setCue, setMeter, setNotice, setSound, setTicket, setTill, setCrew, setTurn, showBanner, showCard, showRecipes, showVerdict, syncBench, weatherGlyph, type Card, type CrewChip, type Ui } from './ui.ts';
@@ -48,7 +49,7 @@ export type TogoOptions = {
   /** Opens the picture on the game's canvas. By default, the three.js scene, where the browser has WebGL; where it has none, or this returns nothing, the game goes on without a picture. */
   picture?(canvas: HTMLCanvasElement): Picture | null | Promise<Picture | null>;
   /** The closing card offers to share the season when this is given: the carrying page decides where it goes. A phone opens its share sheet only on the press itself, so draw `ended`'s receipt before it comes. */
-  share?(receipt: Receipt): void;
+  share?(receipt: Receipt): void | Promise<unknown>;
   /** Who comes and what they ask for is drawn from this. By default, a new number for every game. */
   seed?(): number;
 };
@@ -128,7 +129,9 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   const clockNow = () => visibility.gameTime(performance.now());
   let noticeKind: 'none' | 'lost' | 'unavailable' | 'loading' | 'asset-error' = 'none';
   let noticeCanRetry = false;
+  const flat = () => picture === blank && noticeKind !== 'none';
   const syncNotice = () => {
+    ui.frame.toggleAttribute('data-flat', flat());
     if (noticeKind === 'none') { setNotice(ui, null); return; }
     const key: TextKey = noticeKind === 'lost' ? '3D view paused. Restoring…'
       : noticeKind === 'unavailable' ? '3D view unavailable.'
@@ -147,7 +150,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   const speech = { key: '', since: 0, ring: -1 };
   const bubble = pinned(ui.bubble), thanks = pinned(ui.thanks);
   let thanksFrom = 0, thanksUntil = 0, thanksText = '';
-  let viewWidth = 0;
+  let viewWidth = 0, orderRight = 0;
 
   const reduce = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   const calm = () => { picture.calm = reduce?.matches ?? false; };
@@ -209,16 +212,8 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
       }
       case 'done':
         return {
-          title: t('The window is shut'), glyph: '☕', ...(record ? { flash: t('New best!') } : {}),
-          rows: [
-            [t('Days open'), String(shift.day)],
-            [t('Days that made the goal'), t('{made} of {days}', { made: shift.book.met, days: shift.day })],
-            [t('Total'), t('{coins} coins', { coins: shift.book.till })],
-            ...(shift.book.spent ? [[t('Spent on the shop'), t('{coins} coins', { coins: shift.book.spent })] as [string, string]] : []),
-          ],
-          notes: [t('Best total {coins}', { coins: best })],
+          ...togoClosingCard(shift, best, record),
           ...(options.share ? { aside: { label: t('Share this season'), run: () => options.share!(receiptOf()) } } : {}),
-          action: t('Play again'),
         };
       default: return null;
     }
@@ -228,7 +223,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   function buy(upgrade: UpgradeId) {
     const before = shift;
     dispatch({ action: 'buy', upgrade });
-    if (shift !== before) { sound.play('paid'); overlay?.(); ui.scrim.querySelector<HTMLElement>(`[data-upgrade="${upgrade}"] button`)?.focus({ preventScroll: true }); }
+    if (shift !== before) { sound.play('paid'); overlay?.(); ui.scrim.querySelector<HTMLElement>(`[data-upgrade="${upgrade}"] button`)?.focus(); }
   }
 
   function showStageCard() {
@@ -456,7 +451,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     if (event.key === 'Escape' && sheet) { event.preventDefault(); closeRecipes(); return; }
     if (event.key !== 'Tab' || !covered()) return;
     // Focus stays on the sheet: Tab goes round its buttons.
-    const stops = [...ui.scrim.querySelectorAll<HTMLElement>('button:not(:disabled)')];
+    const stops = [...ui.scrim.querySelectorAll<HTMLElement>('button:not(:disabled, [hidden]), [tabindex="0"]')];
     if (!stops.length) return;
     const first = stops[0], end = stops[stops.length - 1], at = document.activeElement;
     if (event.shiftKey && (at === first || !ui.scrim.contains(at))) { event.preventDefault(); end.focus(); }
@@ -480,12 +475,15 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     if (at.mode !== mode) { if (!at.mode) at.el.hidden = false; at.el.classList.toggle('docked', mode === 'docked'); at.mode = mode; at.stale = true; at.x = NaN; }
     if (at.stale) { at.w = at.el.offsetWidth; at.h = at.el.offsetHeight; at.stale = false; }
     // The day and the clock sit over the top of the window: a bubble stays under them.
-    const top = ui.hud.offsetTop + ui.hud.offsetHeight;
-    const left = Math.min(Math.max(spot.x, at.w / 2 + 8), viewWidth - at.w / 2 - 8), x = Math.round(mode === 'docked' ? viewWidth / 2 : left), y = Math.round(mode === 'docked' ? top + at.h + 8 : Math.max(spot.y - 12, top + at.h + 4));
+    const ceiling = ui.notice.hidden ? ui.hud : ui.notice;
+    const top = ceiling.offsetTop + ceiling.offsetHeight + 14 + at.h;
+    const center = mode === 'docked' ? viewWidth / 2 : spot.x;
+    const x = Math.round(Math.min(Math.max(center, at.w / 2 + 8), orderRight - at.w / 2));
+    const y = Math.round(mode === 'docked' ? top : Math.max(spot.y - 12, top));
     if (x === at.x && y === at.y) return;
     at.x = x; at.y = y;
     at.el.style.setProperty('--x', `${x}px`); at.el.style.setProperty('--y', `${y}px`);
-    at.el.style.setProperty('--tail', `${Math.round(Math.min(Math.max(spot.x - (left - at.w / 2), 16), Math.max(16, at.w - 16)))}px`);
+    at.el.style.setProperty('--tail', `${Math.round(Math.min(Math.max(spot.x - (x - at.w / 2), 16), Math.max(16, at.w - 16)))}px`);
   }
 
   /** The words of the guest at the window, with their patience on the corner; and the thanks of the one who has just left. */
@@ -515,7 +513,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
         ui.ring.style.setProperty('--tone', late || ratio <= 0.25 ? '#E0572F' : ratio > 0.5 ? '#2FA36B' : '#FFC83D');
         ui.bubble.classList.toggle('late', late);
       }
-      const spot = picture.heads.front, waiting = !spot.on && !live.cup && now - speech.since < SPEECH_WAIT;
+      const spot = picture.heads.front, waiting = picture !== blank && !spot.on && !live.cup && now - speech.since < SPEECH_WAIT;
       pin(bubble, waiting ? '' : spot.on ? 'above' : 'docked', spot);
     } else { pin(bubble, '', picture.heads.front); speech.key = ''; }
     const gone = picture.heads.leaving;
@@ -565,6 +563,22 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   /** The chip of a resident who is napping, to be pressed. */
   function napper(): HTMLButtonElement | null { const at = serving()?.crew.findIndex(hand => hand.doing === 'napping') ?? -1; return at >= 0 ? ui.crew[at] : null; }
 
+  let portraitLook: AtlasLook | undefined;
+  async function showPortrait(look: AtlasLook | undefined) {
+    portraitLook = look;
+    ui.portrait.hidden = true;
+    if (!look) return;
+    const atlas = await loadAtlas().catch(() => null);
+    if (!atlas || disposed || portraitLook !== look) return;
+    const { x, y, width, height } = poseBox(look, 'stand');
+    const ctx = ui.portrait.getContext('2d');
+    if (!ctx) return;
+    ui.portrait.width = width;
+    ui.portrait.height = height;
+    ctx.drawImage(atlas, x, y, width, height, 0, 0, width, height);
+    ui.portrait.hidden = false;
+  }
+
   /** Tells the picture and the chips who works behind the counter and how much is left, when that has changed. */
   function tellCrew() {
     const live = serving(), looks = crewLooks();
@@ -598,6 +612,11 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     // The light follows the clock toward evening, and is nearly there by last call: a day that is served quickly closes soon after it.
     if (live) { const dusk = (live.plan[live.plan.length - 1]?.at ?? 0) + EVENING_AFTER * T.hz, light = Math.min(100, Math.round(live.clock / Math.max(1, dusk) * 100)); if (light !== toldLight) { toldLight = light; picture.daylight(light / 100); } }
     const now = serving(), cup = now?.cup ?? null, guest = now?.line[0], paying = now?.paying ?? null;
+    if (now && flat()) {
+      const look = view !== 'front' ? crewLooks()[view === 'left' ? 0 : 1]
+        : guest && guest.waited >= 0 ? guests[now.plan[guest.index].guest].look : undefined;
+      if (look !== portraitLook) void showPortrait(look);
+    } else if (portraitLook) void showPortrait(undefined);
     const target = now && !paying ? targetOf(now) : null, arrival = now && target !== null ? now.plan[target] : null;
     const left = now && arrival && target !== null ? wanting(arrival, now.trays[target] ?? []) : [];
     const stock = now?.stock ?? { beans: T.beans, milk: T.milk };
@@ -608,7 +627,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
       shown.look = cup ? cupLook(cup, bandOf(shift.book.owned)) : null;
       setMeter(ui, shown.look);
     }
-    if (shown.paying !== paying) { shown.paying = paying; setTill(ui, paying); if (paying) (paying.cash && paying.cash !== billOf(paying.served) ? ui.till.coins.values().next().value : ui.till.take)?.focus({ preventScroll: true }); }
+    if (shown.paying !== paying) { shown.paying = paying; setTill(ui, paying); }
     const steps = left.length ? ticketOf(left[cup ? matchOf(left, cup) : 0], cup, bandOf(shift.book.owned)) : null;
     const note = shift.stage !== 'serving' ? '' : paying ? (paying.cash && paying.cash !== billOf(paying.served) ? t('Count out the change.') : '') : cupNote(cup, locale);
     // What the big button does with this cup: out of the window, or into the carrier to wait for the rest.
@@ -689,15 +708,22 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     tellBubbles(now);
   }
 
-  const measure = () => {
+  const fitOrders = () => {
     viewWidth = ui.view.clientWidth;
-    bubble.stale = thanks.stale = true; picture.resize();
+    orderRight = (ui.crewPanel.offsetLeft || viewWidth) - 16;
+    ui.frame.style.setProperty('--after-crew', `${ui.crewPanel.offsetTop + ui.crewPanel.offsetHeight + 10}px`);
+    ui.frame.style.setProperty('--order-width', `${Math.max(0, orderRight - 8)}px`);
+    bubble.stale = thanks.stale = true;
   };
+  const measure = () => { fitOrders(); picture.resize(); };
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
   observer?.observe(ui.view);
   // A bubble whose words grow to a second line is measured again, so it still clears the HUD and the head.
-  const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { bubble.stale = thanks.stale = true; bubble.x = thanks.x = NaN; }) : null;
-  sized?.observe(ui.bubble); sized?.observe(ui.thanks);
+  const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
+    if (entries.some(entry => entry.target === ui.crewPanel)) fitOrders();
+    bubble.stale = thanks.stale = true; bubble.x = thanks.x = NaN;
+  }) : null;
+  sized?.observe(ui.bubble); sized?.observe(ui.thanks); sized?.observe(ui.crewPanel);
   measure();
 
   /** Takes the picture the page opened and tells it all it has missed. */
@@ -724,7 +750,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
         attach(next);
       } else {
         picture = blank;
-        if (!disposed && !webgl.isLost() && noticeKind === 'none') {
+        if (!disposed && !webgl.isLost() && (noticeKind === 'none' || noticeKind === 'loading')) {
           noticeKind = 'unavailable';
           noticeCanRetry = Boolean(options.picture) || typeof WebGL2RenderingContext !== 'undefined';
           syncNotice();
@@ -737,7 +763,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
       syncNotice();
     },
     onRestored: () => {
-      noticeKind = 'none';
+      noticeKind = 'loading';
       noticeCanRetry = false;
       syncNotice();
     },
@@ -750,7 +776,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   });
   ui.noticeRetry.addEventListener('click', () => {
     if (picture === blank) {
-      noticeKind = 'none'; noticeCanRetry = false; syncNotice();
+      noticeKind = 'loading'; noticeCanRetry = false; syncNotice();
       webgl.open();
     } else {
       picture.retryAssets?.();

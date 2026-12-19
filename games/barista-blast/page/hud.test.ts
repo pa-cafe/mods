@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { hudScale, squat, topBar } from './hud';
+import { aimingLayout, hudScale, squat, topBar } from './hud';
+
+describe('BARISTA BLAST!! aiming screen', () => {
+  const first = { width: 312, height: 120 }, second = { width: 368, height: 152 };
+  it.each([[320, 568], [390, 844], [768, 1024], [568, 320], [668, 335], [844, 390], [1280, 720]])('keeps both title lines clear of the pilot controls and pressure gauge at %i × %i', (width, height) => {
+    const layout = aimingLayout({ width, height }, first, second);
+    for (const box of [layout.first, layout.second]) {
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.w).toBeLessThan(layout.pressure.x);
+      expect(box.x >= 220 || box.y >= 120).toBe(true);
+      expect(box.y + box.h).toBeLessThan(height - 68);
+    }
+    expect(layout.first.w / first.width).toBeCloseTo(layout.second.w / second.width);
+    expect(layout.pressure.x + layout.pressure.w).toBeLessThan(width);
+  });
+});
 
 describe('BARISTA BLAST!! HUD on a phone held sideways', () => {
   const sideways = [{ width: 844, height: 390 }, { width: 932, height: 430 }];

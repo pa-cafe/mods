@@ -35,7 +35,7 @@ export interface Ui {
   /** Over the whole game, for coins that fly to the takings and for the glow of a fever. */
   fx: HTMLElement;
   /** The canvas the picture is drawn on, and what lies over it: the guest's speech, the thanks of the guest who leaves, the ticket and the meter. */
-  view: HTMLCanvasElement; notice: HTMLElement; noticeText: HTMLElement; noticeRetry: HTMLButtonElement; bubble: HTMLElement; says: HTMLElement; ring: HTMLElement; thanks: HTMLElement;
+  view: HTMLCanvasElement; portrait: HTMLCanvasElement; notice: HTMLElement; noticeText: HTMLElement; noticeRetry: HTMLButtonElement; bubble: HTMLElement; says: HTMLElement; ring: HTMLElement; thanks: HTMLElement;
   verdict: HTMLElement; quiet: HTMLElement; more: HTMLElement; status: HTMLElement;
   /** A word across the window for a moment: the rush, a fever, closing time. */
   banner: HTMLElement;
@@ -53,6 +53,7 @@ export interface Ui {
   bonk: HTMLButtonElement;
   /** One chip for each resident behind the counter: what they keep, how much is left, and what they are doing. Pressed, it wakes one who naps. */
   crew: HTMLButtonElement[];
+  crewPanel: HTMLElement;
   /** Turns the barista to the left or the right, and back to the window. */
   turns: { left: HTMLButtonElement; right: HTMLButtonElement };
   /** The floating dock of buttons over the bottom of the picture. */
@@ -67,6 +68,7 @@ export function buildUi(root: HTMLElement): Ui {
   const fx = h('div', { class: 'ctg-fx', 'aria-hidden': 'true' });
   const sound = button('ctg-top ctg-sound'), recipes = button('ctg-top'), assist = button('ctg-top ctg-sound ctg-assist', '💡');
   const view = h('canvas', { class: 'ctg-view', 'aria-hidden': 'true' });
+  const portrait = h('canvas', { class: 'ctg-portrait', 'aria-hidden': 'true', hidden: '' });
   const noticeText = h('span', { class: 'ctg-notice-text' }), noticeRetry = button('ctg-notice-retry');
   const notice = h('div', { class: 'ctg-notice', role: 'status', 'aria-live': 'polite', hidden: '' }, noticeText, noticeRetry);
   const ring = h('span', { class: 'ctg-ring', 'aria-hidden': 'true' }), says = h('span', { class: 'ctg-says' });
@@ -88,6 +90,7 @@ export function buildUi(root: HTMLElement): Ui {
   const bonk = button('ctg-bonk', h('i', { 'aria-hidden': 'true' }, '🔨'), h('span'));
   bonk.hidden = true;
   const crew = [0, 1].map(at => button(`ctg-crew-chip ctg-crew-${at}`));
+  const crewPanel = h('div', { class: 'ctg-crew' }, ...crew, more, bonk);
   const turns = { left: button('ctg-turn ctg-turn-left'), right: button('ctg-turn ctg-turn-right') };
 
   const coins = new Map<number, HTMLButtonElement>(T.coins.map(value => [value, button('ctg-coin', String(value))]));
@@ -106,7 +109,8 @@ export function buildUi(root: HTMLElement): Ui {
       hand),
     panel);
   const frame = h('div', { class: 'ctg', 'data-stage': 'opening' },
-    h('section', { class: 'ctg-window' }, view, hud, notice, h('div', { class: 'ctg-crew' }, ...crew), turns.left, turns.right, bonk, bubble, thanks, more, quiet, meter, swing, banner, verdict, h('div', { class: 'ctg-foot' }, hint, ticket), status),
+    h('section', { class: 'ctg-window' }, view, portrait, hud,
+      h('div', { class: 'ctg-service' }, notice, crewPanel, turns.left, turns.right, bubble, thanks, quiet, meter, swing, banner, verdict, h('div', { class: 'ctg-foot' }, hint, ticket)), status),
     bench,
     fx,
     finger,
@@ -114,7 +118,7 @@ export function buildUi(root: HTMLElement): Ui {
   root.replaceChildren(frame);
   // What is said over the picture sits just above the dock, however tall it is now.
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => frame.style.setProperty('--dock', `${bench.offsetHeight}px`)).observe(bench);
-  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, notice, noticeText, noticeRetry, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim, bonk, crew, turns, bench, finger };
+  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, portrait, notice, noticeText, noticeRetry, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim, bonk, crew, crewPanel, turns, bench, finger };
 }
 
 const weatherWord: Record<Weather, TextKey> = { sunny: 'Sunny', rain: 'Rain', dusk: 'Dusk' };
@@ -164,9 +168,11 @@ export function setTurn(ui: Ui, view: 'front' | 'left' | 'right') {
 
 /** Shows or hides the inline resilience notice banner inside the window. */
 export function setNotice(ui: Ui, text: string | null, showRetry = false) {
+  const returnFocus = ui.noticeRetry === document.activeElement && (!text || !showRetry);
   ui.notice.hidden = !text;
   ui.noticeText.textContent = text ?? '';
   ui.noticeRetry.hidden = !text || !showRetry;
+  if (returnFocus) (ui.scrim.querySelector<HTMLElement>('.ctg-go, .ctg-x') ?? ui.recipes).focus({ preventScroll: true });
 }
 
 /**
@@ -329,19 +335,28 @@ export function setMeter(ui: Ui, look: CupLook | null) {
 
 /** The till, while the guest at the window pays: what the cup costs, what they handed over, and the change counted out so far. */
 export function setTill(ui: Ui, paying: Paying | null) {
+  const open = ui.frame.hasAttribute('data-paying');
+  const focused = document.activeElement;
   ui.frame.toggleAttribute('data-paying', paying !== null);
-  if (!paying) return;
+  if (!paying) {
+    if (open && ui.till.panel.contains(focused)) ui.cups.get('hot')?.focus({ preventScroll: true });
+    return;
+  }
   const price = billOf(paying.served), tip = paying.served.reduce((sum, cup) => sum + cup.verdict.tip, 0), due = paying.cash ? paying.cash - price : 0;
-  const row = (label: string, value: string, className = '') => h('div', { class: className }, h('dt', {}, label), h('dd', {}, value));
+  const row = (label: string, value: string, className = '', warning = '') => h('div', { class: className },
+    h('dt', {}, label, ...(warning ? [h('span', { class: 'ctg-short' }, warning)] : [])), h('dd', {}, value));
   ui.till.bill.replaceChildren(
     row(t('Price'), `${price}${tip ? `  (${t('+{coins} tip', { coins: tip })})` : ''}`),
     row(t('Paid'), paying.cash ? String(paying.cash) : t('Card')),
     // What the change comes to is the barista's sum to do: the till shows only what has been counted out.
-    ...(due ? [row(t('Counted'), String(paying.given), 'ctg-change')] : []));
+    ...(due ? [row(t('Counted'), String(paying.given), 'ctg-change', paying.short && owed(paying) > 0 ? paySays(paying) : '')] : []));
   for (const [value, node] of ui.till.coins) { node.hidden = due === 0; node.disabled = paying.given + value > paying.cash; }
   ui.till.clear.hidden = due === 0; ui.till.clear.disabled = paying.given === 0;
   ui.till.take.textContent = due ? t('Hand over the change') : t('Take payment');
   ui.till.take.disabled = due !== 0 && paying.given === 0;
+  if (!open || (focused?.hasAttribute('disabled') && ui.till.panel.contains(focused))) {
+    ([...ui.till.coins.values()].find(coin => !coin.hidden && !coin.disabled) ?? ui.till.take).focus({ preventScroll: true });
+  }
 }
 
 const markWords: Record<Mark, TextKey> = {
@@ -377,7 +392,7 @@ export type Card = {
   /** What the till can buy tonight. */
   shop?: { purse: number; items: readonly ShopItem[]; buy(upgrade: UpgradeId): void };
   /** A second, quieter button beside the way on. */
-  aside?: { label: string; run(): void };
+  aside?: { label: string; run(): void | Promise<unknown> };
 };
 export type ShopItem = { id: UpgradeId; name: string; does: string; price: number; owned: boolean };
 /** A card over the whole game. Its one button is the only way on, and it takes the keyboard's focus. */
@@ -388,23 +403,37 @@ export function showCard(ui: Ui, card: Card, onAction: () => void) {
   heading.id = 'ctg-card-title';
   const bar = h('div', { class: `ctg-card-bar${(card.bar ?? 0) >= 1 ? ' made' : ''}`, 'aria-hidden': 'true' }, h('i'));
   bar.style.setProperty('--ratio', String(Math.min(1, card.bar ?? 0)));
-  const panel = h('div', { class: 'ctg-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-card-title' },
+  const info = h('div', { class: 'ctg-card-info', tabindex: '0', role: 'group', 'aria-labelledby': 'ctg-card-title' },
     ...(card.glyph ? [h('div', { class: 'ctg-card-glyph', 'aria-hidden': 'true' }, card.glyph)] : []),
     heading,
     ...(card.sub ? [h('p', { class: 'ctg-card-sub' }, card.sub)] : []),
+    ...(card.aside ? [] : [ui.notice]),
     ...(card.flash ? [h('p', { class: 'ctg-card-flash' }, card.flash)] : []),
     ...(card.bar === undefined ? [] : [bar]),
     ...(card.rows ? [h('dl', { class: 'ctg-card-rows' }, ...card.rows.map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value))))] : []),
     ...(card.shop ? [shopOf(card.shop)] : []),
     ...(card.notes ?? []).map(note => h('p', { class: 'ctg-card-note' }, note)),
+    ...(card.aside ? [ui.notice] : []));
+  const panel = h('div', { class: 'ctg-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-card-title' },
+    info,
     ...(card.aside ? [asideOf(card.aside)] : []),
     go);
-  ui.scrim.replaceChildren(panel); ui.scrim.hidden = false;
-  go.focus({ preventScroll: true });
+  showPanel(ui, panel, go);
 }
 function asideOf(aside: NonNullable<Card['aside']>) {
   const quiet = button('ctg-aside', aside.label);
-  quiet.addEventListener('click', aside.run);
+  quiet.addEventListener('click', () => {
+    if (quiet.hasAttribute('aria-busy')) return;
+    const pending = aside.run();
+    if (!pending) return;
+    quiet.setAttribute('aria-busy', 'true');
+    quiet.setAttribute('aria-disabled', 'true');
+    const restore = () => {
+      quiet.removeAttribute('aria-busy');
+      quiet.removeAttribute('aria-disabled');
+    };
+    void pending.then(restore, restore);
+  });
   return quiet;
 }
 function shopOf(shop: NonNullable<Card['shop']>) {
@@ -417,7 +446,19 @@ function shopOf(shop: NonNullable<Card['shop']>) {
   });
   return h('section', { class: 'ctg-shop', 'aria-label': t('Shop') }, h('div', { class: 'ctg-shop-head' }, h('b', {}, t('Shop')), h('span', {}, t('{coins} in the till to spend', { coins: shop.purse }))), h('ul', {}, ...items));
 }
-export function hideScrim(ui: Ui) { ui.scrim.hidden = true; ui.scrim.replaceChildren(); }
+function showPanel(ui: Ui, panel: HTMLElement, initial: HTMLElement) {
+  ui.scrim.replaceChildren(panel);
+  ui.scrim.hidden = false;
+  ui.view.parentElement!.inert = ui.bench.inert = true;
+  initial.focus({ preventScroll: true });
+}
+
+export function hideScrim(ui: Ui) {
+  ui.crewPanel.insertAdjacentElement('beforebegin', ui.notice);
+  ui.view.parentElement!.inert = ui.bench.inert = false;
+  ui.scrim.hidden = true;
+  ui.scrim.replaceChildren();
+}
 
 /** The recipes: everything the kiosk can make now, and what each takes. */
 export function showRecipes(ui: Ui, count: number, locale: Locale, close: () => void) {
@@ -441,10 +482,9 @@ export function showRecipes(ui: Ui, count: number, locale: Locale, close: () => 
         part(t('Lid'))));
   });
   const next = tools[count];
-  const panel = h('div', { class: 'ctg-notebook', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-book-title' }, h('div', { class: 'ctg-notebook-head' }, heading, h('div', { class: 'ctg-notebook-tools' }, ui.assist, ui.sound, done)), ...rows,
+  const panel = h('div', { class: 'ctg-notebook', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-book-title' }, h('div', { class: 'ctg-notebook-head' }, heading, h('div', { class: 'ctg-notebook-tools' }, ui.assist, ui.sound, done)), ui.notice, ...rows,
     ...(next ? [h('p', { class: 'ctg-empty' }, `🔒 ${next.name[locale]} · ${t('Make the goal and a new tool arrives tomorrow.')}`)] : []));
-  ui.scrim.replaceChildren(panel); ui.scrim.hidden = false;
-  done.focus({ preventScroll: true });
+  showPanel(ui, panel, done);
 }
 
 /** Which day's name and weather a card shows: the day after the last has none. */

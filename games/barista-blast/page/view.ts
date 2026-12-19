@@ -9,7 +9,7 @@ import { aimCamera, followCamera, lensOf, type Camera, type Lens, type Viewport 
 import { talkCard, wordCard, type Drawn } from './cards';
 import { blastMilestones, launchCard, pick, timeoutLine } from './copy';
 import type { BlastEvent } from './events';
-import { drawBoost, drawCaffeine, drawHint, drawPressure, drawRefills, drawTap, drawToast, drawTopBar, hudRow, hudScale, label, squat, topBar, type BlastTap, type HudWords } from './hud';
+import { aimingLayout, drawBoost, drawCaffeine, drawHint, drawPressure, drawRefills, drawTap, drawToast, drawTopBar, hudRow, hudScale, label, squat, topBar, type BlastTap, type HudWords } from './hud';
 import { assistCopy, comboCopy, hitCopy, moodOf, moodTone, nodeOf, tellsOf } from './nodes';
 import { formatTokens, tokenUnit } from './numbers';
 import { aimStep, holdStep, type BlastPhase } from './phase';
@@ -890,11 +890,10 @@ export class BlastScene {
       }
     }
     if (!run) {
-      // On a phone the page's buttons and the pilot card take the top of the screen, so the title starts below them.
-      const [first, second] = sprites.logo, top = view.width < 640 ? Math.max(view.height * 0.04, 124) : view.height * 0.04;
-      ctx.drawImage(first.image, view.width / 2 - first.width / 2 - first.width * 0.06, top, first.width, first.height);
-      ctx.drawImage(second.image, view.width / 2 - second.width / 2 + first.width * 0.08, top + first.height * 0.62, second.width, second.height);
-      drawPressure(ctx, phase.kind === 'charging' ? blastPower(holdStep(phase, now)) : 0, view.width, view.height, k, this.words('Pressure'));
+      const { first, second, pressure } = aimingLayout(view, ...sprites.logo);
+      ctx.drawImage(sprites.logo[0].image, first.x, first.y, first.w, first.h);
+      ctx.drawImage(sprites.logo[1].image, second.x, second.y, second.w, second.h);
+      drawPressure(ctx, phase.kind === 'charging' ? blastPower(holdStep(phase, now)) : 0, pressure, this.words('Pressure'));
       if (!keep.aimHint && !this.touring) drawHint(ctx, this.words('Hold to set the angle, let go to launch'), view.width, view.height - 64 * Math.max(k, 0.85), k, 1);
       this.tourNote(null);
       return;
