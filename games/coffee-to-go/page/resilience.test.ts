@@ -60,7 +60,7 @@ describe('Coffee To Go resilience', () => {
     expect(open).toHaveBeenCalledTimes(2);
     expect(document.activeElement).toBe(root.querySelector('.ctg-go'));
     root.querySelector<HTMLButtonElement>('.ctg-go')!.click();
-    expect(notice.closest('.ctg-window')).toBeTruthy();
+    expect(notice.closest('.ctg-service')).toBeTruthy();
     expect(root.querySelector<HTMLElement>('.ctg-window')!.inert).toBe(false);
 
     const canvas = root.querySelector<HTMLCanvasElement>('.ctg-view')!;

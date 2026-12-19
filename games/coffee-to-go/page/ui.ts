@@ -454,7 +454,7 @@ function showPanel(ui: Ui, panel: HTMLElement, initial: HTMLElement) {
 }
 
 export function hideScrim(ui: Ui) {
-  ui.crewPanel.before(ui.notice);
+  ui.crewPanel.insertAdjacentElement('beforebegin', ui.notice);
   ui.view.parentElement!.inert = ui.bench.inert = false;
   ui.scrim.hidden = true;
   ui.scrim.replaceChildren();
