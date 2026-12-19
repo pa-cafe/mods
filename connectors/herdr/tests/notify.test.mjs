@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -101,4 +102,42 @@ test('another process can take over only after expiry and the late sender cannot
   assert.deepEqual(late, { sent: false, reason: 'delivery_failed' });
   assert.deepEqual(await notify(), duplicate);
   assert.deepEqual(ids, ['herdr-' + key]);
+});
+
+test('two processes reclaiming an expired lease report one delivery and one duplicate', { timeout: 15_000 }, async t => {
+  const runner = `
+    import { notifyHerdrEvent } from ${JSON.stringify(new URL('../notify.mjs', import.meta.url).href)};
+    process.on('message', async config => {
+      let requests = 0;
+      const result = await notifyHerdrEvent(${JSON.stringify(event)}, {
+        ...config, readAgent: async () => (${JSON.stringify(snapshot)}),
+        fetcher: async () => { requests++; return { ok: true }; },
+      });
+      process.send({ result, requests });
+    });
+    process.send('ready');
+  `;
+  const peers = [1, 2].map(() => spawn(process.execPath, ['--input-type=module', '-e', runner], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] }));
+  t.after(() => peers.forEach(child => child.kill()));
+  const receive = () => Promise.all(peers.map(child => once(child, 'message').then(([message]) => message)));
+  assert.deepEqual(await receive(), ['ready', 'ready']);
+  for (const kind of ['legacy', 'marker']) {
+    for (let i = 0; i < 16; i++) {
+      const { config, path } = setup(t);
+      if (kind === 'legacy') writeFileSync(path, JSON.stringify({ owner: 'old', expires: 0, sent: null }));
+      else {
+        mkdirSync(path);
+        const marker = join(path, 'old'), old = new Date(Date.now() - 90_000);
+        writeFileSync(marker, '');
+        utimesSync(marker, old, old);
+      }
+      const pending = receive();
+      for (const child of peers) child.send(config);
+      const pair = await pending;
+      assert.deepEqual(pair.sort((a, b) => a.requests - b.requests), [
+        { result: duplicate, requests: 0 },
+        { result: { sent: true, status: 'blocked' }, requests: 1 },
+      ], kind + ' ' + JSON.stringify(pair));
+    }
+  }
 });

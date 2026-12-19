@@ -108,7 +108,11 @@ function claimDelivery(claims, key) {
   const path = join(claims, key), owner = randomUUID(), temporary = join(claims, owner);
   try {
     mkdirSync(claims, { recursive: true });
-    if (!clearExpired(path, false)) return 'duplicate';
+    try {
+      if (!clearExpired(path, false)) return 'duplicate';
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
     mkdirSync(temporary, { mode: 0o700 });
     try {
       writeFileSync(join(temporary, owner), '', { mode: 0o600 });
