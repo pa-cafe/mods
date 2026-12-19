@@ -231,7 +231,7 @@ ${iconRules}
 .ctg-coin:first-child { width:86px; border-radius:10px; background:linear-gradient(135deg, #CDEFD8, #7FCF9E); }
 .ctg-coin:disabled { opacity:.35; cursor:default; }
 
-.ctg-scrim { position:absolute; inset:0; z-index:5; display:grid; grid-template:minmax(0,1fr) / minmax(0,1fr); place-items:center; padding:14px; background:rgba(38,63,53,.6); overflow:auto; }
+.ctg-scrim { container:counter-overlay / size; position:absolute; inset:0; z-index:5; display:grid; grid-template:minmax(0,1fr) / minmax(0,1fr); place-items:center; padding:14px; background:rgba(38,63,53,.6); overflow:auto; }
 .ctg-scrim[hidden] { display:none; }
 .ctg-card { display:grid; grid-template-rows:minmax(0,1fr); grid-template-columns:minmax(0,1fr); gap:10px; width:min(360px,100%); max-height:100%; padding:18px; border:3px solid var(--ink); border-radius:22px; background:var(--cream); text-align:center; box-shadow:0 6px 0 var(--ink); animation:ctg-pop .25s ease-out; }
 .ctg-card-info { display:grid; align-content:start; gap:10px; min-height:0; overflow:auto; overscroll-behavior:contain; padding:4px 5px 7px; }
@@ -242,8 +242,8 @@ ${iconRules}
 .ctg-card-glyph { font-size:40px; line-height:1; }
 .ctg-card-rows { display:grid; gap:4px; margin:0; padding:8px 12px; border-radius:12px; background:rgba(138,90,60,.12); }
 .ctg-card-rows div { display:flex; justify-content:space-between; gap:12px; font-size:15px; }
-.ctg-card-rows dt { font-weight:700; }
-.ctg-card-rows dd { margin:0; font-weight:900; }
+.ctg-card-rows dt { text-align:start; font-weight:700; }
+.ctg-card-rows dd { margin:0; text-align:end; font-weight:900; font-variant-numeric:tabular-nums; }
 .ctg-card-note { margin:0; font-size:14px; font-weight:700; }
 /* The shop on the closing card. */
 .ctg-shop { display:grid; gap:6px; padding:8px; border:2.5px solid var(--ink); border-radius:12px; background:#FFF3C9; text-align:left; }
@@ -260,7 +260,9 @@ ${iconRules}
 .ctg-card-bar { height:14px; overflow:hidden; border:2.5px solid var(--ink); border-radius:999px; background:#fff; }
 .ctg-card-bar i { display:block; width:calc(var(--ratio,0) * 100%); height:100%; background:var(--gold); }
 .ctg-card-bar.made i { background:#2FBF71; }
-.ctg-aside { min-height:44px; border:3px solid var(--ink); border-radius:14px; background:var(--cream, #FFF8E7); font-size:16px; font-weight:800; }
+.ctg-aside { min-height:44px; border:3px solid var(--ink); border-radius:14px; background:var(--cream, #FFF8E7); font-size:16px; font-weight:800; box-shadow:0 3px 0 var(--ink); }
+.ctg-aside[aria-busy="true"] { background:#E7E2D6; box-shadow:none; cursor:progress; }
+.ctg-aside:active:not([aria-disabled]) { transform:translateY(2px); box-shadow:0 1px 0 var(--ink); }
 .ctg-go { min-height:52px; border:3px solid var(--ink); border-radius:14px; background:#FF8FB0; color:var(--ink); font-size:18px; font-weight:900; box-shadow:0 4px 0 var(--ink); }
 .ctg-go:active { transform:translateY(3px); box-shadow:0 1px 0 var(--ink); }
 
@@ -276,6 +278,25 @@ ${iconRules}
   .ctg-card-info { gap:7px; }
   .ctg-card-glyph { font-size:30px; }
   .ctg-card .ctg-go { min-height:46px; }
+}
+@container counter-overlay (max-height:360px) {
+  .ctg-card:has(> .ctg-aside) {
+    width:min(420px,100%); grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:10px;
+    .ctg-card-info { grid-column:1 / -1; gap:5px; }
+    .ctg-card-glyph { display:none; }
+    h2 { font-size:19px; }
+    .ctg-card-rows { gap:2px; padding:6px 9px; }
+    .ctg-card-rows div { font-size:14px; }
+    .ctg-go, .ctg-aside { min-width:0; min-height:46px; padding:5px; font-size:14px; line-height:1.18; overflow-wrap:anywhere; }
+  }
+}
+@container counter-overlay (max-height:250px) {
+  .ctg-card:has(> .ctg-aside) {
+    padding-block:6px 9px; row-gap:6px;
+    .ctg-card-info { gap:3px; padding-block:0 2px; line-height:1.2; }
+    .ctg-card-rows { gap:1px; padding-block:4px; }
+    .ctg-notice { padding-block:2px; }
+  }
 }
 @media (prefers-reduced-motion: reduce) { .ctg-card, .ctg-notebook { animation:none; } }
 .ctg-notebook h2 { margin:0; font-size:20px; font-weight:900; }

@@ -52,7 +52,7 @@ export const togoMessages = [
   ['{coins} short of the goal.', '離目標還差 {coins} 元。', '离目标还差 {coins} 元。', '目標まであと{coins}コイン。', '목표까지 {coins}원 모자라요.'],
   ['New tomorrow: {tool}', '明天的新設備：{tool}', '明天的新设备：{tool}', '明日届く道具：{tool}', '내일 들어올 도구: {tool}'],
   ['New today: {tool}', '今天的新設備：{tool}', '今天的新设备：{tool}', '今日からの道具：{tool}', '오늘부터 쓰는 도구: {tool}'],
-  ['Days that made the goal', '達標天數', '达标天数', '目標を達成した日', '목표를 채운 날'],
+  ['Days on target', '達標天數', '达标天数', '目標を達成した日', '목표를 채운 날'],
   ['{made} of {days}', '{made} / {days}', '{made} / {days}', '{days}日中{made}日', '{days}일 중 {made}일'],
   ['{count} in a row', '連續 {count} 杯', '连续 {count} 杯', '{count}連続', '{count}연속'],
 

@@ -381,7 +381,7 @@ export type Card = {
   /** What the till can buy tonight. */
   shop?: { purse: number; items: readonly ShopItem[]; buy(upgrade: UpgradeId): void };
   /** A second, quieter button beside the way on. */
-  aside?: { label: string; run(): void };
+  aside?: { label: string; run(): void | Promise<unknown> };
 };
 export type ShopItem = { id: UpgradeId; name: string; does: string; price: number; owned: boolean };
 /** A card over the whole game. Its one button is the only way on, and it takes the keyboard's focus. */
@@ -396,12 +396,13 @@ export function showCard(ui: Ui, card: Card, onAction: () => void) {
     ...(card.glyph ? [h('div', { class: 'ctg-card-glyph', 'aria-hidden': 'true' }, card.glyph)] : []),
     heading,
     ...(card.sub ? [h('p', { class: 'ctg-card-sub' }, card.sub)] : []),
-    ui.notice,
+    ...(card.aside ? [] : [ui.notice]),
     ...(card.flash ? [h('p', { class: 'ctg-card-flash' }, card.flash)] : []),
     ...(card.bar === undefined ? [] : [bar]),
     ...(card.rows ? [h('dl', { class: 'ctg-card-rows' }, ...card.rows.map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value))))] : []),
     ...(card.shop ? [shopOf(card.shop)] : []),
-    ...(card.notes ?? []).map(note => h('p', { class: 'ctg-card-note' }, note)));
+    ...(card.notes ?? []).map(note => h('p', { class: 'ctg-card-note' }, note)),
+    ...(card.aside ? [ui.notice] : []));
   const panel = h('div', { class: 'ctg-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-card-title' },
     info,
     ...(card.aside ? [asideOf(card.aside)] : []),
@@ -410,7 +411,18 @@ export function showCard(ui: Ui, card: Card, onAction: () => void) {
 }
 function asideOf(aside: NonNullable<Card['aside']>) {
   const quiet = button('ctg-aside', aside.label);
-  quiet.addEventListener('click', aside.run);
+  quiet.addEventListener('click', () => {
+    if (quiet.hasAttribute('aria-busy')) return;
+    const pending = aside.run();
+    if (!pending) return;
+    quiet.setAttribute('aria-busy', 'true');
+    quiet.setAttribute('aria-disabled', 'true');
+    const restore = () => {
+      quiet.removeAttribute('aria-busy');
+      quiet.removeAttribute('aria-disabled');
+    };
+    void pending.then(restore, restore);
+  });
   return quiet;
 }
 function shopOf(shop: NonNullable<Card['shop']>) {

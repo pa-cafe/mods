@@ -48,7 +48,7 @@ export type TogoOptions = {
   /** Opens the picture on the game's canvas. By default, the three.js scene, where the browser has WebGL; where it has none, or this returns nothing, the game goes on without a picture. */
   picture?(canvas: HTMLCanvasElement): Picture | null | Promise<Picture | null>;
   /** The closing card offers to share the season when this is given: the carrying page decides where it goes. A phone opens its share sheet only on the press itself, so draw `ended`'s receipt before it comes. */
-  share?(receipt: Receipt): void;
+  share?(receipt: Receipt): void | Promise<unknown>;
   /** Who comes and what they ask for is drawn from this. By default, a new number for every game. */
   seed?(): number;
 };
@@ -212,7 +212,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
           title: t('The window is shut'), glyph: '☕', ...(record ? { flash: t('New best!') } : {}),
           rows: [
             [t('Days open'), String(shift.day)],
-            [t('Days that made the goal'), t('{made} of {days}', { made: shift.book.met, days: shift.day })],
+            [t('Days on target'), t('{made} of {days}', { made: shift.book.met, days: shift.day })],
             [t('Total'), t('{coins} coins', { coins: shift.book.till })],
             ...(shift.book.spent ? [[t('Spent on the shop'), t('{coins} coins', { coins: shift.book.spent })] as [string, string]] : []),
           ],

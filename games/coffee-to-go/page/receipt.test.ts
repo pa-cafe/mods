@@ -13,7 +13,7 @@ describe('Coffee To Go season receipt', () => {
     expect(togoReceipt(shift, shift.book.till, true)).toEqual({
       game: 'coffee-to-go', title: '☕ Coffee To Go', label: 'Season takings', headline: `${shift.book.till.toLocaleString('en')} coins`, badge: 'New best!',
       rows: [
-        ['Days that made the goal', `${shift.book.met} of ${shift.day}`],
+        ['Days on target', `${shift.book.met} of ${shift.day}`],
         ['Cups handed out', String(handed.length)],
         ['Perfect cups', String(handed.filter(served => served.verdict.stars === 3).length)],
         ['Best season', shift.book.till.toLocaleString('en')],

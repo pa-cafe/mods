@@ -14,7 +14,7 @@ export function togoReceipt(shift: Shift, best: number, record: boolean): Receip
     game: togoCard.id, title: `☕ ${togoCard.title[locale]}`, label: togoCard.score.label[locale], headline: t('{coins} coins', { coins: book.till.toLocaleString(locale) }),
     ...(record ? { badge: t('New best!') } : {}),
     rows: [
-      [t('Days that made the goal'), t('{made} of {days}', { made: book.met, days: shift.day })],
+      [t('Days on target'), t('{made} of {days}', { made: book.met, days: shift.day })],
       [t('Cups handed out'), String(handed.length)],
       [t('Perfect cups'), String(handed.filter(served => served.verdict.stars === 3).length)],
       [t('Best season'), best.toLocaleString(locale)],
