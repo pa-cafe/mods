@@ -228,7 +228,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   function buy(upgrade: UpgradeId) {
     const before = shift;
     dispatch({ action: 'buy', upgrade });
-    if (shift !== before) { sound.play('paid'); overlay?.(); ui.scrim.querySelector<HTMLElement>(`[data-upgrade="${upgrade}"] button`)?.focus({ preventScroll: true }); }
+    if (shift !== before) { sound.play('paid'); overlay?.(); ui.scrim.querySelector<HTMLElement>(`[data-upgrade="${upgrade}"] button`)?.focus(); }
   }
 
   function showStageCard() {
@@ -456,7 +456,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     if (event.key === 'Escape' && sheet) { event.preventDefault(); closeRecipes(); return; }
     if (event.key !== 'Tab' || !covered()) return;
     // Focus stays on the sheet: Tab goes round its buttons.
-    const stops = [...ui.scrim.querySelectorAll<HTMLElement>('button:not(:disabled)')];
+    const stops = [...ui.scrim.querySelectorAll<HTMLElement>('button:not(:disabled, [hidden]), [tabindex="0"]')];
     if (!stops.length) return;
     const first = stops[0], end = stops[stops.length - 1], at = document.activeElement;
     if (event.shiftKey && (at === first || !ui.scrim.contains(at))) { event.preventDefault(); end.focus(); }

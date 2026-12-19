@@ -50,12 +50,18 @@ describe('Coffee To Go resilience', () => {
     const retry = root.querySelector<HTMLButtonElement>('.ctg-notice-retry')!;
     expect(notice.hidden).toBe(false);
     expect(retry.hidden).toBe(false);
-
+    expect(notice.closest('[role="dialog"]')).toBe(root.querySelector('.ctg-card'));
+    expect(root.querySelector<HTMLElement>('.ctg-window')!.inert).toBe(true);
+    retry.focus();
     retry.click();
     await Promise.resolve();
     await Promise.resolve();
     expect(notice.hidden).toBe(true);
     expect(open).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(root.querySelector('.ctg-go'));
+    root.querySelector<HTMLButtonElement>('.ctg-go')!.click();
+    expect(notice.closest('.ctg-window')).toBeTruthy();
+    expect(root.querySelector<HTMLElement>('.ctg-window')!.inert).toBe(false);
 
     const canvas = root.querySelector<HTMLCanvasElement>('.ctg-view')!;
     const lost = new Event('webglcontextlost', { cancelable: true });

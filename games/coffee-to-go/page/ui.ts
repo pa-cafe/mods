@@ -164,9 +164,11 @@ export function setTurn(ui: Ui, view: 'front' | 'left' | 'right') {
 
 /** Shows or hides the inline resilience notice banner inside the window. */
 export function setNotice(ui: Ui, text: string | null, showRetry = false) {
+  const returnFocus = ui.noticeRetry === document.activeElement && (!text || !showRetry);
   ui.notice.hidden = !text;
   ui.noticeText.textContent = text ?? '';
   ui.noticeRetry.hidden = !text || !showRetry;
+  if (returnFocus) (ui.scrim.querySelector<HTMLElement>('.ctg-go, .ctg-x') ?? ui.recipes).focus({ preventScroll: true });
 }
 
 /**
@@ -388,19 +390,21 @@ export function showCard(ui: Ui, card: Card, onAction: () => void) {
   heading.id = 'ctg-card-title';
   const bar = h('div', { class: `ctg-card-bar${(card.bar ?? 0) >= 1 ? ' made' : ''}`, 'aria-hidden': 'true' }, h('i'));
   bar.style.setProperty('--ratio', String(Math.min(1, card.bar ?? 0)));
-  const panel = h('div', { class: 'ctg-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-card-title' },
+  const info = h('div', { class: 'ctg-card-info', tabindex: '0', role: 'group', 'aria-labelledby': 'ctg-card-title' },
     ...(card.glyph ? [h('div', { class: 'ctg-card-glyph', 'aria-hidden': 'true' }, card.glyph)] : []),
     heading,
     ...(card.sub ? [h('p', { class: 'ctg-card-sub' }, card.sub)] : []),
+    ui.notice,
     ...(card.flash ? [h('p', { class: 'ctg-card-flash' }, card.flash)] : []),
     ...(card.bar === undefined ? [] : [bar]),
     ...(card.rows ? [h('dl', { class: 'ctg-card-rows' }, ...card.rows.map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value))))] : []),
     ...(card.shop ? [shopOf(card.shop)] : []),
-    ...(card.notes ?? []).map(note => h('p', { class: 'ctg-card-note' }, note)),
+    ...(card.notes ?? []).map(note => h('p', { class: 'ctg-card-note' }, note)));
+  const panel = h('div', { class: 'ctg-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-card-title' },
+    info,
     ...(card.aside ? [asideOf(card.aside)] : []),
     go);
-  ui.scrim.replaceChildren(panel); ui.scrim.hidden = false;
-  go.focus({ preventScroll: true });
+  showPanel(ui, panel, go);
 }
 function asideOf(aside: NonNullable<Card['aside']>) {
   const quiet = button('ctg-aside', aside.label);
@@ -417,7 +421,19 @@ function shopOf(shop: NonNullable<Card['shop']>) {
   });
   return h('section', { class: 'ctg-shop', 'aria-label': t('Shop') }, h('div', { class: 'ctg-shop-head' }, h('b', {}, t('Shop')), h('span', {}, t('{coins} in the till to spend', { coins: shop.purse }))), h('ul', {}, ...items));
 }
-export function hideScrim(ui: Ui) { ui.scrim.hidden = true; ui.scrim.replaceChildren(); }
+function showPanel(ui: Ui, panel: HTMLElement, initial: HTMLElement) {
+  ui.scrim.replaceChildren(panel);
+  ui.scrim.hidden = false;
+  ui.view.parentElement!.inert = ui.bench.inert = true;
+  initial.focus({ preventScroll: true });
+}
+
+export function hideScrim(ui: Ui) {
+  ui.hud.after(ui.notice);
+  ui.view.parentElement!.inert = ui.bench.inert = false;
+  ui.scrim.hidden = true;
+  ui.scrim.replaceChildren();
+}
 
 /** The recipes: everything the kiosk can make now, and what each takes. */
 export function showRecipes(ui: Ui, count: number, locale: Locale, close: () => void) {
@@ -441,10 +457,9 @@ export function showRecipes(ui: Ui, count: number, locale: Locale, close: () => 
         part(t('Lid'))));
   });
   const next = tools[count];
-  const panel = h('div', { class: 'ctg-notebook', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-book-title' }, h('div', { class: 'ctg-notebook-head' }, heading, h('div', { class: 'ctg-notebook-tools' }, ui.assist, ui.sound, done)), ...rows,
+  const panel = h('div', { class: 'ctg-notebook', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-book-title' }, h('div', { class: 'ctg-notebook-head' }, heading, h('div', { class: 'ctg-notebook-tools' }, ui.assist, ui.sound, done)), ui.notice, ...rows,
     ...(next ? [h('p', { class: 'ctg-empty' }, `🔒 ${next.name[locale]} · ${t('Make the goal and a new tool arrives tomorrow.')}`)] : []));
-  ui.scrim.replaceChildren(panel); ui.scrim.hidden = false;
-  done.focus({ preventScroll: true });
+  showPanel(ui, panel, done);
 }
 
 /** Which day's name and weather a card shows: the day after the last has none. */
