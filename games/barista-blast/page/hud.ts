@@ -190,8 +190,24 @@ export function drawBoost(ctx: CanvasRenderingContext2D, run: BlastRun, card: Dr
 }
 
 
-export function drawPressure(ctx: CanvasRenderingContext2D, power: number, width: number, height: number, k: number, text: string) {
-  const r = Math.max(k, 0.75), w = 50 * r, h = 176 * r, x = width - w - 18 * r, y = height * 0.24;
+export function aimingLayout(view: Size, first: Size, second: Size) {
+  const { width, height } = view, r = Math.max(hudScale(view), 0.75);
+  const pressure = { x: width - 68 * r, y: height * 0.24, w: 50 * r, h: 176 * r, r };
+  const besideControls = width >= 800 || (width >= 480 && squat(view));
+  const left = besideControls ? 224 : 8, right = besideControls ? width - 118 : pressure.x - 6;
+  const top = besideControls ? height * 0.04 : Math.max(height * 0.04, 124);
+  const before = Math.max(first.width * 0.56, second.width / 2 - first.width * 0.08);
+  const after = Math.max(first.width * 0.44, second.width / 2 + first.width * 0.08);
+  const scale = Math.min(1, (right - left) / (before + after), Math.max(0, height * 0.55 - top) / (first.height * 0.62 + second.height));
+  const center = Math.min(right - after * scale, Math.max(width / 2, left + before * scale));
+  return {
+    first: { x: center - first.width * 0.56 * scale, y: top, w: first.width * scale, h: first.height * scale },
+    second: { x: center + (first.width * 0.08 - second.width / 2) * scale, y: top + first.height * 0.62 * scale, w: second.width * scale, h: second.height * scale },
+    pressure,
+  };
+}
+
+export function drawPressure(ctx: CanvasRenderingContext2D, power: number, { x, y, w, h, r }: Box & { r: number }, text: string) {
   pill(ctx, x, y, w, h, CREAM);
   const inner = { x: x + 10 * r, y: y + 10 * r, w: w - 20 * r, h: h - 20 * r };
   ctx.beginPath(); ctx.roundRect(inner.x, inner.y, inner.w, inner.h, inner.w / 2); ctx.fillStyle = '#E7DBC6'; ctx.fill();
