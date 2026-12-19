@@ -3,7 +3,7 @@
 // What this file keeps is the pace: when the clock runs, when a card waits for a tap, how long a verdict stays.
 import type { Receipt } from '../../kit/receipt.ts';
 import { attachWebGLContext, watchVisibility, type AssetStatus } from '../../kit/page/resilience.ts';
-import { togoReceipt } from './receipt.ts';
+import { togoClosingCard, togoReceipt } from './receipt.ts';
 import { days } from '../days.ts';
 import { tools, type LiquidId, type ToolId } from '../drinks.ts';
 import { guests } from '../guests.ts';
@@ -209,16 +209,8 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
       }
       case 'done':
         return {
-          title: t('The window is shut'), glyph: '☕', ...(record ? { flash: t('New best!') } : {}),
-          rows: [
-            [t('Days open'), String(shift.day)],
-            [t('Days on target'), t('{made} of {days}', { made: shift.book.met, days: shift.day })],
-            [t('Total'), t('{coins} coins', { coins: shift.book.till })],
-            ...(shift.book.spent ? [[t('Spent on the shop'), t('{coins} coins', { coins: shift.book.spent })] as [string, string]] : []),
-          ],
-          notes: [t('Best total {coins}', { coins: best })],
+          ...togoClosingCard(shift, best, record),
           ...(options.share ? { aside: { label: t('Share this season'), run: () => options.share!(receiptOf()) } } : {}),
-          action: t('Play again'),
         };
       default: return null;
     }

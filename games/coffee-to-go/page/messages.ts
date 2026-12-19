@@ -47,7 +47,7 @@ export const togoMessages = [
   ['Shop', '小店升級', '小店升级', 'お店の改装', '가게 업그레이드'],
   ['{coins} in the till to spend', '錢櫃裡可用 {coins} 元', '钱柜里可用 {coins} 元', '使えるお金 {coins}コイン', '쓸 수 있는 돈 {coins}원'],
   ['Bought', '已購買', '已购买', '購入済み', '구매함'],
-  ['Spent on the shop', '花在小店', '花在小店', 'お店に使った', '가게에 쓴 돈'],
+  ['Shop costs', '花在小店', '花在小店', 'お店に使った', '가게에 쓴 돈'],
   ['Goal made!', '達標！', '达标！', '目標達成！', '목표 달성!'],
   ['{coins} short of the goal.', '離目標還差 {coins} 元。', '离目标还差 {coins} 元。', '目標まであと{coins}コイン。', '목표까지 {coins}원 모자라요.'],
   ['New tomorrow: {tool}', '明天的新設備：{tool}', '明天的新设备：{tool}', '明日届く道具：{tool}', '내일 들어올 도구: {tool}'],

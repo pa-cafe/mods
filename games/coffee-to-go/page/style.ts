@@ -279,7 +279,10 @@ ${iconRules}
   .ctg-card-glyph { font-size:30px; }
   .ctg-card .ctg-go { min-height:46px; }
 }
-@container counter-overlay (max-height:360px) {
+@media (max-height:360px) {
+  .ctg-scrim:has(.ctg-aside) { padding-block:3px 9px; }
+}
+@container counter-overlay (max-height:400px) {
   .ctg-card:has(> .ctg-aside) {
     width:min(420px,100%); grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:10px;
     .ctg-card-info { grid-column:1 / -1; gap:5px; }
@@ -290,12 +293,13 @@ ${iconRules}
     .ctg-go, .ctg-aside { min-width:0; min-height:46px; padding:5px; font-size:14px; line-height:1.18; overflow-wrap:anywhere; }
   }
 }
-@container counter-overlay (max-height:250px) {
+@container counter-overlay (max-height:300px) {
   .ctg-card:has(> .ctg-aside) {
     padding-block:6px 9px; row-gap:6px;
-    .ctg-card-info { gap:3px; padding-block:0 2px; line-height:1.2; }
-    .ctg-card-rows { gap:1px; padding-block:4px; }
-    .ctg-notice { padding-block:2px; }
+    .ctg-card-info { gap:2px; padding-block:0 2px; line-height:1.2; }
+    .ctg-card-rows { gap:1px; padding-block:3px; }
+    .ctg-card-flash { font-size:14px; }
+    .ctg-notice { padding-block:1px; }
   }
 }
 @media (prefers-reduced-motion: reduce) { .ctg-card, .ctg-notebook { animation:none; } }
