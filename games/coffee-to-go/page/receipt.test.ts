@@ -1,10 +1,24 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { recordedSeason } from '../season.ts';
 import { installTogoHost } from './host.ts';
-import { togoReceipt } from './receipt.ts';
+import { togoClosingCard, togoReceipt } from './receipt.ts';
 
 describe('Coffee To Go season receipt', () => {
   beforeEach(() => installTogoHost({ locale: () => 'en' }));
+
+  it('shows the total once for a record or a tie and compares a lower total with the previous best', () => {
+    const { shift } = recordedSeason(646, 5);
+    const { till, spent } = shift.book;
+    const card = togoClosingCard(shift, till, true);
+    expect(card.flash).toBe('New best!');
+    expect(card.notes).toEqual([]);
+    expect(card.rows).toContainEqual(['Total', till + ' coins']);
+    expect(card.rows).toContainEqual(['Shop costs', spent + ' coins']);
+    const tied = togoClosingCard(shift, till, false);
+    expect(tied.flash).toBeUndefined();
+    expect(tied.notes).toEqual([]);
+    expect(togoClosingCard(shift, till + 1, false).notes).toEqual(['Best total ' + (till + 1)]);
+  });
 
   it('counts the cups that went out of the window, not the guests who walked away', () => {
     const { shift } = recordedSeason(646, 5), log = shift.book.log;
@@ -13,7 +27,7 @@ describe('Coffee To Go season receipt', () => {
     expect(togoReceipt(shift, shift.book.till, true)).toEqual({
       game: 'coffee-to-go', title: '☕ Coffee To Go', label: 'Season takings', headline: `${shift.book.till.toLocaleString('en')} coins`, badge: 'New best!',
       rows: [
-        ['Days that made the goal', `${shift.book.met} of ${shift.day}`],
+        ['Days on target', `${shift.book.met} of ${shift.day}`],
         ['Cups handed out', String(handed.length)],
         ['Perfect cups', String(handed.filter(served => served.verdict.stars === 3).length)],
         ['Best season', shift.book.till.toLocaleString('en')],

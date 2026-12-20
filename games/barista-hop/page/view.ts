@@ -41,6 +41,7 @@ export type HopFrame = { run: HopRun; look: HopLook; lean: number; now: number; 
 
 export class HopView {
   private readonly ctx: CanvasRenderingContext2D;
+  private noticeHeight = 0;
   private width = 0; private height = 0; private scale = 1; private left = 0;
   /** The height at the bottom of the screen, which only ever goes up within a run. */
   private floor = START;
@@ -66,19 +67,26 @@ export class HopView {
   reset() { this.floor = START; this.streets.clear(); this.puffs = []; this.words = []; this.landed = -1e9; }
 
   /** Where the cup button is, for the page's pointer to hit: its middle and radius in CSS pixels. */
-  cupButton() { const r = Math.min(44, this.width * 0.11); return { x: this.width / 2, y: this.height - r - 18, r }; }
+  cupButton() {
+    const room = this.height - this.noticeHeight;
+    const r = Math.min(44, this.width * 0.11, Math.max(22, room * 0.11));
+    return { x: this.width / 2, y: room - r - Math.min(18, room * 0.06), r };
+  }
 
   /** Where the HUD pause/resume button sits during a climb. */
-  pauseButton() { const r = 18; return { x: this.width / 2, y: 14 + r, r }; }
+  pauseButton() { return { x: this.width / 2, y: 32, r: 22 }; }
 
   /** Where the centered Resume button sits while paused. */
-  resumeButton() { const w = Math.min(180, this.width - 48), h = 44; return { x: (this.width - w) / 2, y: this.height * 0.48, w, h }; }
+  resumeButton() { const w = Math.min(180, this.width - 48), h = 44; return { x: (this.width - w) / 2, y: (this.height - this.noticeHeight) * 0.48, w, h }; }
 
   /** Where the pose retry pill sits when character poses fail to load. */
   retryButton(status?: HopFrame['poseStatus']) {
-    if (sheet || status !== 'error') return null;
-    const w = Math.min(270, this.width - 24), h = 34;
-    return { x: (this.width - w) / 2, y: Math.max(60, this.height - h - 14), w, h };
+    return this.noticeHeight && status === 'error' ? this.noticeBox() : null;
+  }
+
+  private noticeBox() {
+    const w = Math.min(270, this.width - 24), h = 44;
+    return { x: (this.width - w) / 2, y: this.height - h - 6, w, h };
   }
 
   /** What a step did, so the screen can answer it. */
@@ -133,9 +141,11 @@ export class HopView {
 
     for (const word of this.words) this.word(word, now);
     this.words = this.words.filter(word => now - word.born < 900);
-    this.hud(frame);
+    this.noticeHeight = !sheet && !frame.over && (frame.poseStatus === 'loading' || frame.poseStatus === 'error') ? 56 : 0;
+    if (frame.phase === 'climbing') this.hud(frame);
     if (frame.phase === 'ready') this.title(frame);
-    if (frame.over) this.card(frame.over, now);
+    if (frame.over) this.card(frame.over);
+    if (this.noticeHeight) this.notice(frame.poseStatus === 'error');
   }
 
   /** Draws something at `x`, and again a shaft to the left or right where it hangs over an edge. */
@@ -276,10 +286,10 @@ export class HopView {
     ctx.globalAlpha = 1;
   }
 
-  private outlined(text: string, x: number, y: number, size: number, tone: string, weight = 800) {
+  private outlined(text: string, x: number, y: number, size: number, tone: string, weight = 800, limit = this.width) {
     const { ctx } = this;
     ctx.font = `${weight} ${size}px ${font()}`; ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(3, size * 0.2); ctx.strokeStyle = INK;
-    ctx.strokeText(text, x, y); ctx.fillStyle = tone; ctx.fillText(text, x, y);
+    ctx.strokeText(text, x, y, limit); ctx.fillStyle = tone; ctx.fillText(text, x, y, limit);
   }
 
   private cup(x: number, y: number, size: number, full: boolean) {
@@ -292,16 +302,19 @@ export class HopView {
   }
 
   private hud(frame: HopFrame) {
-    const { ctx, width } = this, { run } = frame, pad = Math.max(12, this.left + 12), size = Math.min(40, width * 0.09);
+    const { ctx, width } = this, { run } = frame;
+    const pad = Math.max(12, Math.min(this.left + 12, width / 2 - 162));
+    const side = width / 2 - pad - 34;
+    const size = Math.max(12, Math.min(40, side * 0.27, this.height * 0.13));
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-    this.outlined(t('{meters} m', { meters: Math.floor(run.top) }), pad, 14, size, CREAM);
-    if (frame.best > 0) this.outlined(t('Best {meters} m', { meters: frame.best }), pad, 18 + size, size * 0.42, GOLD, 700);
+    this.outlined(t('{meters} m', { meters: Math.floor(run.top) }), pad, 14, size, CREAM, 800, side);
+    if (frame.best > 0) this.outlined(t('Best {meters} m', { meters: frame.best }), pad, 18 + size, Math.max(12, size * 0.42), GOLD, 700, side);
     const right = width - pad, cupSize = size * 0.8;
     for (let at = 0; at < T.cups; at++) this.cup(right - cupSize * 0.7 - at * cupSize * 1.25, 14 + cupSize * 0.5, cupSize, at < run.cups);
     // Coming down well under the best of this climb, with a cup left: that is when a cup saves her, so the cups say so.
-    const save = frame.phase === 'climbing' && run.cups > 0 && run.vy < 0 && run.rocket === 0 && run.y < run.top - 2;
-    if (save && !frame.touch) { ctx.textAlign = 'right'; this.outlined(t('Space: one more hop'), right, 20 + cupSize, size * 0.4, GOLD, 700); ctx.textAlign = 'left'; }
-    if (frame.touch && frame.phase === 'climbing') {
+    const save = !frame.paused && run.cups > 0 && run.vy < 0 && run.rocket === 0 && run.y < run.top - 2;
+    if (save && !frame.touch) { ctx.textAlign = 'right'; this.outlined(t('Space: one more hop'), right, Math.max(58, 23 + cupSize), Math.max(12, size * 0.4), GOLD, 700, width / 2 - pad); }
+    if (frame.touch && !frame.paused) {
       const button = this.cupButton(), ready = run.cups > 0;
       if (save) { ctx.strokeStyle = GOLD; ctx.lineWidth = 6; ctx.globalAlpha = 0.5 + 0.5 * Math.abs(Math.sin(frame.now / 120)); ctx.beginPath(); ctx.arc(button.x, button.y, button.r + 8, 0, Math.PI * 2); ctx.stroke(); }
       ctx.globalAlpha = ready ? 0.92 : 0.4;
@@ -310,7 +323,7 @@ export class HopView {
       this.cup(button.x - button.r * 0.08, button.y, button.r * 0.9, ready);
       ctx.globalAlpha = 1;
     }
-    if (frame.phase === 'climbing') {
+    {
       const btn = this.pauseButton();
       ctx.save();
       ctx.fillStyle = frame.paused ? GOLD : CREAM; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
@@ -326,7 +339,7 @@ export class HopView {
       }
       ctx.restore();
     }
-    if (frame.phase === 'climbing' && frame.paused) {
+    if (frame.paused) {
       const btn = this.resumeButton();
       ctx.save();
       ctx.fillStyle = 'rgba(38,63,53,0.45)'; ctx.fillRect(0, 0, width, this.height);
@@ -338,48 +351,64 @@ export class HopView {
       ctx.fillText(t('Resume'), btn.x + btn.w / 2, btn.y + btn.h / 2 + 1);
       ctx.restore();
     }
-    if (!sheet && (frame.poseStatus === 'loading' || frame.poseStatus === 'error')) {
-      const failed = frame.poseStatus === 'error', w = Math.min(270, width - 24), h = 34;
-      const x = (width - w) / 2, y = Math.max(60, this.height - h - 14);
-      ctx.save();
-      ctx.fillStyle = failed ? '#FFC9B8' : CREAM; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = INK; ctx.font = `800 13px ${font()}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(t(failed ? 'Art unavailable · Tap to retry' : 'Loading art…'), x + w / 2, y + h / 2 + 1);
-      ctx.restore();
-    }
+  }
+
+  private notice(failed: boolean) {
+    const { ctx } = this, { x, y, w, h } = this.noticeBox();
+    ctx.save();
+    ctx.fillStyle = failed ? '#FFC9B8' : CREAM; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = INK; ctx.font = `800 13px ${font()}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(t(failed ? 'Art unavailable · Tap to retry' : 'Loading art…'), x + w / 2, y + h / 2 + 1, w - 20);
+    ctx.restore();
   }
 
   private title(frame: HopFrame) {
-    const { ctx, width, height } = this, size = Math.min(54, width * 0.11), bob = Math.sin(frame.now / 400) * 4;
-    ctx.fillStyle = 'rgba(38,63,53,0.55)'; ctx.beginPath(); ctx.roundRect(width / 2 - Math.min(width - 24, size * 8.4) / 2, height * 0.24 - size * 0.9, Math.min(width - 24, size * 8.4), size * 4.7, 20); ctx.fill();
+    const { ctx, width } = this, room = this.height - this.noticeHeight;
+    const size = Math.max(1, Math.min(54, width * 0.11, (room - 18) / 4.5));
+    const wide = Math.min(width - 24, Math.max(330, size * 8.4)), tall = size * 4.5;
+    const top = Math.min(room - tall - 9, Math.max(9, room * 0.24 - size * 0.9)), y = top + size * 0.9;
+    ctx.fillStyle = 'rgba(38,63,53,0.72)'; ctx.beginPath(); ctx.roundRect((width - wide) / 2, top, wide, tall, 20); ctx.fill();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    this.outlined(t('BARISTA HOP!!'), width / 2, height * 0.24 + bob, size, PINK);
-    this.outlined(t('She hops by herself. You lean her left or right.'), width / 2, height * 0.24 + size * 1.1, size * 0.34, CREAM, 700);
-    this.outlined(t(frame.touch ? 'Hold a side to lean · Press the cup to drink' : '← → to lean · Space to drink a cup'), width / 2, height * 0.24 + size * 1.75, size * 0.34, CREAM, 700);
-    this.outlined(t('Falling? Drink a cup to hop again.'), width / 2, height * 0.24 + size * 2.3, size * 0.3, CREAM, 700);
-    if (Math.floor(frame.now / 600) % 2) this.outlined(t('Tap or press a key to start'), width / 2, height * 0.24 + size * 3.2, size * 0.4, GOLD);
+    this.outlined(t('BARISTA HOP!!'), width / 2, y + Math.sin(frame.now / 400) * 4, size, PINK, 800, wide - 24);
+    const hint = (text: TextKey, at: number) => this.outlined(t(text), width / 2, y + size * at, Math.max(12, size * 0.32), CREAM, 700, wide - 24);
+    hint('She hops by herself. You lean her left or right.', 1.06);
+    hint('Falling? Drink a cup to hop again.', 1.65);
+    this.prompt(t('Tap or press Enter to start'), wide, top + tall - Math.max(26, size * 0.76));
   }
 
-  /** The card of a finished run: how high, how it ended, and what it met on the way. */
-  private card(over: HopOver, now: number) {
-    const { ctx, width, height } = this, wide = Math.min(340, width - 32), tall = 300, x = (width - wide) / 2, y = (height - tall) / 2;
+  private card(over: HopOver) {
+    const { ctx, width, height } = this, compact = height < 316;
+    const wide = Math.min(compact ? 410 : 340, width - 24), tall = compact ? Math.min(226, height - 16) : 300;
+    const x = (width - wide) / 2, y = (height - tall) / 2;
+    const center = compact ? x + wide * 0.25 : width / 2, available = compact ? wide * 0.47 - 12 : wide - 28;
+    const scoreY = compact ? height / 2 + (over.record ? -4 : 7) : y + 104;
     ctx.fillStyle = 'rgba(38,63,53,0.45)'; ctx.fillRect(0, 0, width, height);
     ctx.fillStyle = CREAM; ctx.strokeStyle = INK; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.roundRect(x, y, wide, tall, 22); ctx.fill(); ctx.stroke();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = INK;
-    ctx.font = `700 15px ${font()}`; ctx.fillText(t(over.reason), width / 2, y + 30);
-    ctx.font = `600 14px ${font()}`; ctx.fillStyle = BEAN; ctx.fillText(t('You climbed'), width / 2, y + 62);
-    this.outlined(t('{meters} m', { meters: over.meters }), width / 2, y + 104, 50, PINK);
-    if (over.record) this.outlined(t('New record!'), width / 2, y + 146, 18, GOLD);
+    ctx.font = `700 15px ${font()}`; ctx.fillText(t(over.reason), width / 2, y + (compact ? 20 : 30), wide - 28);
+    ctx.font = `600 14px ${font()}`; ctx.fillStyle = BEAN;
+    ctx.fillText(t('You climbed'), center, scoreY - (compact ? 30 : 42), available);
+    this.outlined(t('{meters} m', { meters: over.meters }), center, scoreY, compact ? 33 : 50, PINK, 800, available);
+    if (over.record) this.outlined(t('New record!'), center, scoreY + (compact ? 30 : 42), compact ? 15 : 18, GOLD, 800, available);
     const rows: [TextKey, number][] = [['Hops', over.hops], ['Tosses', over.tosses], ['Rockets', over.rockets], ['Cups drunk', over.cups]];
-    ctx.font = `600 14px ${font()}`;
+    const start = compact ? width / 2 + 6 : x + 36, end = x + wide - (compact ? 16 : 36);
+    const spacing = Math.min(24, (tall - 80) / 4);
+    ctx.font = `600 ${compact ? 13 : 14}px ${font()}`;
     rows.forEach(([key, value], at) => {
-      const line = y + 176 + at * 22;
-      ctx.textAlign = 'left'; ctx.fillStyle = BEAN; ctx.fillText(t(key), x + 36, line);
-      ctx.textAlign = 'right'; ctx.fillStyle = INK; ctx.fillText(String(value), x + wide - 36, line);
+      const line = compact ? height / 2 - 6 + (at - 1.5) * spacing : y + 174 + at * 22;
+      ctx.textAlign = 'left'; ctx.fillStyle = BEAN; ctx.fillText(t(key), start, line, end - start - 38);
+      ctx.textAlign = 'right'; ctx.fillStyle = INK; ctx.fillText(String(value), end, line, 34);
     });
-    ctx.textAlign = 'center';
-    if (Math.floor(now / 600) % 2) { ctx.font = `700 15px ${font()}`; ctx.fillStyle = '#B82555'; ctx.fillText(t('Tap to climb again'), width / 2, y + tall - 24); }
+    this.prompt(t('Tap or press Enter to replay'), wide, y + tall - 28);
+  }
+
+  private prompt(text: string, wide: number, base: number) {
+    const { ctx, width } = this, prompt = Math.min(wide - 30, 244);
+    ctx.fillStyle = GOLD; ctx.lineWidth = 2.5; ctx.strokeStyle = INK;
+    ctx.beginPath(); ctx.roundRect((width - prompt) / 2, base - 17, prompt, 34, 17); ctx.fill(); ctx.stroke();
+    ctx.textAlign = 'center'; ctx.font = `800 15px ${font()}`; ctx.fillStyle = INK;
+    ctx.fillText(text, width / 2, base + 1, prompt - 24);
   }
 }

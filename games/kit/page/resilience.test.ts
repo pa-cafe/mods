@@ -45,6 +45,22 @@ describe('attachWebGLContext', () => {
     expect(open).toHaveBeenCalledTimes(2);
   });
 
+  it('reports each fresh unavailable result without repeating it on release', async () => {
+    const canvas = new EventTarget();
+    const onChange = vi.fn();
+    const handle = attachWebGLContext(canvas, { open: () => null, onChange });
+    await Promise.resolve();
+    handle.open();
+    await Promise.resolve();
+    expect(onChange.mock.calls).toEqual([[null], [null]]);
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    await Promise.resolve();
+    handle.release();
+    handle.dispose();
+    expect(onChange.mock.calls).toEqual([[null], [null], [null]]);
+  });
+
   it('disposes an in-flight renderer if context is lost or handle is disposed before open resolves', async () => {
     for (const reason of ['lost', 'disposed'] as const) {
       const canvas = new EventTarget();
