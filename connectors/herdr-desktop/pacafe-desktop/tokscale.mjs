@@ -234,11 +234,11 @@ export async function syncTokscale(origin, { mode = 'preview', paired, env = pro
     const original = settings?.scanner;
     const saved = readSource();
     const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const zone = saved?.zone ?? original?.bucketTimezone ?? legacy?.pacafeTimezone ?? (!legacy ? local : null);
+    const zones = [saved?.zone, original?.bucketTimezone, legacy?.pacafeTimezone].filter(value => value != null);
+    const zone = zones[0] ?? (!legacy ? local : null);
     const device = stableDevice(saved ?? legacy, env.TOKSCALE_DEVICE_ID);
     if (uploading && ((legacy || saved || env.TOKSCALE_DEVICE_ID) && !device || saved && legacy && saved.id !== legacy.id)) return fail('no-device');
-    if (uploading && original?.bucketTimezone && original.bucketTimezone !== zone) return fail('no-timezone');
-    if (uploading && !zone) return fail('no-timezone');
+    if (uploading && (!zone || zones.some(value => value !== zone))) return fail('no-timezone');
     if (zone) new Intl.DateTimeFormat('en', { timeZone: zone });
     const source = { id: device?.id ?? (uploading ? randomUUID() : 'preview-only'), zone };
     const headers = { Authorization: 'Bearer ' + paired.secret, 'X-PA-Cafe-House': paired.house };

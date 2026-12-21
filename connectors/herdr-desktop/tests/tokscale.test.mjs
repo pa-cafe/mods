@@ -160,6 +160,23 @@ test('legacy conflicts, missing timezone, concurrent upload leave history untouc
   assert.deepEqual(f.calls, []);
 });
 
+test('refuses conflicting day boundaries before checking the house or scanning usage', async t => {
+  const scan = t.mock.fn(async () => graph);
+  const f = await fixture(t, { scan });
+  await f.save('device.json', { id: 'existing_device', pacafeTimezone: 'Asia/Taipei' });
+  await f.save('settings.json', {});
+  f.opts.saveSource({ id: 'existing_device', zone: 'UTC' });
+  assert.equal((await f.run('upload')).history, 'no-timezone');
+
+  f.opts.saveSource(undefined);
+  await f.save('settings.json', { scanner: { bucketTimezone: 'UTC' } });
+  assert.equal((await f.run('enable')).history, 'no-timezone');
+  assert.equal(f.opts.readSharing().enabled, false);
+  assert.equal(f.opts.readSource(), undefined);
+  assert.equal(scan.mock.callCount(), 0);
+  assert.deepEqual(f.calls, []);
+});
+
 test('Tokscale, the desktop companion and Herdr share an identity with autosubmit still active', async t => {
   const f = await fixture(t);
   const settings = { scanner: { bucketTimezone: 'Asia/Taipei' }, autosubmit: { enabled: true } };
