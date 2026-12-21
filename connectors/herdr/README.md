@@ -48,3 +48,9 @@ The cafe applies its own Herdr dedupe on top (set per source in the cafe: Settin
 | `PACAFE_HERDR_URL`, `PACAFE_HERDR_SECRET` | Older manual setup; used only when the mod was never connected |
 
 Requires Node 18 or newer on `PATH` and Herdr 0.9 or newer.
+
+### Optional usage sync
+
+From a trusted full mods checkout, run `bash connectors/herdr/install-usage.sh` with Cargo (Rust 2024), npm and Node 20+. This installs the same locked scanner and Tokscale CLI as Herdr Desktop without installing the GUI. Pair the terminal plugin with your production cafe first. In a dedicated shell, set HERDR_PLUGIN_CONFIG_DIR and HERDR_PLUGIN_STATE_DIR to that plugin’s directories and supply a separate PA Cafe upload token as PACAFE_USAGE_TOKEN only to the collector process.
+
+Run `node ~/.local/share/pa-cafe/usage/usage.mjs --watch` for Claude Code and Codex daily totals by tool and model. Add `--quota` to include plan balances, [configured Grok Bot accounts and Colab](../herdr-desktop/README.md#share-usage-from-herdr-desktop). Omit `--watch` for one upload. Stop with Ctrl+C. The watcher verifies the paired house before each upload and exits on unlink. Successful notifications advance the next scan, grouped with a one-minute cooldown. Idle sync runs every 45 minutes and retries failures after five minutes. Notification delivery never waits for the scan. Terminal notifications do not identify linked agent sessions.

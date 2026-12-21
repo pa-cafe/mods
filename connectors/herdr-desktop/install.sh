@@ -210,6 +210,13 @@ candidate="$check_home/$package"
 usage_binary=''
 usage_name='pacafe-tokscale-history'
 if "$windows"; then usage_name="$usage_name.exe"; fi
+if [[ "$usage_mode" == prebuilt && ! -f "$candidate/usage-release.txt" ]] && git -C "$repo" cat-file -e "$revision:${prefix}tools/tokscale-history/sidecar/package-lock.json" 2>/dev/null; then
+  if command -v cargo >/dev/null && command -v npm >/dev/null; then
+    usage_mode=build
+  else
+    warn 'Install Cargo and npm and rerun with --with-usage to enable the shared scanner.'
+  fi
+fi
 if [[ "$usage_mode" == build ]]; then
   command -v cargo >/dev/null 2>&1 || fail 'Cargo (with a Rust 2024 toolchain) is required for --with-usage.'
   source_path="${prefix}tools/tokscale-history"
@@ -237,6 +244,11 @@ if [[ "$usage_mode" == build ]]; then
   cp -- "$built_scanner" "$usage_binary"
   mkdir -p "$candidate/bin"
   cp -- "$usage_binary" "$candidate/bin/$usage_name"
+  sidecar="$check_home/$source_path/sidecar"
+  if [[ -f "$sidecar/package-lock.json" ]]; then
+    (cd "$sidecar" && npm ci --ignore-scripts --no-audit --no-fund)
+    node "$sidecar/prepare.mjs" "$(native_path "$candidate/bin")"
+  fi
 elif [[ "$usage_mode" == prebuilt && -f "$candidate/usage-release.txt" ]]; then
   case "$(uname -s)-$(uname -m)" in
     Darwin-arm64) platform=darwin-arm64 ;;
@@ -295,6 +307,9 @@ git -C "$repo" archive "$revision" -- "$package" | tar -xf - --strip-components 
 if [[ -n "$usage_binary" ]]; then
   mkdir -p "$staged/pacafe-desktop/bin"
   cp -- "$usage_binary" "$staged/pacafe-desktop/bin/$usage_name"
+  if [[ -f "$candidate/bin/Tokscale-LICENSE.txt" ]]; then
+    cp -- "$candidate/bin"/tokscale* "$candidate/bin/Tokscale-LICENSE.txt" "$staged/pacafe-desktop/bin/"
+  fi
 fi
 printf '%s\n' "$revision" > "$staged/pacafe-desktop/.pacafe-source-commit"
 if [[ -d "$target" ]]; then

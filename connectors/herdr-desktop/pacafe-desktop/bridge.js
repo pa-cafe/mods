@@ -1,3 +1,4 @@
+import { afterActivity, afterAttempt } from './usage-policy.mjs';
 import { modelChoice, modelIssue } from './codex-choice.js';
 import { appHome, exec, hc, notify, panes, terminals, window as herdrWindow } from 'herdr';
 import { adapter, allowed, codexHasProfiles, coreSocket, discovery, endCheck, executable, label, launch, leadName, lifecycle, placeInMain, prepare, releaseShellRecovery, startCheck, terminalBinding, terminalFor, uuid, verifyWorkspace } from './core.js';
@@ -131,10 +132,6 @@ export class DispatchBridge {
     if (!this.connection?.usageHelperAvailable || this.usageBusy || this.closed) return;
     const device = this.connection;
     this.usageBusy = true;
-    if (mode !== 'preview') {
-      this.lastUsageAt = Date.now();
-      this.nextUsageAt = this.lastUsageAt + 45 * 60_000;
-    }
     this.usageResult = null;
     this.changed();
     try {
@@ -143,10 +140,19 @@ export class DispatchBridge {
         this.usageResult = result;
         if (result.sharing) device.sharing = result.sharing;
         if (result.history === 'off') device.sharing = null;
-        if (mode === 'auto' && !['empty', 'sent', 'partial'].includes(result.history)) this.nextUsageAt = Date.now() + 5 * 60_000;
+        if (['auto', 'upload', 'enable', 'quota-on'].includes(mode)) {
+          const now = Date.now();
+          if (['sent', 'partial'].includes(result.history) || result.quota === 'sent') this.lastUsageAt = now;
+          const retry = !['sent', 'empty', 'unchanged'].includes(result.history) || !['off', 'sent'].includes(result.quota);
+          const deadline = afterAttempt(now, retry);
+          this.nextUsageAt = mode === 'quota-on' ? Math.min(this.nextUsageAt, deadline) : deadline;
+        }
       }
     } catch {
-      if (this.connection === device) this.usageResult = { history: 'unavailable', quota: 'unavailable' };
+      if (this.connection === device) {
+        this.usageResult = { history: 'unavailable', quota: 'unavailable' };
+        if (mode === 'auto') this.nextUsageAt = afterAttempt(Date.now(), true);
+      }
     } finally {
       this.usageBusy = false;
       this.changed();
@@ -616,7 +622,7 @@ export class DispatchBridge {
         recovered = true;
       }
       if (status === 'turn-finished' && this.taskStatus.get(session.task) !== status && this.connection?.sharing?.enabled) {
-        this.nextUsageAt = Math.min(this.nextUsageAt, Math.max(Date.now() + 3000, this.lastUsageAt + 60_000));
+        this.nextUsageAt = afterActivity(this.nextUsageAt, this.lastUsageAt, Date.now());
       }
       this.taskStatus.set(session.task, status);
       // A task whose agent reports is past every first-run screen. After the
