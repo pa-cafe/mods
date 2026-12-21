@@ -4,16 +4,17 @@ import { drawReceipt, RECEIPT_HEIGHT, RECEIPT_WIDTH, type Receipt } from './rece
 /** A canvas that writes down what is drawn on it. */
 function paper() {
   const written: string[] = [], drawn: string[] = [], size: number[] = [];
+  const textCenters = new Map<string, number>(), faceBottoms: number[] = [];
   const ctx = new Proxy({}, {
-    get: (_, key) => key === 'fillText' ? (value: string) => { written.push(value); }
-      : key === 'drawImage' ? (image: { src: string }) => { drawn.push(image.src); }
+    get: (_, key) => key === 'fillText' ? (value: string, _x: number, y: number) => { written.push(value); textCenters.set(value, y); }
+      : key === 'drawImage' ? (image: { src: string }, _x: number, y: number, _width: number, height: number) => { drawn.push(image.src); faceBottoms.push(y + height); }
       : key === 'measureText' ? (value: string) => ({ width: value.length * 20 })
       : key === 'createLinearGradient' ? () => ({ addColorStop() {} })
       : () => undefined,
     set: () => true,
   });
   const canvas = (width: number, height: number) => { size.push(width, height); return { getContext: () => ctx, toBlob: (done: (blob: Blob) => void) => done(new Blob(['png'], { type: 'image/png' })) } as unknown as HTMLCanvasElement; };
-  return { written, drawn, size, canvas };
+  return { written, drawn, size, canvas, textCenters, faceBottoms };
 }
 const receipt: Receipt = {
   game: 'coffee-to-go', title: '☕ Coffee To Go', label: 'Season takings', headline: '2,839 coins', badge: 'New best!',
@@ -29,6 +30,7 @@ describe('the receipt every game shares', () => {
     expect(page.size).toEqual([RECEIPT_WIDTH, RECEIPT_HEIGHT]);
     expect(page.written).toEqual(['☕ Coffee To Go', 'Sunbeam', 'Season takings', '2,839 coins', 'New best!', 'Days that made the goal', '4 of 5', 'Cups handed out', '61', 'Perfect cups', '23', 'Best season', '2,839', 'pa.cafe/play/coffee-to-go']);
     expect(page.drawn).toEqual([expect.stringMatching(/^\/art\/blast\/cheers\/muse\./), expect.stringMatching(/^\/art\/blast\/cheers\/claude\./)]);
+    expect(Math.max(...page.faceBottoms)).toBeLessThan(page.textCenters.get(receipt.address!)! - 15);
   });
 
   it('leaves out what it was not given, a face it does not know and a face that did not load', async () => {

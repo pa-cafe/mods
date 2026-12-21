@@ -1,3 +1,4 @@
+import { combineReports } from './usage-policy.mjs';
 import { randomUUID } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { accessSync, constants, lstatSync } from 'node:fs';
@@ -185,13 +186,18 @@ async function configuration(path, limit) {
   catch (error) { if (error.code !== 'ENOENT') throw error; return null; }
 }
 
-function accountQuota(env) {
+function hasSidecar() {
+  try { accessSync(new URL('./bin/tokscale' + (process.platform === 'win32' ? '.exe' : ''), import.meta.url), constants.X_OK); return true; }
+  catch { return false; }
+}
+
+function accountQuota(env, device, config) {
   const childEnv = {};
   for (const name of ['HOME', 'USERPROFILE', 'PATH', 'SYSTEMROOT', 'APPDATA', 'XDG_CONFIG_HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'TOKSCALE_CONFIG_DIR']) {
     if (env[name]) childEnv[name] = env[name];
   }
   return new Promise((resolve, reject) => {
-    execFile(command, ['--quota'], { env: childEnv, timeout: 35_000, maxBuffer: maxQuota }, (error, out) => {
+    execFile(command, ['--quota', device], { env: { ...childEnv, TOKSCALE_CONFIG_DIR: config }, timeout: 95_000, maxBuffer: maxQuota }, (error, out) => {
       if (error) return reject(error);
       try { resolve(JSON.parse(out)); } catch (cause) { reject(cause); }
     });
@@ -200,14 +206,14 @@ function accountQuota(env) {
 
 export async function syncTokscale(origin, { mode = 'preview', paired, env = process.env, home = homedir(), request = fetch, scan = graph,
   now = Date.now, permitted = () => true, lockFile, lock = holdLock, refresh = accountQuota, tracked = [], readSource, saveSource,
-  readSharing, saveSharing } = {}) {
+  readSharing, saveSharing, terminal = false } = {}) {
   const config = env.TOKSCALE_CONFIG_DIR || (process.platform === 'darwin' ? join(home, '.config', 'tokscale')
     : process.platform === 'win32' ? join(env.APPDATA || join(home, 'AppData', 'Roaming'), 'tokscale')
     : join(env.XDG_CONFIG_HOME || join(home, '.config'), 'tokscale'));
   const fail = reason => ({ history: reason, quota: reason });
   if (!isAbsolute(config) || !lockFile || !paired || !houseId.test(paired.house) || !permitted()) return fail('disconnected');
   const url = new URL(paired.url);
-  if (url.origin !== origin || !/^\/api\/herdr\/desktop\/device\/[a-f0-9-]{36}$/.test(url.pathname) || url.search || url.hash ||
+  if (terminal ? origin !== 'https://pacafe.dnplus.dev' || paired.url !== origin || !paired.secret : url.origin !== origin || !/^\/api\/herdr\/desktop\/device\/[a-f0-9-]{36}$/.test(url.pathname) || url.search || url.hash ||
       url.username || url.password || !/^hdd_[A-Za-z0-9_-]{43}$/.test(paired.secret)) return fail('disconnected');
   if (!['preview', 'upload', 'enable', 'disable', 'auto', 'quota-on', 'quota-off'].includes(mode)) return fail('unavailable');
   if (mode === 'disable' || mode === 'quota-off') {
@@ -236,14 +242,14 @@ export async function syncTokscale(origin, { mode = 'preview', paired, env = pro
     if (zone) new Intl.DateTimeFormat('en', { timeZone: zone });
     const source = { id: device?.id ?? (uploading ? randomUUID() : 'preview-only'), zone };
     const headers = { Authorization: 'Bearer ' + paired.secret, 'X-PA-Cafe-House': paired.house };
-    const call = (path, options) => request(paired.url + '/usage/' + path, {
+    const call = (path, options) => request(terminal ? origin + (path === 'check' ? '/api/auth/token?house=' + paired.house : '/api/' + path) : paired.url + '/usage/' + path, {
       ...options, headers: { ...headers, ...options.headers }, redirect: 'error',
       signal: AbortSignal.any([held.signal, AbortSignal.timeout(10000)]) });
     if (uploading) {
       if (!permitted()) return fail('disconnected');
       const response = await call('check', { method: 'GET' });
       const proof = response.ok ? await response.json() : null;
-      if (!proof?.houseMatched || proof.version !== 1 || !permitted()) return fail('house-not-verified');
+      if (!proof?.houseMatched || (terminal ? proof.ok !== true : proof.version !== 1) || !permitted()) return fail('house-not-verified');
       if (!legacy) {
         await mkdir(config, { recursive: true, mode: 0o700 });
         try {
@@ -265,17 +271,19 @@ export async function syncTokscale(origin, { mode = 'preview', paired, env = pro
     const send = async (path, data, limit) => {
       const body = JSON.stringify(data);
       if (Buffer.byteLength(body) > limit) return 'too-large';
-      if (!allowed(path === 'quota')) return 'disconnected';
+      if (!allowed(path === 'quota' || !!data.quota)) return 'disconnected';
       try {
         const response = await call(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
         if (!response.ok) return response.status === 401 ? 'disconnected' : 'rejected';
         const receipt = await response.json();
         if (path === 'submit' && typeof receipt?.submissionId !== 'string') return 'rejected';
         if (path === 'quota' && !(Number.isSafeInteger(receipt?.pools) && receipt.pools > 0)) return 'rejected';
+        if (data.quota) result.quota = receipt.quota?.pools > 0 ? 'sent' : 'rejected';
         return receipt.warnings?.length ? 'partial' : 'sent';
       } catch { return 'unavailable'; }
     };
     const result = { history: 'unchanged', quota: 'off' };
+    let history, balance, partial;
     if (mode !== 'quota-on') {
       try {
         const snapshot = await scan({ bucketTimezone: zone ?? local, extraScanPaths: original?.extraScanPaths }, env, config);
@@ -289,16 +297,30 @@ export async function syncTokscale(origin, { mode = 'preview', paired, env = pro
         if (payload) {
           const sessions = sessionRows(snapshot, tracked, now());
           if (sessions.length) payload.sessions = sessions;
-          result.history = await send('submit', payload, maxHistory);
+          history = payload;
         } else result.history = snapshot?.contributions?.length === 0 ? 'empty' : 'unavailable';
       } catch { result.history = 'unavailable'; }
     }
     if (sharing.quota && allowed(true)) {
       try {
-        const cache = await configuration(join(config, 'cache', 'subscription-usage-cache.json'), maxQuota).catch(() => null);
-        const quota = observedQuota(cache, now()) ?? observedQuota(await refresh(env), now());
-        result.quota = quota ? await send('quota', quota, maxQuota) : 'no-observation';
+        const fresh = refresh === accountQuota && usageHelperAvailable() && hasSidecar();
+        const cache = fresh ? null : await configuration(join(config, 'cache', 'subscription-usage-cache.json'), maxQuota).catch(() => null);
+        const cached = observedQuota(cache, now());
+        const reading = cached ? null : await refresh(env, source.id, config);
+        if (reading?.report?.quota && reading.report.device?.id === source.id) {
+          balance = reading.report;
+          partial = reading.partial;
+        } else {
+          const quota = cached ?? observedQuota(reading, now());
+          result.quota = quota ? await send('quota', quota, maxQuota) : 'no-observation';
+        }
       } catch { result.quota = 'unavailable'; }
+    }
+    if (history || balance) {
+      const status = await send('submit', combineReports(history, balance), maxHistory);
+      if (history) result.history = status;
+      if (balance && result.quota === 'off') result.quota = status;
+      if (partial && result.quota === 'sent') result.quota = 'partial';
     }
     return { ...result, sharing: readSharing() };
   } finally { held.release(); }

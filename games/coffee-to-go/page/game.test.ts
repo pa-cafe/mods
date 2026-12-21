@@ -148,6 +148,30 @@ describe('COFFEE TO GO page', () => {
     expect($('.ctg-ticket').textContent).toContain('Not on the menu');
   });
 
+  it('keeps the order and its patience ring clear of the crew while facing the window and when turned away', async () => {
+    game.dispose();
+    const left = vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.ctg-crew') ? 186 : 0; });
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(154);
+    const screen = vi.spyOn(HTMLCanvasElement.prototype, 'clientWidth', 'get').mockReturnValue(272);
+    try {
+      open(); await settle();
+      press(button('Open the window'));
+      untilGuest();
+      const bubble = $('.ctg-bubble');
+      for (const on of [true, false]) {
+        scene.picture.heads.front.on = on;
+        vi.advanceTimersByTime(2000);
+        expect(bubble.hidden).toBe(false);
+        expect(bubble.classList.contains('docked')).toBe(!on);
+        const center = parseFloat(bubble.style.getPropertyValue('--x'));
+        expect(center - bubble.offsetWidth / 2).toBeGreaterThanOrEqual(8);
+        expect(center + bubble.offsetWidth / 2 + 10).toBeLessThan($('.ctg-crew').offsetLeft);
+      }
+    } finally {
+      screen.mockRestore(); width.mockRestore(); left.mockRestore();
+    }
+  });
+
   it('shows the first guest’s order as words and as a ticket that ticks off', () => {
     press(button('Open the window'));
     untilGuest();
@@ -173,11 +197,13 @@ describe('COFFEE TO GO page', () => {
     expect($('.ctg').hasAttribute('data-paying')).toBe(true);
     expect($('.ctg-says').textContent).toBe('Card, please.');
     expect($('.ctg-bill').textContent).toContain('Card');
+    expect(document.activeElement).toBe(button('Take payment'));
     expect($('.ctg-goal').textContent).toMatch(/^💰0 \/ \d+$/);
     press(button('Take payment'));
     frame();
     expect($('.ctg').hasAttribute('data-paying')).toBe(false);
     expect($('.ctg-goal').textContent).toMatch(/^💰83 \/ \d+$/);
+    expect(document.activeElement).toBe(button('Hot cup'));
   });
 
   it('counts change out for a guest who pays in cash', () => {
@@ -192,13 +218,20 @@ describe('COFFEE TO GO page', () => {
     // The till shows only what has been counted: what the change comes to is the barista's sum.
     expect($('.ctg-change dd').textContent).toBe('0');
     expect(button('Hand over the change').disabled).toBe(true);
+    button('10').focus();
     press(button('10'));
     expect($('.ctg-change dd').textContent).toBe('10');
+    expect(document.activeElement).toBe(button('10'));
+    button('Take back').focus();
     press(button('Take back'));
     expect($('.ctg-change dd').textContent).toBe('0');
+    expect(document.activeElement).toBe(button('100'));
     // Too little, and the guest asks for the rest.
     press(button('10')); press(button('Hand over the change')); frame();
     expect($('.ctg-says').textContent).toBe(`That is ${due - 10} short.`);
+    expect($('.ctg-change').textContent).toContain(`That is ${due - 10} short.`);
+    press(button('5'));
+    expect($('.ctg-change').textContent).toContain(`That is ${due - 15} short.`);
     expect($('.ctg').hasAttribute('data-paying')).toBe(true);
     pay();
     expect($('.ctg').hasAttribute('data-paying')).toBe(false);

@@ -86,7 +86,7 @@ async function pairing(path, data) {
 function sharingFor(device) {
   const saved = read('usage-sharing.json');
   const enabled = saved?.url === device.url && saved?.house === device.house && saved?.enabled === true;
-  return { enabled, quota: enabled && saved.quota === true, revision: saved?.revision };
+  return { enabled, quota: enabled && saved.quota === true && saved.quotaVersion === 1, revision: saved?.revision };
 }
 function publicConnection(value) {
   if (!value) return null;
@@ -792,7 +792,7 @@ switch (action) {
       readSharing: () => sharingFor(paired),
       saveSharing: choice => {
         if (connection(read('connection.json'))?.secret !== paired.secret) throw new Error('Pairing changed');
-        write('usage-sharing.json', { ...choice, url: paired.url, house: paired.house, revision: randomUUID() });
+        write('usage-sharing.json', { ...choice, quotaVersion: 1, url: paired.url, house: paired.house, revision: randomUUID() });
       },
       readSource: () => read('usage-source.json'),
       saveSource: value => write('usage-source.json', value),

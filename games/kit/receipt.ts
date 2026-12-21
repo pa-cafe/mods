@@ -78,10 +78,11 @@ export async function drawReceipt(receipt: Receipt, painter: ReceiptPainter): Pr
     text(value, 960, y, 34, INK, 'right', 900, 240);
   });
 
+  const faceBottom = H - (receipt.address ? 100 : 40);
   faces.forEach((face, index) => {
     if (!face) return;
     const tall = 560, wide = tall * face.naturalWidth / Math.max(1, face.naturalHeight);
-    ctx.drawImage(face, 1180 + index * 230 - wide / 2, H - tall - 40 - index * 30, wide, tall);
+    ctx.drawImage(face, 1180 + index * 230 - wide / 2, faceBottom - tall - index * 30, wide, tall);
   });
   if (receipt.address) text(receipt.address, W - 60, H - 50, 30, CREAM, 'right', 700, 600);
 

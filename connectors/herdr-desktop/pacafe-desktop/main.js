@@ -361,7 +361,7 @@ export default class PACafeDesktop extends View {
       if (this.infoOpen === 'usage' || sharing?.enabled) usage.child(div().whitespace_normal().child('同步頻率為每 45 分鐘及任務完成時。'));
       usage.child(sharing?.enabled ? choose('stop-usage', '停止用量同步', 'disable') : choose('start-usage', '開啟用量同步', 'enable'));
       if (sharing?.enabled) {
-        usage.child(div().w_full().whitespace_normal().child('額度分享會用這台電腦已登入的 Claude 和 Codex 查詢餘額，送出帳號代碼、方案、比例及重置時間。'));
+        usage.child(div().w_full().whitespace_normal().child('額度分享會透過內建 Tokscale 和已安裝的 Colab CLI 查詢已登入的服務及設定的 Grok Bot 帳號，送出帳號代碼、方案、餘額及重置時間。'));
         usage.child(sharing.quota ? choose('stop-quota', '停止分享額度', 'quota-off') : choose('start-quota', '另外開啟額度分享', 'quota-on'));
       }
       if (result) {

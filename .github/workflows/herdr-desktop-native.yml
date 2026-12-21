@@ -59,12 +59,15 @@ jobs:
           test ! -e "$exe"
           bash connectors/herdr-desktop/install.sh --with-usage
           test -f "$exe"
+          "$mod/bin/tokscale$suffix" --version
+          cargo test --locked --manifest-path connectors/herdr-desktop/tools/tokscale-history/Cargo.toml
           export PACAFE_TEST_USAGE_SCANNER="$exe"
           if [[ "$PLATFORM" == win32-* ]]; then
             export PACAFE_TEST_USAGE_SCANNER="$(cygpath -aw "$exe")"
           fi
           node --test connectors/herdr-desktop/tests/tokscale-native.test.mjs connectors/herdr-desktop/tests/tokscale.test.mjs
           mkdir -p artifacts
+          cp "$mod/bin/tokscale$suffix" "$mod/bin/Tokscale-LICENSE.txt" artifacts/
           cp "$exe" "artifacts/pacafe-tokscale-history-$PLATFORM$suffix"
       - uses: actions/upload-artifact@v4
         with:

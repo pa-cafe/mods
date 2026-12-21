@@ -18,7 +18,7 @@ The receiver checks the desk before starting local work. On first connection it 
 
 ## Install or update with one paste
 
-The desktop mod is public in [pa-cafe/mods](https://github.com/pa-cafe/mods), so the commands need no GitHub account. They download this folder and the matching native scanner from a pinned GitHub release. Quit **Herdr Desktop** before copying the mod; Herdr Core and already-running terminals can stay running.
+The desktop mod is public in [pa-cafe/mods](https://github.com/pa-cafe/mods), so the commands need no GitHub account. They download this folder. Building the optional scanner requires Cargo and npm. Quit **Herdr Desktop** before copying the mod; Herdr Core and already-running terminals can stay running.
 
 **macOS / Linux (terminal)**
 
@@ -50,13 +50,15 @@ The command checks Git before cloning and uses a temporary checkout. The install
 1. Pair as the cafe owner and open **PA Cafe Settings**. Dispatch works with sharing off. Installing, updating and pairing leave new sharing permissions off.
 2. Select **在本機預覽** to see the number of days, tokens and estimated cost for Claude Code and Codex. Preview stays on the computer and uses cached pricing only. A missing price can make the estimate incomplete.
 3. Choose **上傳一次** for one upload, or **開啟用量同步** to upload now, when the receiver next starts, every 45 minutes while it runs, and after a task finishes. Nearby completions are grouped. **停止用量同步** also turns off quota sharing.
-4. **另外開啟額度分享** is optional. It uses a fresh observation from the last five minutes or asks Claude and Codex through their existing sign-ins. Turn it off separately with **停止分享額度**. A missing reading never becomes a zero.
+4. **另外開啟額度分享** is optional. Re-enable this after upgrading to include bundled Tokscale providers, configured Grok Bot profiles and installed Colab CLI balances. History and balances share one submission when both are enabled. Turn it off separately with **停止分享額度**. A missing reading never becomes a zero.
 
 The mod verifies the paired cafe before each upload. Members can see summaries. The payload includes a stable device ID, daily counts by tool and model, estimated costs and message counts. For recent tasks with captured replies it also includes the matching session ID, time range, model and totals. Quota includes an account code, plan, percentages and reset times. The cafe stores a hash of the account code. Conversations, paths, email addresses and provider credentials stay on this computer.
 
 **Using Tokscale alongside Herdr.** Leave existing scheduled uploads on. Herdr and PA Cafe Desktop reuse the same device ID and reporting time zone. Keep `device.json` and the scanner time zone in `settings.json` intact. A new computer gets a shared ID and time zone after the first successful pairing check. No separate Tokscale install, login or scheduled job is needed.
 
-**Installation.** The installer checks the scanner’s SHA-256 against the selected Git revision before replacing your mod. Prebuilt scanners cover macOS and Linux on arm64 and x64, plus Windows x64. From a trusted checkout, run `./install.sh --with-usage` to build from locked source with Rust 2024 and Cargo, or `./install.sh --without-usage` to skip the scanner. A failed download or checksum check leaves your existing installation intact.
+**Installation.** This revision builds the scanner from locked Rust 2024 sources with Cargo and prepares the official Tokscale 4.26.1 executable with npm. Without these tools the default installation skips usage. Use `./install.sh --with-usage` to require a build or `./install.sh --without-usage` for dispatch only.
+
+**Grok Bot.** The primary signed-in account works without extra setup. For additional accounts, place `{"profiles":["work","personal"]}` in `pacafe-grok.json` under the Tokscale configuration directory. Each name selects a separate home under `pacafe-grok/<name>/` there. Use a normal sign-in in each isolated home first. Only Grok Bot rows from these extra homes are shared. Up to eight profiles are allowed. Accounts available only in a system-wide login or a single profile switcher must be set up separately. Colab shows the available compute units, including rollover.
 
 ## When dispatch runs
 

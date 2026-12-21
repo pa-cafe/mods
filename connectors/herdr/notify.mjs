@@ -188,7 +188,11 @@ export async function runHerdrNotifier(input, env = process.env) {
     if (!socket.isSocket()) return { sent: false, reason: 'missing_config' };
     serverIdentity = `${socket.dev}:${socket.ino}:${socket.birthtimeMs}`;
   } catch { return { sent: false, reason: 'missing_config' }; }
-  return notifyHerdrEvent(input, { socketPath, serverIdentity, stateDir, endpoint: connection.url, secret: connection.secret, readAgent: paneId => readHerdrAgent(paneId, env.HERDR_BIN_PATH ?? 'herdr', socketPath) });
+  const result = await notifyHerdrEvent(input, { socketPath, serverIdentity, stateDir, endpoint: connection.url, secret: connection.secret, readAgent: paneId => readHerdrAgent(paneId, env.HERDR_BIN_PATH ?? 'herdr', socketPath) });
+  if (result.sent) {
+    try { writeFileSync(join(stateDir, 'usage-activity'), '', { mode: 0o600 }); } catch {}
+  }
+  return result;
 }
 
 export async function runHerdrNotifierCli(env = process.env) {
