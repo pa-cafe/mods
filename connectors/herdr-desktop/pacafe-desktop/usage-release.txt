@@ -1,5 +1,0 @@
-herdr-usage-v0.2.0 9311caa1d52891dc4f463dc9359b892d66bc7a728751d387201c7a0877a41f91 pacafe-tokscale-history-darwin-arm64
-herdr-usage-v0.2.0 be9433317a6e33cf24a15f86ad544bb4af205f8dbcadedb9bb1bb7aa02db83df pacafe-tokscale-history-darwin-x64
-herdr-usage-v0.2.0 89bb237e73f62874d8c31e488eb99cc6b23be4330defefa81809b4ac64835650 pacafe-tokscale-history-linux-arm64
-herdr-usage-v0.2.0 f5ac84a253148f391ba09cb443290421a40dcc00e3a8b218eb2c67abaf41c826 pacafe-tokscale-history-linux-x64
-herdr-usage-v0.2.0 0cfc2fcf89b197ce9eef7b1ccefb46f9db787ed38187944258604fafd207988d pacafe-tokscale-history-win32-x64.exe

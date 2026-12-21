@@ -175,3 +175,37 @@ test('Tokscale, the desktop companion and Herdr share an identity with autosubmi
   assert.equal((await fresh.run('enable')).history, 'sent');
   assert.equal(JSON.parse(fresh.calls.at(-1).init.body).device.id, 'pet');
 });
+
+test('terminal and desktop share one submit and verify the two receipts independently', async t => {
+  const f = await fixture(t);
+  await f.save('cache/subscription-usage-cache.json', null);
+  f.opts.saveSharing({ enabled: true, quota: true });
+  for (const terminal of [false, true]) {
+    const base = terminal ? 'https://pacafe.dnplus.dev' : origin;
+    const calls = [];
+    const result = await syncTokscale(base, { ...f.opts, mode: 'auto', terminal,
+      paired: terminal ? { url: base, house: paired.house, secret: 'test-upload' } : paired,
+      refresh: async (_, id) => ({ report: { device: { id }, quota: { pools: [{}] } } }),
+      request: async (url, init) => {
+        calls.push(url);
+        if (init.method === 'GET') return Response.json({ version: 1, houseMatched: true, ok: true });
+        const data = JSON.parse(init.body);
+        assert.equal(data.contributions.length, 1);
+        assert.equal(data.quota.pools.length, 1);
+        return Response.json({ submissionId: 'fixture', quota: terminal ? { pools: 1 } : undefined });
+      } });
+    assert.equal(result.history, 'sent');
+    assert.equal(result.quota, terminal ? 'sent' : 'rejected');
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1], terminal ? base + '/api/submit' : paired.url + '/usage/submit');
+  }
+});
+
+test('activity coalesces within the cooldown and cannot delay the fallback', async () => {
+  const { afterActivity, afterAttempt } = await import('../pacafe-desktop/usage-policy.mjs');
+  const due = afterAttempt(1000, false);
+  assert.equal(due, 2701000);
+  assert.equal(afterActivity(due, 1000, 2000), 61000);
+  assert.equal(afterActivity(due, 1000, due - 100), due);
+  assert.equal(afterAttempt(1000, true), 301000);
+});
