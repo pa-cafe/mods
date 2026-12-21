@@ -246,7 +246,7 @@ if [[ "$usage_mode" == build ]]; then
   cp -- "$usage_binary" "$candidate/bin/$usage_name"
   sidecar="$check_home/$source_path/sidecar"
   if [[ -f "$sidecar/package-lock.json" ]]; then
-    npm ci --prefix "$(native_path "$sidecar")" --ignore-scripts --no-audit --no-fund
+    (cd "$sidecar" && npm ci --ignore-scripts --no-audit --no-fund)
     node "$sidecar/prepare.mjs" "$(native_path "$candidate/bin")"
   fi
 elif [[ "$usage_mode" == prebuilt && -f "$candidate/usage-release.txt" ]]; then
