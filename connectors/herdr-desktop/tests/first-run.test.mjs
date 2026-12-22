@@ -37,7 +37,7 @@ const url = 'data:text/javascript,' + encodeURIComponent(sdk);
 const hook = registerHooks({ resolve(specifier, context, next) {
   return specifier === 'herdr' ? { url, shortCircuit: true } : next(specifier, context);
 } });
-const { agentArgv, endCheck, launch, startCheck } = await import('../pacafe-desktop/core.js');
+const { adapter, agentArgv, endCheck, launch, startCheck } = await import('../pacafe-desktop/core.js');
 const { DispatchBridge } = await import('../pacafe-desktop/bridge.js');
 hook.deregister();
 delete globalThis.__herdrFirstRunTest;
@@ -594,4 +594,16 @@ test('an invitation reuses a pending code and never replaces a different pairing
   await assert.rejects(bridge.acceptInvite('https://other.example'));
   assert.deepEqual(calls, ['https://cafe.example', 'pair', 'approval', 'approval']);
   assert.deepEqual(bridge.profiles, []);
+});
+
+test('a locally selected studio executable gets only the two identifiers', () => {
+  const command = '/opt/studio/pacafe-studio';
+  const profile = { on: null, key: 'pacafe-studio', run: [command], lifecycle: 'studio' };
+  const ids = [globalThis.crypto.randomUUID(), globalThis.crypto.randomUUID()];
+  assert.equal(adapter(profile), 'studio');
+  assert.equal(adapter({ ...profile, run: ['pacafe-studio'] }), null);
+  assert.equal(adapter({ ...profile, run: [command, '--shell'] }), null);
+  assert.deepEqual(agentArgv(profile, command, [], null, ids.join(':')), [command, ...ids]);
+  assert.throws(() => agentArgv(profile, command, [], null, 'untrusted message'));
+  assert.throws(() => agentArgv({ ...profile, on: 'second' }, command, [], null, ids.join(':')));
 });
