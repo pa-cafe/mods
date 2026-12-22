@@ -30,7 +30,7 @@ test('only read-only media leaves the renderer, with stable audio identity and b
       reads++
       return new Response(bytes,{headers:{'Content-Type':'audio/wav','Content-Length':String(bytes.length)}})
     }
-    assert.equal(Number(new URL(url).port),18432+Number(path.split('/').pop())%2)
+    assert.equal(Number(new URL(url).port),18432+Math.floor(Number(path.split('/').pop())%8/4))
     return new Response('jpeg',{headers:{'Content-Type':'image/jpeg'}})
   })
   const get = async path => {
@@ -53,4 +53,36 @@ test('only read-only media leaves the renderer, with stable audio identity and b
   revision='c'.repeat(64)
   assert.notEqual(JSON.parse(await get('meta')).audioHash,meta.audioHash)
   assert.equal((await get(meta.audioHash+'/audio/0')).length,0)
+})
+
+test('renders consecutive pairs ahead of demand, preserves order and reuses a partial batch', async () => {
+  const revision = 'b'.repeat(64)
+  const calls = []
+  const source = previewSource([18432,18433,18434,18435], async url => {
+    const {pathname, port} = new URL(url)
+    if (pathname === '/meta') return Response.json({revision,frames:40,fps:30})
+    if (pathname.endsWith('/audio')) return new Response('a',{headers:{'Content-Type':'audio/wav','Content-Length':'1'}})
+    const index = Number(pathname.split('/').pop())
+    calls.push([index, Number(port)])
+    const bytes = Buffer.alloc(index < 3 ? 300000 : 160000, index)
+    return new Response(bytes,{headers:{'Content-Type':'image/jpeg'}})
+  })
+  const get = async path => {
+    let bytes
+    await source('1234567890abcdef:'+path, data=>{bytes=data.subarray(16)})
+    const frames = []
+    while (bytes.length) {
+      frames.push(bytes[4])
+      bytes = bytes.subarray(bytes.readUInt32BE(0)+4)
+    }
+    return frames
+  }
+  await source('1234567890abcdef:meta',()=>{})
+  assert.deepEqual(await get(revision+'/play/0'),[0,1,2])
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(calls.length,24)
+  for (const [index,port] of calls) assert.equal(port,18432+Math.floor(index%8/2))
+  assert.deepEqual(await get(revision+'/play/3'),[3,4,5,6,7,8])
+  assert.equal(calls.filter(([i])=>i===3).length,1)
+  assert.deepEqual(await get(revision+'/frame/39'),[39])
 })

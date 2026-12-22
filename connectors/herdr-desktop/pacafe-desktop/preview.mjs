@@ -21,11 +21,36 @@ export function previewSource(port, request = fetch) {
     if (!response.ok) throw Error('Source offline')
     return response
   }
-  let current, audio, urgent, playing
+  let current, audio, urgent, playing, pipeline
+  async function frame(key, index, target) {
+    const response = await local('/' + key + '/frame/' + index, target)
+    if (response.headers.get('content-type') !== 'image/jpeg') throw Error('Invalid frame')
+    const jpeg = Buffer.from(await response.arrayBuffer())
+    if (!jpeg.length || jpeg.length + 20 > maxPacket) throw Error('Invalid frame size')
+    return jpeg
+  }
+  function prefetch(key, start) {
+    if (pipeline?.key !== key || pipeline.next !== start) {
+      pipeline = { key, origin:start, next:start, scheduled:start, frames:new Map(), lanes:ports.map(() => Promise.resolve()) }
+    }
+    const run = pipeline
+    const limit = Math.min(current.frames, start + 24)
+    while (run.scheduled < limit) {
+      const index = run.scheduled++
+      const lane = Math.floor((index - run.origin) % 8 * ports.length / 8)
+      const work = run.lanes[lane].then(() => {
+        if (pipeline === run) return frame(key, index, ports[lane])
+      }).catch(() => undefined)
+      run.frames.set(index, work)
+      run.lanes[lane] = work
+    }
+    return run
+  }
   async function metadata() {
     const {revision, fps, frames} = await (await local('/meta')).json()
     if (!/^[a-f0-9]{64}$/.test(revision) || !Number.isSafeInteger(frames) || frames < 1 || !Number.isFinite(fps) || fps < 1 || fps > 240) throw Error('Invalid composition')
     if (current?.revision !== revision) {
+      pipeline = undefined
       const wav = await local('/' + revision + '/audio')
       const size = Number(wav.headers.get('content-length'))
       if (wav.headers.get('content-type') !== 'audio/wav' || !size || size > maxAudio) throw Error('Invalid track')
@@ -51,25 +76,28 @@ export function previewSource(port, request = fetch) {
         return reply(audio.subarray(start, start + block))
       }
       if (key !== current.revision || start >= current.frames) throw Error('Frame changed')
-      const batch = type === 'play'
-      if (batch) playing = id
-      else { urgent = id; playing = undefined }
+      if (type === 'frame') {
+        urgent = id
+        playing = undefined
+        pipeline = undefined
+        const jpeg = await frame(key, start, ports[0])
+        if (urgent === id) reply(Buffer.concat([word(jpeg.length), jpeg]))
+        return
+      }
+      playing = id
+      const run = prefetch(key, start)
       const pieces = []
       let length = 16
-      const end = Math.min(current.frames, start + (batch ? 8 : 1))
-      for (let i = start; i < end && length < maxPacket; i += ports.length) {
-        if ((batch ? playing : urgent) !== id) return
-        const images = await Promise.all(ports.slice(0, end - i).map(async (target, offset) => {
-          const response = await local('/' + key + '/frame/' + (i + offset), target)
-          if (response.headers.get('content-type') !== 'image/jpeg') throw Error('Invalid frame')
-          return Buffer.from(await response.arrayBuffer())
-        }))
-        if ((batch ? playing : urgent) !== id) return
-        for (const jpeg of images) {
-          length += 4 + jpeg.length
-          if (length > maxPacket) break
-          pieces.push(word(jpeg.length), jpeg)
-        }
+      const end = Math.min(current.frames, start + 8)
+      for (let i = start; i < end; i++) {
+        const jpeg = await run.frames.get(i)
+        if (playing !== id) return
+        if (!jpeg || run !== pipeline) throw Error('Preview interrupted')
+        length += 4 + jpeg.length
+        if (length > maxPacket) break
+        pieces.push(word(jpeg.length), jpeg)
+        run.frames.delete(i)
+        run.next++
       }
       reply(Buffer.concat(pieces))
     } catch { reply(Buffer.alloc(0)) }
