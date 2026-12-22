@@ -10,6 +10,10 @@ test('a local composition opts into its own assignment only', t => {
   t.after(() => rmSync(root,{recursive:true,force:true}))
   const project = globalThis.crypto.randomUUID()
   const path = join(root,'.pa-cafe-preview-'+project+'.json')
+  writeFileSync(path,JSON.stringify({taskId:'a',port:18432,extraPorts:[18433,18434,18435]}))
+  assert.deepEqual(previewPort(root,project,'a'),[18432,18433,18434,18435])
+  writeFileSync(path,JSON.stringify({taskId:'a',port:18432,extraPorts:[80]}))
+  assert.equal(previewPort(root,project,'a'),undefined)
   for (const port of [80, 65536, '18432', 18432]) {
     writeFileSync(path,JSON.stringify({taskId:'a',port}))
     assert.equal(previewPort(root,project,'b'),undefined)
@@ -19,13 +23,14 @@ test('a local composition opts into its own assignment only', t => {
 
 test('only read-only media leaves the renderer, with stable audio identity and bounded batches', async () => {
   let revision='a'.repeat(64), bytes='wav', reads=0
-  const source = previewSource(18432, async url => {
+  const source = previewSource([18432,18433], async url => {
     const path = new URL(url).pathname
     if (path === '/meta') return Response.json({revision, frames:9, fps:30, token:'private'})
     if (path.endsWith('/audio')) {
       reads++
       return new Response(bytes,{headers:{'Content-Type':'audio/wav','Content-Length':String(bytes.length)}})
     }
+    assert.equal(Number(new URL(url).port),18432+Number(path.split('/').pop())%2)
     return new Response('jpeg',{headers:{'Content-Type':'image/jpeg'}})
   })
   const get = async path => {

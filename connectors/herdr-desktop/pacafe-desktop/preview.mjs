@@ -15,8 +15,9 @@ function word(n) {
 }
 
 export function previewSource(port, request = fetch) {
-  const local = async path => {
-    const response = await request('http://127.0.0.1:' + port + path, { redirect:'error', signal:AbortSignal.timeout(15000) })
+  const ports = Array.isArray(port) ? port : [port]
+  const local = async (path, target = ports[0]) => {
+    const response = await request('http://127.0.0.1:' + target + path, { redirect:'error', signal:AbortSignal.timeout(15000) })
     if (!response.ok) throw Error('Source offline')
     return response
   }
@@ -55,15 +56,20 @@ export function previewSource(port, request = fetch) {
       else { urgent = id; playing = undefined }
       const pieces = []
       let length = 16
-      for (let i = start; i < Math.min(current.frames, start + (batch ? 8 : 1)); i++) {
+      const end = Math.min(current.frames, start + (batch ? 8 : 1))
+      for (let i = start; i < end && length < maxPacket; i += ports.length) {
         if ((batch ? playing : urgent) !== id) return
-        const response = await local('/' + key + '/frame/' + i)
-        if (response.headers.get('content-type') !== 'image/jpeg') throw Error('Invalid frame')
-        const jpeg = Buffer.from(await response.arrayBuffer())
+        const images = await Promise.all(ports.slice(0, end - i).map(async (target, offset) => {
+          const response = await local('/' + key + '/frame/' + (i + offset), target)
+          if (response.headers.get('content-type') !== 'image/jpeg') throw Error('Invalid frame')
+          return Buffer.from(await response.arrayBuffer())
+        }))
         if ((batch ? playing : urgent) !== id) return
-        length += 4 + jpeg.length
-        if (length > maxPacket) break
-        pieces.push(word(jpeg.length), jpeg)
+        for (const jpeg of images) {
+          length += 4 + jpeg.length
+          if (length > maxPacket) break
+          pieces.push(word(jpeg.length), jpeg)
+        }
       }
       reply(Buffer.concat(pieces))
     } catch { reply(Buffer.alloc(0)) }
@@ -91,7 +97,9 @@ export function previewPort(folder, project, task) {
     const info = lstatSync(file)
     if (!info.isFile() || info.size > 1024) return
     const value = JSON.parse(readFileSync(file,'utf8'))
-    if (value.taskId === task && Number.isInteger(value.port) && value.port >= 1024 && value.port <= 65535) return value.port
+    const ports = [value.port, ...(value.extraPorts ?? [])]
+    if (value.taskId !== task || ports.length > 4 || !ports.every(n => Number.isInteger(n) && n >= 1024 && n <= 65535)) return
+    return ports.length === 1 ? value.port : ports
   } catch { return }
 }
 
@@ -104,7 +112,7 @@ export async function publishPreview({ url, protocols, port, active }) {
     const code = await new Promise(resolve => {
       const socket = new globalThis.WebSocket(url, protocols)
       const check = setInterval(() => {
-        if (!active() || port() !== source) socket.close(1000)
+        if (!active() || JSON.stringify(port()) !== JSON.stringify(source)) socket.close(1000)
       }, 1500)
       socket.onmessage = event => {
         failures = 0
