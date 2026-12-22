@@ -52,6 +52,7 @@ export function previewSource(port, request = fetch) {
     reviewToken = editable === true && typeof token === 'string' ? token : undefined
     if (current?.revision !== revision) {
       pipeline = undefined
+      if (movie === true) void local('/' + revision + '/movie/0').then(response => response.body?.cancel()).catch(() => {})
       const wav = await local('/' + revision + '/audio')
       const size = Number(wav.headers.get('content-length'))
       if (wav.headers.get('content-type') !== 'audio/wav' || !size || size > maxAudio) throw Error('Invalid track')
@@ -166,6 +167,7 @@ export async function publishPreview({ url, protocols, port, active }) {
     const source = port()
     if (!source) { await delay(1500); continue }
     const handle = previewSource(source)
+    void handle('0000000000000000:meta', () => {})
     const code = await new Promise(resolve => {
       const socket = new globalThis.WebSocket(url, protocols)
       const check = setInterval(() => {

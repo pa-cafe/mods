@@ -607,3 +607,20 @@ test('a locally selected studio executable gets only the two identifiers', () =>
   assert.throws(() => agentArgv(profile, command, [], null, 'untrusted message'));
   assert.throws(() => agentArgv({ ...profile, on: 'second' }, command, [], null, ids.join(':')));
 });
+
+test('studio retries a refused launch only while approved and adopts a matching terminal', async () => {
+  const { launchStudio } = await import('../pacafe-desktop/session.js');
+  const profile = { on:null, folder:'/project', id:'p' };
+  const session = { id:'s', task:'t', command:'studio' };
+  const terminal = { address:'t1', cwd:'/project', argv:['studio'], labels:{ 'pacafe.session':'s', 'pacafe.task':'t', 'pacafe.profile':'p' } };
+  let tries = 0;
+  const fail = () => { tries++; throw Object.assign(Error('refused'), {launchFailed:true}); };
+  const run = (list, allowed=true) => launchStudio(profile, session, fail, async () => {}, () => list, () => allowed);
+  assert.equal(await run([terminal]), 't1');
+  assert.equal(tries, 1);
+  await assert.rejects(run([], false));
+  await assert.rejects(run([{...terminal, cwd:'/other'}]));
+  assert.equal(tries, 3);
+  await assert.rejects(run([]));
+  assert.equal(tries, 6);
+});

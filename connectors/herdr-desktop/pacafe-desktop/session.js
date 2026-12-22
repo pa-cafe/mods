@@ -135,3 +135,19 @@ export function permissionKeys(lifecycle, answer) {
   if (answer === 'deny') return ['claude', 'codex'].includes(lifecycle) ? ['esc'] : null;
   return answer === 'approve' ? { claude: ['1'], codex: ['y'] }[lifecycle] ?? null : null;
 }
+
+export async function launchStudio(profile, session, start, wait, list, allowed) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await start(); }
+    catch (error) {
+      if (!error?.launchFailed || attempt >= 2) throw error;
+      await wait(1500 * 2 ** attempt);
+      if (!await allowed()) throw error;
+      const existing = list().find(t => t.labels?.['pacafe.session'] === session.id);
+      if (existing) {
+        if (matches(profile, { ...session, address: existing.address }, existing)) return existing.address;
+        throw error;
+      }
+    }
+  }
+}
