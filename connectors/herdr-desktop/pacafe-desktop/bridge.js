@@ -1,4 +1,4 @@
-import { afterActivity, afterAttempt } from './usage-policy.mjs';
+import { afterActivity, afterAttempt, helperLimit } from './usage-policy.mjs';
 import { modelChoice, modelIssue } from './codex-choice.js';
 import { appHome, exec, hc, notify, panes, terminals, window as herdrWindow } from 'herdr';
 import { adapter, allowed, codexHasProfiles, coreSocket, discovery, endCheck, executable, label, launch, leadName, lifecycle, placeInMain, prepare, releaseShellRecovery, startCheck, terminalBinding, terminalFor, uuid, verifyWorkspace } from './core.js';
@@ -11,7 +11,7 @@ import { leadPrompt, teamBrief, teammates } from './team.js';
 
 const helper = async (action, ...args) => {
   const home = appHome();
-  const result = await exec('node', [`${home}/mods/pacafe-desktop/credentials.mjs`, action, home, ...args], { timeout: action === 'studio' ? 3_600_000 : action === 'codex-test' ? 75000 : action === 'codex-list' ? 30000 : action === 'wake' ? 100_000 : action === 'tokscale-usage' ? 115_000 : action === 'answer' ? 35_000 : 15_000 });
+  const result = await exec('node', [`${home}/mods/pacafe-desktop/credentials.mjs`, action, home, ...args], { timeout: action === 'studio' ? 3_600_000 : action === 'codex-test' ? 75000 : action === 'codex-list' ? 30000 : action === 'wake' ? 100_000 : action === 'tokscale-usage' ? helperLimit : action === 'answer' ? 35_000 : 15_000 });
   if (result.code !== 0) throw new Error('The PA Cafe helper could not finish. Check that Node.js 18.17+ is on Herdr’s PATH.');
   return JSON.parse(result.stdout);
 };
