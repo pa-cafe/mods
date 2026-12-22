@@ -16,6 +16,18 @@ With this version installed, choose the online Mac in the studio and connect onc
 
 The receiver checks the desk before starting local work. On first connection it installs the pinned Remotion dependencies in the app data folder. Only approved scripts start production. The review video returns to the same cafe as a private attachment for a separate final decision. Disconnect the production desk to stop new work and delivery. Revoking the computer also ends device access. Masters and working files remain under the Herdr app home in `data/pacafe-desktop-link/studio/<device id>/`. Keep this folder private.
 
+## Hand off an editable production
+
+For a local production runner, install your own trusted executable outside the editable checkout. Add a Herdr program named `pacafe-studio` with a single absolute path ending in `/pacafe-studio` or `\pacafe-studio.exe` in its run array. Select it in PA Cafe Settings for the intended Space. Only enable a runner you maintain. The mod passes two arguments, the project and task UUIDs. Your local runner chooses the coding agent, credentials and tool permissions. Ordinary interactive agent entries are unchanged.
+
+Import the following helpers from `pacafe-desktop/workspace.mjs` in the runner. Keep the executable, authentication, environment files and caches out of the transfer.
+
+1. Call `withStudioAssignment({projectId, taskId, agentId, runId, get, status, read, target}, edit)` with the resident’s own MCP connection and a fresh destination. Use a unique runId per dispatch. Provide `get(projectId)` returning the production from production_get, `status(args)` returning the structured task result, and `read(url, offset, maxBytes)` returning the full attachment_read MCP tool result including its image content. The helper checks the assignment, claims the work, restores a submitted workspace and rechecks the revision. It releases the lease to wait on review or on failure. Long edits must renew the lease with heartbeat.
+2. In `edit({production, workspace, task})`, check the source and dependencies before running anything. A null workspace means there was no submitted manifest. Supply approved inputs from the production repo. Use only explicitly selected relative paths and byte buffers in `packWorkspace(production, entries, upload)`. The callback `upload(name, bytes)` uses room-scoped attach and PUT and returns the attachment ID. Keep the manifest and chunks together. The room needs enough storage and daily upload quota. Each chunk is at most 10 MiB. The report has 40 artifact slots including the manifest and any review material.
+3. Submit the returned artifacts and storyboard hash with production_report against the checked revision before returning from edit. Retain other review material within the slot limit. Unchanged content reuses the prior attachment IDs. The owner can transfer the task and send it to a selected profile on the other desktop. A return for revision on an existing dispatch continues on that profile.
+
+The receiving helper checks project, task, manifest digest, chunk digests, sizes and paths before installing the directory. Integrity checks do not establish trust in code. This connector ships no brand assets, agent credentials or channel-specific editing commands.
+
 ## Install or update with one paste
 
 The desktop mod is public in [pa-cafe/mods](https://github.com/pa-cafe/mods), so the commands need no GitHub account. They download this folder. Building the optional scanner requires Cargo and npm. Quit **Herdr Desktop** before copying the mod; Herdr Core and already-running terminals can stay running.
@@ -133,3 +145,11 @@ This folder is the desktop mod. The older bridge for the Herdr terminal app is i
 New PA Cafe tasks appear under a dedicated **PA Cafe** Space on the approved Herdr Core. They do not switch the Space or tab you're currently using. An approved remote Core gets its own Space; Herdr does not mix machines in one Space. Existing sessions stay wherever they were opened, and an existing Space called “PA Cafe” is not taken over.
 
 Each task still starts in the exact selected, approved folder. PA Cafe Settings in Herdr shows the full folder path locally. The cafe receives profile display names, not your absolute paths. The generated Space is not an additional folder permission.
+
+### Live studio review
+
+For a video dispatched to an approved local profile, the receiver starts its preview publisher automatically after launch. The coding agent starts tools.preview on loopback in the composition environment and writes the task ID and port to the project-specific file described in its dispatch. The file contains no credentials. Remove it when the composition stops. The publisher uses the paired device connection, checks local permissions throughout the session and stops after six hours at most. Herdr does not run commands from the file. Use Node 22.4 or newer with WebSocket enabled.
+
+Use a new destination for each assignment under the same private parent directory. The receiver reads the current manifest and rechecks each cached chunk by size and SHA-256. The workspace result counts reused and downloaded payload bytes separately, excluding the manifest. Remove the sibling .studio-cache-* directory for that task when retiring the workspace. Transient reads, claims and releases get at most three attempts with stable operation keys. A failed edit returns the task to waiting. Check the last submission before starting a new run with a fresh run ID.
+
+For an isolated offline code edit, call qwenEdit({port, model, instruction, excerpt}) from pacafe-desktop/qwen-edit.mjs with just the selected lines and review note. It calls the local Qwen CLI for one turn. Record elapsedMs, usage and code for every attempt, including failures. Validate text against the allowed changes before applying it.

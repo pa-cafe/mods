@@ -27,6 +27,7 @@ const json = async args => {
 
 export function adapter(agent) {
   if (agent.shell) return null;
+  if (agent.key === 'pacafe-studio' && agent.run.length === 1 && absolute(agent.run[0]) && /[/\\]pacafe-studio(?:\.exe)?$/.test(agent.run[0])) return 'studio';
   if (agent.key === 'codex' && agent.run[0] === 'codex' && (agent.run.length === 1 || (agent.run.length === 2 && agent.run[1] === '--no-daemon'))) return 'codex';
   if (agent.key === 'claude' && agent.run.length === 1 && agent.run[0] === 'claude') return 'claude';
   if (agent.run.length === 1 && Object.hasOwn(generic, agent.key) && generic[agent.key] === agent.run[0]) return 'generic';
@@ -50,7 +51,7 @@ export function currentSpace(profile) {
   return spaces().find(space => space.id === profile.space && space.machine === profile.on && space.folder === profile.folder);
 }
 export function allowed(profile, catalog) {
-  return currentSpace(profile) && catalog.identities.get(profile.on)?.id === profile.core &&
+  return (profile.lifecycle !== 'studio' || profile.on === null) && currentSpace(profile) && catalog.identities.get(profile.on)?.id === profile.core &&
     catalog.agents.get(profile.on)?.some(agent => agent.key === profile.key && agent.installed &&
       adapter(agent) === profile.lifecycle && JSON.stringify(agent.run) === JSON.stringify(profile.run));
 }
@@ -67,6 +68,7 @@ export async function verifyWorkspace(profile) {
 }
 export async function prepare(profile) {
   await verifyWorkspace(profile);
+  if (profile.lifecycle === 'studio') return profile.run[0];
   return executable(profile.run[0], profile.on);
 }
 // The lead's Herdr address. Names are addresses, so the brief can name it before launch.
@@ -100,6 +102,10 @@ export async function codexHasProfiles(command, on) {
 // and Codex may use Core's socket from inside its workspace sandbox.
 // Without a `prompt` the agent starts with no task, as a first-run check does.
 export function agentArgv(profile, command, replyArgs = [], team = null, prompt) {
+  if (profile.lifecycle === 'studio') {
+    if (profile.on !== null || command !== profile.run[0] || !/^[a-f0-9-]{36}:[a-f0-9-]{36}$/.test(prompt)) throw new Error('Expected a local production assignment.');
+    return [command, ...prompt.split(':')];
+  }
   const task = prompt === undefined ? [] : ['--', prompt];
   // Codex runs its commands inside the terminal, where hc and the hooks find
   // Herdr, only with --no-daemon.
@@ -193,6 +199,7 @@ export async function terminalFor(profile, session) {
 export function lifecycle(profile, terminal) {
   if (terminal.state === 'finished') return 'ended';
   if (terminal.state !== 'live') return 'unavailable';
+  if (profile.lifecycle === 'studio') return 'unreported';
   if (profile.lifecycle === 'generic') return 'manual-start';
   const report = terminal.report ?? terminal.status;
   const app = report?.app;
