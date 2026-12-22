@@ -111,3 +111,19 @@ test('caption requests are scoped to the current cue and the renderer keeps its 
   assert.equal((await read(key+'/caption/0/3/改/字')).toString(),'b'.repeat(64))
   assert.deepEqual(writes,[{index:0,frame:3,text:'改/字'}])
 })
+
+test('warms one local movie per published revision', async () => {
+  let revision = 'a'.repeat(64)
+  const paths = []
+  const handle = previewSource(18700, async url => {
+    if (url.endsWith('/meta')) return Response.json({revision,frames:30,fps:30,movie:true})
+    if (url.endsWith('/audio')) return new Response('wav',{headers:{'Content-Type':'audio/wav','Content-Length':'3'}})
+    paths.push(new URL(url).pathname)
+    return new Response(null,{status:202})
+  })
+  for (const c of ['a','a','b']) {
+    revision = c.repeat(64)
+    await handle('0000000000000000:meta', () => {})
+  }
+  assert.deepEqual(paths, ['a','b'].map(c => '/' + c.repeat(64) + '/movie/0'))
+})

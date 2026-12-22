@@ -128,7 +128,7 @@ export async function launch(profile, command, task, session, prompt, replyArgs 
   for (const value of ownedSpaceLabels(ownedSpace, session)) args.push('--label', value);
   if (profile.on !== null) args.push('--on', profile.on);
   const result = await hc([...args, '--', ...agentArgv(profile, command, replyArgs, team, prompt)]);
-  if (result.code !== 0) throw new Error('Herdr Core could not launch the agent.');
+  if (result.code !== 0) throw Object.assign(new Error('Herdr Core could not launch the agent.'), { launchFailed: true });
   const { address } = JSON.parse(result.stdout);
   if (!addressMatches(profile, address)) throw new Error('The terminal is not on the approved machine.');
   return address;

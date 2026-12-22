@@ -2,7 +2,7 @@ import { afterActivity, afterAttempt } from './usage-policy.mjs';
 import { modelChoice, modelIssue } from './codex-choice.js';
 import { appHome, exec, hc, notify, panes, terminals, window as herdrWindow } from 'herdr';
 import { adapter, allowed, codexHasProfiles, coreSocket, discovery, endCheck, executable, label, launch, leadName, lifecycle, placeInMain, prepare, releaseShellRecovery, startCheck, terminalBinding, terminalFor, uuid, verifyWorkspace } from './core.js';
-import { addressMatches, agentDetail, detailLimit, matches, sendStatus } from './session.js';
+import { launchStudio, addressMatches, agentDetail, detailLimit, matches, sendStatus } from './session.js';
 import { checkLabel, checkRetryDelay, checkRow, checkTries, checkable, firstRunOutcome, launchGrace, openCheckLimit } from './first-run.js';
 import { automaticPermissionDiscoveries, dispatchProfileLimit, editablePermissions, permittedProfiles, planPermissions, readPermissions, spacePermissionKey } from './dispatch-permissions.js';
 import { isOwnedSpace } from './owned-space.js';
@@ -185,6 +185,7 @@ export class DispatchBridge {
 
   /** @param {import('gpui-kit').AsyncContext} cx */
   async run(cx) {
+    this.waitForLaunch = ms => cx.sleep(ms);
     let sync = true;
     while (!this.closed) {
       if (this.pending) {
@@ -771,7 +772,13 @@ export class DispatchBridge {
         const brief = profile.lifecycle === 'studio'
           ? job.preview && uuid(job.preview.projectId) && uuid(job.preview.taskId) ? job.preview.projectId + ':' + job.preview.taskId : ''
           : leadPrompt(team?.brief, job.prompt);
-        session.address = await launch({ ...profile, codex: this.codex.selected }, command, session.task, id, brief, capture?.args, ownedSpace, team);
+        const start = () => launch({ ...profile, codex: this.codex.selected }, command, session.task, id, brief, capture?.args, ownedSpace, team);
+        session.address = profile.lifecycle === 'studio' && brief
+          ? await launchStudio(profile, session, start, this.waitForLaunch, terminals, async () => {
+            await verifyWorkspace(profile);
+            return !this.closed && !this.busy && connection === this.connection && this.usable(profile.id) === profile;
+          })
+          : await start();
         if (profile.on === null && job.preview && uuid(job.preview.projectId) && uuid(job.preview.taskId)) {
           session.preview = { projectId: job.preview.projectId, taskId: job.preview.taskId };
         }
