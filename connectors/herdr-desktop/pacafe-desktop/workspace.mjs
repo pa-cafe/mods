@@ -1,5 +1,6 @@
-import { createHash } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { dirname, join, resolve } from 'node:path';
 
 const limit = 10 * 1024 * 1024;
@@ -42,6 +43,17 @@ export async function packWorkspace({ projectId, taskId, artifacts: previous = [
   return { hash: sha(manifest), artifacts };
 }
 
+async function retry(operation) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await operation(); }
+    catch (error) {
+      if (attempt >= 2 || !(error?.retryable || [408, 429, 500, 502, 503, 504].includes(error?.status) ||
+        ['ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN'].includes(error?.cause?.code ?? error?.code) || error?.name === 'TimeoutError')) throw error;
+      await delay(250 * 2 ** attempt);
+    }
+  }
+}
+
 export async function receiveWorkspace(production, target, read) {
   const { projectId, taskId, artifacts, storyboard } = production;
   check(projectId && taskId && storyboard?.hash && Array.isArray(artifacts));
@@ -56,7 +68,7 @@ export async function receiveWorkspace(production, target, read) {
     const bytes = Buffer.alloc(file.size);
     for (let offset = 0; offset < bytes.length;) {
       const size = Math.min(1048576, bytes.length - offset);
-      const result = await read(file.url, offset, size);
+      const result = await retry(() => read(file.url, offset, size));
       const metadata = result.structuredContent;
       check(!result.isError && metadata?.offset === offset && metadata.size === file.size && metadata.bytesRead === size);
       const data = metadata.data ?? result.content?.find(item => item.type === 'image')?.data;
@@ -73,6 +85,11 @@ export async function receiveWorkspace(production, target, read) {
   check(manifest.version === 1 && manifest.projectId === projectId && manifest.taskId === taskId && Array.isArray(manifest.files) && manifest.files.length > 0 && manifest.files.length <= 1024);
   const dest = resolve(target);
   await mkdir(dirname(dest), { recursive: true });
+  const cache = join(dirname(dest), '.studio-cache-' + sha(JSON.stringify([projectId, taskId])));
+  await mkdir(cache, { recursive: true, mode: 0o700 });
+  check((await lstat(cache)).isDirectory());
+  const active = new Set();
+  let reused = 0;
   const root = await mkdtemp(join(dirname(dest), '.studio-'));
   try {
     let total = 0;
@@ -86,15 +103,37 @@ export async function receiveWorkspace(production, target, read) {
       let remaining = size;
       for (const hash of chunks) {
         check(/^[a-f0-9]{64}$/.test(hash));
-        const bytes = await fetchFile(partName(hash), hash, Math.min(remaining, limit));
-        check(bytes.length === Math.min(remaining, limit));
+        const size = Math.min(remaining, limit);
+        const label = partName(hash);
+        check(source(label).size === size);
+        const cached = join(cache, hash);
+        active.add(hash);
+        let bytes;
+        const stat = await lstat(cached).catch(error => { if (error.code !== 'ENOENT') throw error; });
+        if (stat?.isFile() && stat.size === size) {
+          const local = await readFile(cached);
+          if (sha(local) === hash) bytes = local;
+        }
+        if (bytes) reused += size;
+        else {
+          bytes = await fetchFile(label, hash, size);
+          check(bytes.length === size);
+          const temp = join(cache, randomUUID());
+          try {
+            await writeFile(temp, bytes, { flag: 'wx', mode: 0o600 });
+            await rename(temp, cached);
+          } finally { await rm(temp, { force: true }); }
+        }
         await writeFile(output, bytes, { flag: 'a' });
         remaining -= bytes.length;
       }
     }
     check(!await lstat(dest).catch(error => { if (error.code !== 'ENOENT') throw error; }));
+    for (const hash of await readdir(cache)) {
+      if (/^[a-f0-9]{64}$/.test(hash) && !active.has(hash)) await rm(join(cache, hash), { force: true });
+    }
     await rename(root, dest);
-    return { bytes: total, files: seen.size };
+    return { bytes: total, files: seen.size, reused, downloaded: total - reused };
   } finally {
     await rm(root, { force: true, recursive: true });
   }
@@ -102,12 +141,12 @@ export async function receiveWorkspace(production, target, read) {
 
 export async function withStudioAssignment({ projectId, taskId, agentId, runId, get, status, read, target }, edit) {
   const current = async () => {
-    const p = await get(projectId);
+    const p = await retry(() => get(projectId));
     check(p.projectId === projectId && p.taskId === taskId && p.assigneeId === agentId && !p.waiting);
     return p;
   };
   const production = await current();
-  const { task } = await status({ action: 'claim', agentId, taskId, runId, idempotencyKey: 'claim-' + runId });
+  const { task } = await retry(() => status({ action: 'claim', agentId, taskId, runId, idempotencyKey: 'claim-' + runId }));
   check(task.id === taskId && task.toAgent === agentId && task.runId === runId && task.leaseToken);
   let result = 'Studio work stopped before submission. Check the workspace and retry.';
   try {
@@ -118,6 +157,6 @@ export async function withStudioAssignment({ projectId, taskId, agentId, runId, 
     result = 'Studio work submitted for review.';
     return output;
   } finally {
-    await status({ action: 'wait', agentId, taskId, leaseToken: task.leaseToken, result, idempotencyKey: 'wait-' + runId });
+    await retry(() => status({ action: 'wait', agentId, taskId, leaseToken: task.leaseToken, result, idempotencyKey: 'wait-' + runId }));
   }
 }

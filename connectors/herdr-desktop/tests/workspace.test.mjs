@@ -31,9 +31,9 @@ test('handoff reads image and ranged MCP results, rejects changed data and never
   await assert.rejects(receiveWorkspace({ ...p, taskId: 'other' }, dest, read));
   data[0] = 0;
   await assert.rejects(receiveWorkspace(p, dest, read));
-  assert.deepEqual(await readdir(root), []);
+  assert.deepEqual((await readdir(root)).filter(n => !n.startsWith(".studio-cache-")), []);
   data[0] = 4;
-  assert.deepEqual(await receiveWorkspace(p, dest, read), { files: 3, bytes: data.length + 5 });
+  assert.deepEqual(await receiveWorkspace(p, dest, read), { files: 3, bytes: data.length + 5, reused: 0, downloaded: data.length + 5 });
   for (const [name, expected] of entries) assert.deepEqual(await readFile(join(dest, name)), expected);
   await assert.rejects(receiveWorkspace(p, dest, read));
   for (const name of ['../bad', 'a/../b', '/outside', 'a\\b', '.env', 'C:/bad']) {
@@ -59,4 +59,67 @@ test('a failed download releases the lease and a changed assignment never runs t
   p.assigneeId = 'new';
   await assert.rejects(withStudioAssignment(job, assert.fail), /Invalid studio workspace/);
   assert.equal(actions.length, 6);
+});
+
+test('only the latest manifest and missing or corrupted chunks cross the network', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'delta-'));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const job = { projectId: 'project', taskId: 'task' };
+  const remote = new Map();
+  const reads = [];
+  const get = async (url, offset, size) => {
+    reads.push(url);
+    const data = remote.get(url);
+    return { structuredContent: { size: data.length, offset, bytesRead: size, data: data.toString('base64') } };
+  };
+  async function submit(text) {
+    const { hash, artifacts } = await packWorkspace(job, [['sound', Buffer.from('wave')], ['edit', Buffer.from(text)]], async (name, bytes) => {
+      remote.set(name, bytes);
+      return name;
+    });
+    job.storyboard = { hash };
+    job.artifacts = artifacts.map(a => ({ ...a, file: { name: a.label, url: a.label, size: remote.get(a.label).length } }));
+  }
+  await submit('one');
+  await receiveWorkspace(job, join(root, 'v1'), get);
+  reads.length = 0;
+  await submit('two');
+  assert.equal((await receiveWorkspace(job, join(root, 'v2'), get)).reused, 4);
+  assert.deepEqual(reads, ['studio-workspace.json', job.artifacts[1].label]);
+  const cache = join(root, (await readdir(root)).find(n => n.startsWith('.studio-cache-')));
+  assert.equal((await readdir(cache)).length, 2);
+  const { writeFile } = await import('node:fs/promises');
+  await writeFile(join(cache, job.artifacts[0].label.slice(7, -4)), 'oops');
+  reads.length = 0;
+  await receiveWorkspace(job, join(root, 'v3'), get);
+  assert.deepEqual(reads, ['studio-workspace.json', job.artifacts[0].label]);
+  assert.equal(await readFile(join(root, 'v3', 'sound'), 'utf8'), 'wave');
+});
+
+test('loss of claim and release receipts retries identical writes without replaying the edit', async () => {
+  const { withStudioAssignment } = await import('../pacafe-desktop/workspace.mjs');
+  const calls = [];
+  const task = { id: 'task', toAgent: 'resident', runId: 'assignment', leaseToken: 'lease' };
+  const status = async args => {
+    calls.push(args);
+    if (calls.length % 2) throw Object.assign(Error('retry'), { status: 503 });
+    return { task };
+  };
+  const p = { taskId: task.id, projectId: 'project', assigneeId: task.toAgent, revision: 2, artifacts: [] };
+  let edits = 0;
+  await withStudioAssignment({ projectId: p.projectId, taskId: task.id, agentId: task.toAgent, runId: task.runId, status, get: async () => p }, () => ++edits);
+  assert.equal(edits, 1);
+  assert.equal(calls.length, 4);
+  assert.deepEqual(calls[0], calls[1]);
+  assert.deepEqual(calls[2], calls[3]);
+});
+
+test('offline edits use one local turn without the default tool catalog', async () => {
+  const { editArgs } = await import('../pacafe-desktop/qwen-edit.mjs');
+  const options = { port: 11434, model: 'local', instruction: 'change border', excerpt: 'width = 3' };
+  const args = editArgs(options);
+  assert.ok(args.includes('http://127.0.0.1:11434/v1'));
+  assert.ok(args.includes('--exclude-tools') && args.includes('tool_call') && args.includes('read_file'));
+  assert.equal(args.at(-1), 'change border\nSource:\nwidth = 3');
+  assert.throws(() => editArgs({ ...options, port: 'external' }));
 });
