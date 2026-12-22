@@ -43,6 +43,10 @@ export function stableDevice(device, override) {
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const amount = value => Number.isFinite(value) && value >= 0;
 const model = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:+/-]{0,159}$/.test(value) && !value.includes('..');
+// Tokscale joins the names with ", " when one model ran through several providers.
+const provider = value => typeof value === 'string' && value.length <= 100 && value.split(', ').every(model);
+// A name that is not a plain identifier is hidden and its tokens stay, so one odd row does not block the history.
+const names = row => ({ modelId: model(row.modelId) ? row.modelId : 'unknown', providerId: provider(row.providerId) ? row.providerId : null });
 const isoTime = value => typeof value === 'string' && value.length <= 40 && /^\d{4}-\d\d-\d\dT/.test(value) && Number.isFinite(Date.parse(value));
 const tokenFields = ['input', 'output', 'cacheRead', 'cacheWrite', 'reasoning'];
 
@@ -57,9 +61,9 @@ export function historyEnvelope(graph, device) {
         !Array.isArray(day.clients) || !day.clients.length) return null;
     const clients = [];
     for (const row of day.clients) {
-      if (!graphTools.has(row?.client) || !model(row.modelId) || !model(row.providerId) ||
+      if (!graphTools.has(row?.client) ||
           !count(row.messages) || !amount(row.cost) || !tokenFields.every(key => count(row.tokens?.[key]))) return null;
-      clients.push({ client: row.client, modelId: row.modelId, providerId: row.providerId,
+      clients.push({ client: row.client, ...names(row),
         tokens: Object.fromEntries(tokenFields.map(key => [key, row.tokens[key]])), cost: row.cost, messages: row.messages,
         ...(row.costMetadata && { costMetadata: { currency: 'USD', provenance: 'estimated', pricingVersion: null, source: 'Tokscale core cache' } }) });
     }
@@ -176,7 +180,7 @@ function sessionRows(graph, tracked, now) {
     if (!ids.has(s.client + ':' + id) || !Array.isArray(s.models)) continue;
     rows.push({ client: s.client, sessionId: s.sessionId, firstSeen: s.firstSeen, lastSeen: s.lastSeen, messages: s.messages,
       tokens: Object.fromEntries(tokenFields.map(key => [key, s.tokens[key]])),
-      models: s.models.filter(m => model(m.modelId) && model(m.providerId)).slice(0, 50).map(m => ({ modelId: m.modelId, providerId: m.providerId })) });
+      models: s.models.slice(0, 50).map(names) });
   }
   return rows.slice(0, 10000);
 }
