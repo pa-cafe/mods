@@ -65,7 +65,7 @@ export function previewSource(port, request = fetch) {
   }
   async function handle(message, send) {
     if (typeof message !== 'string' || message.length > 512) return
-    const match = /^([a-f0-9]{16}):(meta|([a-f0-9]{64})\/(audio|frame|play|movie|caption|draft)\/(\d{1,10})(?:\/(\d{1,10})\/([^\x00-\x1f]{1,160}))?)$/.exec(message)
+    const match = /^([a-f0-9]{16}):(meta|([a-f0-9]{64})\/(audio|frame|play|movie|caption|draft)\/(\d{1,10})(?:\/(\d{1,10})\/([^\r\n]{1,160}))?)$/.exec(message)
     if (!match) return
     const [, id, path, key, type, index, at, text] = match
     const start = Number(index)
