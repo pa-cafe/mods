@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
@@ -79,7 +80,7 @@ test('renders consecutive pairs ahead of demand, preserves order and reuses a pa
   }
   await source('1234567890abcdef:meta',()=>{})
   assert.deepEqual(await get(revision+'/play/0'),[0,1,2])
-  await new Promise(resolve=>setImmediate(resolve))
+  await setImmediate()
   assert.equal(calls.length,24)
   for (const [index,port] of calls) assert.equal(port,18432+Math.floor(index%8/2))
   assert.deepEqual(await get(revision+'/play/3'),[3,4,5,6,7,8])
