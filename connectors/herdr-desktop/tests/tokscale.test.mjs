@@ -56,8 +56,21 @@ test('history envelope never forwards new scanner fields, paths, or arbitrary co
   assert.deepEqual(result.contributions[0].clients[0].costMetadata,
     { currency: 'USD', provenance: 'estimated', pricingVersion: null, source: 'Tokscale core cache' });
   assert.doesNotMatch(JSON.stringify(result), /private|command|rawPrompt/);
-  incoming.contributions[0].clients[0].modelId = '/home/fixture/data';
-  assert.equal(historyEnvelope(incoming, { id: 'fixture' }), null);
+});
+
+test('one model through two providers in a day keeps the whole history', () => {
+  const merged = { ...day.clients[0], providerId: 'headroom, openai' };
+  const result = historyEnvelope({ ...graph, contributions: [day, { ...day, date: '2026-09-21', clients: [merged] }] }, { id: 'fixture' });
+  assert.deepEqual(result.contributions.map(d => d.clients[0].providerId), ['openai', 'headroom, openai']);
+});
+
+test('a name that is not a plain identifier is hidden and its tokens stay', () => {
+  const odd = { ...day.clients[0], modelId: '/home/private/data', providerId: 'https://private.example/?key=1' };
+  const long = { ...day.clients[0], providerId: Array(20).fill('openai').join(', ') };
+  const [first, second] = historyEnvelope({ ...graph, contributions: [{ ...day, clients: [odd, long] }] }, { id: 'fixture' }).contributions[0].clients;
+  assert.deepEqual([first.modelId, first.providerId, first.tokens], ['unknown', null, day.clients[0].tokens]);
+  assert.equal(second.providerId, null);
+  assert.equal(historyEnvelope({ ...graph, contributions: [{ ...day, clients: [{ ...day.clients[0], client: 'other' }] }] }, { id: 'fixture' }), null);
 });
 test('offline preview never sends, persists or queries quota even with sharing enabled', async t => {
   const f = await fixture(t);
@@ -122,11 +135,13 @@ test('only fresh quota with independent consent is sent, sanitized and revocable
 test('only recent Herdr task sessions are included and no context is sent', async t => {
   const id = '12345678-1234-1234-1234-123456789012';
   const item = { ...day.clients[0], sessionId: 'rollout-fixture-' + id, firstSeen: now - 500, lastSeen: now,
-    models: [{ modelId: 'model', providerId: 'openai', path: 'private' }], cwd: 'private' };
+    models: [{ modelId: 'model', providerId: 'headroom, openai', path: 'private' }], cwd: 'private' };
   const f = await fixture(t, { scan: async () => ({ ...graph, sessions: [item, { ...item, sessionId: 'private' },
     { ...item, sessionId: id, firstSeen: 1, lastSeen: 2 }] }) });
   await f.run('upload', { tracked: [{ replyPolicy: 1, replyNonce: 'fixture', replyLifecycle: 'codex', agentSession: id }] });
-  assert.equal(JSON.parse(f.calls[1].init.body).sessions.length, 1);
+  const { sessions } = JSON.parse(f.calls[1].init.body);
+  assert.equal(sessions.length, 1);
+  assert.deepEqual(sessions[0].models, [{ modelId: 'model', providerId: 'headroom, openai' }]);
   assert.doesNotMatch(f.calls[1].init.body, /private|cwd|path/);
 });
 
