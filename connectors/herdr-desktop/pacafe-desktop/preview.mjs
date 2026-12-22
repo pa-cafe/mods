@@ -21,7 +21,7 @@ export function previewSource(port, request = fetch) {
     if (!response.ok) throw Error('Source offline')
     return response
   }
-  let current, audio, urgent, playing, pipeline
+  let reviewToken, current, audio, urgent, playing, pipeline
   async function frame(key, index, target) {
     const response = await local('/' + key + '/frame/' + index, target)
     if (response.headers.get('content-type') !== 'image/jpeg') throw Error('Invalid frame')
@@ -47,8 +47,9 @@ export function previewSource(port, request = fetch) {
     return run
   }
   async function metadata() {
-    const {revision, fps, frames} = await (await local('/meta')).json()
+    const {revision, fps, frames, movie, editable, cues, token} = await (await local('/meta')).json()
     if (!/^[a-f0-9]{64}$/.test(revision) || !Number.isSafeInteger(frames) || frames < 1 || !Number.isFinite(fps) || fps < 1 || fps > 240) throw Error('Invalid composition')
+    reviewToken = editable === true && typeof token === 'string' ? token : undefined
     if (current?.revision !== revision) {
       pipeline = undefined
       const wav = await local('/' + revision + '/audio')
@@ -57,20 +58,48 @@ export function previewSource(port, request = fetch) {
       const bytes = Buffer.from(await wav.arrayBuffer())
       if (bytes.length !== size) throw Error('Incomplete track')
       audio = bytes
-      current = {revision, fps, frames, audioHash:createHash('sha256').update(bytes).digest('hex'), audioBytes:size}
+      current = {revision, fps, frames, ...(movie === true && {movie:true}),
+        ...(reviewToken && Array.isArray(cues) && Buffer.byteLength(JSON.stringify(cues)) < 256 * 1024 && {cues}), audioHash:createHash('sha256').update(bytes).digest('hex'), audioBytes:size}
     }
     return Buffer.from(JSON.stringify(current))
   }
   async function handle(message, send) {
-    if (typeof message !== 'string' || message.length > 160) return
-    const match = /^([a-f0-9]{16}):(meta|([a-f0-9]{64})\/(audio|frame|play)\/(\d{1,10}))$/.exec(message)
+    if (typeof message !== 'string' || message.length > 512) return
+    const match = /^([a-f0-9]{16}):(meta|([a-f0-9]{64})\/(audio|frame|play|movie|caption|draft)\/(\d{1,10})(?:\/(\d{1,10})\/([^\x00-\x1f]{1,160}))?)$/.exec(message)
     if (!match) return
-    const [, id, path, key, type, index] = match
+    const [, id, path, key, type, index, at, text] = match
     const start = Number(index)
     const reply = data => send(Buffer.concat([Buffer.from(id), data]))
     try {
       if (path === 'meta') return reply(await metadata())
       if (!current) throw Error('Not ready')
+      if (type === 'caption' || type === 'draft') {
+        const cue = current.cues?.[start]
+        const n = Number(at)
+        if (!reviewToken || key !== current.revision || !text?.trim() || !cue || n >= current.frames ||
+            n < Math.round(cue[0] * current.fps) || n >= Math.round(cue[1] * current.fps)) throw Error('Invalid caption')
+        const res = await request('http://127.0.0.1:' + ports[0] + '/' + key + '/' + type, {
+          method:'POST', redirect:'error', signal:AbortSignal.timeout(10000), headers:{'X-Review':reviewToken,'Content-Type':'application/json'},
+          body:JSON.stringify({index:start, frame:n, text}),
+        })
+        if (!res.ok) throw Error('Caption changed')
+        const data = Buffer.from(await res.arrayBuffer())
+        if (type === 'caption') {
+          if (!/^[a-f0-9]{64}$/.test(data.toString())) throw Error('Invalid receipt')
+          return reply(data)
+        }
+        if (!data.length || data.length + 20 > maxPacket || res.headers.get('content-type') !== 'image/jpeg') throw Error('Invalid draft')
+        return reply(Buffer.concat([word(data.length),data]))
+      }
+      if (text) throw Error('Invalid request')
+      if (type === 'movie') {
+        if (!current.movie || key !== current.revision || start >= 64 * 1024 * 1024) throw Error('Invalid movie')
+        const part = await local('/' + key + '/movie/' + start)
+        if (part.status === 202) return reply(word(0))
+        const bytes = Buffer.from(await part.arrayBuffer())
+        if (bytes.length <= 4 || bytes.length > block + 4 || part.headers.get('content-type') !== 'application/octet-stream') throw Error('Invalid segment')
+        return reply(bytes)
+      }
       if (type === 'audio') {
         if (key !== current.audioHash || start >= audio.length) throw Error('Track changed')
         return reply(audio.subarray(start, start + block))

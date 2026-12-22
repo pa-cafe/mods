@@ -87,3 +87,27 @@ test('renders consecutive pairs ahead of demand, preserves order and reuses a pa
   assert.equal(calls.filter(([i])=>i===3).length,1)
   assert.deepEqual(await get(revision+'/frame/39'),[39])
 })
+
+test('caption requests are scoped to the current cue and the renderer keeps its token', async () => {
+  const key='a'.repeat(64)
+  const writes=[]
+  const handle=previewSource(18700, async (url,init)=>{
+    if(url.endsWith('/meta'))return Response.json({revision:key,frames:30,fps:30,token:'private',editable:true,cues:[[0,.5,'hello']],movie:true})
+    if(url.endsWith('/audio'))return new Response('wav',{headers:{'Content-Type':'audio/wav','Content-Length':'3'}})
+    if(url.endsWith('/movie/0'))return new Response(null,{status:202})
+    assert.equal(init.headers['X-Review'],'private')
+    writes.push(JSON.parse(init.body))
+    return new Response('b'.repeat(64))
+  })
+  async function read(path){
+    let part
+    await handle('1234567890abcdef:'+path,d=>{part=d.subarray(16)})
+    return part
+  }
+  assert.equal(JSON.parse(await read('meta')).token,undefined)
+  assert.equal((await read(key+'/movie/0')).readUInt32BE(),0)
+  await read(key+'/caption/0/16/no')
+  await read('f'.repeat(64)+'/caption/0/3/no')
+  assert.equal((await read(key+'/caption/0/3/改/字')).toString(),'b'.repeat(64))
+  assert.deepEqual(writes,[{index:0,frame:3,text:'改/字'}])
+})
