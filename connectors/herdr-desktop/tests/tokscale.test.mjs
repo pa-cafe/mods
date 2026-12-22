@@ -241,3 +241,9 @@ test('activity coalesces within the cooldown and cannot delay the fallback', asy
   assert.equal(afterActivity(due, 1000, due - 100), due);
   assert.equal(afterAttempt(1000, true), 301000);
 });
+
+test('the helper outlasts a long first scan, the quota reading and every request', async () => {
+  const { helperLimit, quotaLimit, requestLimit, scanLimit } = await import('../pacafe-desktop/usage-policy.mjs');
+  assert.ok(scanLimit >= 120_000);
+  assert.ok(helperLimit > scanLimit + quotaLimit + 3 * requestLimit);
+});

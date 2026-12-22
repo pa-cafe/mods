@@ -1,4 +1,4 @@
-import { combineReports } from './usage-policy.mjs';
+import { combineReports, quotaLimit, requestLimit, scanLimit } from './usage-policy.mjs';
 import { randomUUID } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { accessSync, constants, lstatSync } from 'node:fs';
@@ -116,7 +116,7 @@ async function graph(scanner, env, config) {
       for (const key of ['HOME', 'USERPROFILE', 'PATH', 'SYSTEMROOT', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'TZ']) {
         if (env[key]) childEnv[key] = env[key];
       }
-      const proc = spawn(command, { env: childEnv, stdio: ['pipe', 'pipe', 'ignore'], timeout: 35_000 });
+      const proc = spawn(command, { env: childEnv, stdio: ['pipe', 'pipe', 'ignore'], timeout: scanLimit });
       const chunks = [];
       let size = 0;
       proc.stdout.on('data', chunk => {
@@ -201,7 +201,7 @@ function accountQuota(env, device, config) {
     if (env[name]) childEnv[name] = env[name];
   }
   return new Promise((resolve, reject) => {
-    execFile(command, ['--quota', device], { env: { ...childEnv, TOKSCALE_CONFIG_DIR: config }, timeout: 95_000, maxBuffer: maxQuota }, (error, out) => {
+    execFile(command, ['--quota', device], { env: { ...childEnv, TOKSCALE_CONFIG_DIR: config }, timeout: quotaLimit, maxBuffer: maxQuota }, (error, out) => {
       if (error) return reject(error);
       try { resolve(JSON.parse(out)); } catch (cause) { reject(cause); }
     });
@@ -248,7 +248,7 @@ export async function syncTokscale(origin, { mode = 'preview', paired, env = pro
     const headers = { Authorization: 'Bearer ' + paired.secret, 'X-PA-Cafe-House': paired.house };
     const call = (path, options) => request(terminal ? origin + (path === 'check' ? '/api/auth/token?house=' + paired.house : '/api/' + path) : paired.url + '/usage/' + path, {
       ...options, headers: { ...headers, ...options.headers }, redirect: 'error',
-      signal: AbortSignal.any([held.signal, AbortSignal.timeout(10000)]) });
+      signal: AbortSignal.any([held.signal, AbortSignal.timeout(requestLimit)]) });
     if (uploading) {
       if (!permitted()) return fail('disconnected');
       const response = await call('check', { method: 'GET' });
