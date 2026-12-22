@@ -133,3 +133,7 @@ This folder is the desktop mod. The older bridge for the Herdr terminal app is i
 New PA Cafe tasks appear under a dedicated **PA Cafe** Space on the approved Herdr Core. They do not switch the Space or tab you're currently using. An approved remote Core gets its own Space; Herdr does not mix machines in one Space. Existing sessions stay wherever they were opened, and an existing Space called “PA Cafe” is not taken over.
 
 Each task still starts in the exact selected, approved folder. PA Cafe Settings in Herdr shows the full folder path locally. The cafe receives profile display names, not your absolute paths. The generated Space is not an additional folder permission.
+
+### Live studio review
+
+For a video dispatched to an approved local profile, the receiver starts its preview publisher automatically after launch. The coding agent starts tools.preview on loopback in the composition environment and writes the task ID and port to the project-specific file described in its dispatch. The file contains no credentials. Remove it when the composition stops. The publisher uses the paired device connection, checks local permissions throughout the session and stops after six hours at most. Herdr does not run commands from the file. Use Node 22.4 or newer with WebSocket enabled.

@@ -463,7 +463,7 @@ export class DispatchBridge {
     if (!this.connection || this.closed) return;
     this.unsaved = true;
     // Manual prompts live only in this bridge.
-    const sessions = this.sessions.map(({ task, profile, id, command, address, shown, recoveryReleased, replyNonce, replyLifecycle, replyPolicy, ownedSpace, agentSession }) => ({ task, profile, id, command, address, ...(isOwnedSpace(ownedSpace, null) ? { ownedSpace } : {}), ...(shown ? { shown } : {}), ...(recoveryReleased ? { recoveryReleased } : {}), ...(replyPolicy === 1 && replyNonce ? { replyNonce, replyLifecycle, replyPolicy } : {}), ...(uuid(agentSession) ? { agentSession } : {}) }));
+    const sessions = this.sessions.map(({ task, profile, id, command, address, preview, shown, recoveryReleased, replyNonce, replyLifecycle, replyPolicy, ownedSpace, agentSession }) => ({ task, profile, id, command, address, ...(preview && { preview }), ...(isOwnedSpace(ownedSpace, null) ? { ownedSpace } : {}), ...(shown ? { shown } : {}), ...(recoveryReleased ? { recoveryReleased } : {}), ...(replyPolicy === 1 && replyNonce ? { replyNonce, replyLifecycle, replyPolicy } : {}), ...(uuid(agentSession) ? { agentSession } : {}) }));
     const state = { codex: this.codex, permissions: this.permissions, profiles: this.profiles, sessions, keepAwake: this.keepAwake };
     await helper('save-state', this.connection.url, JSON.stringify(state));
     this.unsaved = false;
@@ -769,6 +769,9 @@ export class DispatchBridge {
       const team = await this.teamFor(profile, command, next.task);
       if (connection === this.connection && this.usable(profile.id)) {
         session.address = await launch({ ...profile, codex: this.codex.selected }, command, session.task, id, leadPrompt(team?.brief, job.prompt), capture?.args, ownedSpace, team);
+        if (profile.on === null && job.preview && uuid(job.preview.projectId) && uuid(job.preview.taskId)) {
+          session.preview = { projectId: job.preview.projectId, taskId: job.preview.taskId };
+        }
         session.shown = this.reveal(profile, session);
       }
     } finally {

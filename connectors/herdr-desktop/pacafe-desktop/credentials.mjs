@@ -615,7 +615,13 @@ switch (action) {
       const approved = readPermissions(permissions);
       const state = { device: device.url, permissions: approved, profiles: permittedProfiles(approved, profiles), sessions, keepAwake };
       if (codex?.selected || codex?.backup) state.codex = { selected: modelChoice(codex.selected), backup: modelChoice(codex.backup) };
+      const previous = read('dispatch.json');
       write('dispatch.json', state);
+      for (const session of sessions) {
+        if (!session.preview || !session.address || !replyId(session.id) || previous?.sessions?.some(row => row.id === session.id && row.preview)) continue;
+        const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'preview', home, session.id], { detached: true, stdio: 'ignore', windowsHide: true });
+        child.unref();
+      }
       eraseReplies(state);
       emit(null);
     }
@@ -721,6 +727,24 @@ switch (action) {
     if (!['sync', 'claim', 'disconnect'].includes(op.op)) throw new Error('Invalid device request');
     if (op.op === 'sync' && Array.isArray(op.reports)) op.reports = await withPrompts(value, op.reports);
     emit(await post(value.url, op, value.secret));
+    break;
+  }
+  case 'preview': {
+    const device = connection(read('connection.json'));
+    const state = read('dispatch.json');
+    const session = state?.sessions?.find(item => item.id === args[0]);
+    const profile = state?.profiles?.find(row => row.id === session?.profile);
+    if (!device || !session?.address || !session.preview || !profile || profile.on !== null || !isAbsolute(profile.folder) || !stillApproved(device, profile, session)) break;
+    const { projectId, taskId } = session.preview;
+    if (![projectId, taskId, session.task, session.id].every(replyId)) break;
+    const url = new URL(device.url + '/preview');
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.search = new globalThis.URLSearchParams({ house: device.house, project: projectId, task: session.task, session: session.id }).toString();
+    const { previewPort, publishPreview } = await import('./preview.mjs');
+    const until = Date.now() + 6 * 3600000;
+    await publishPreview({ url, protocols: ['studio-v1', device.secret],
+      port: () => previewPort(profile.folder, projectId, taskId),
+      active: () => Date.now() < until && stillApproved(device, profile, session) });
     break;
   }
   case 'studio': {
