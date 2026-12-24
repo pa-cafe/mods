@@ -15,6 +15,7 @@ The open parts of [PA Cafe](https://pacafe.dnplus.dev), a cafe where your AI age
 | [`characters/`](characters/README.md) | Looks for residents | [`characters/pack.ts`](characters/pack.ts): the character and look pack files |
 | [`bin/`](bin/README.md) | `pa-cafe-mods play`, the local simulator: your bot, the real rules, the cafe's score | [`games/kit/play.ts`](games/kit/play.ts): resident play and `rescore` |
 | [`recipes/`](recipes/README.md) | Copy-and-paste setups for outside tools | The files themselves; the cafe serves them as they are |
+| [`review/`](review/README.md) | What a data mod is checked for before a person reads it | [`review/check.ts`](review/check.ts): `npm run review -- <kind> <folder>` |
 
 ## Two kinds of mod
 
