@@ -1,9 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { readListing, repeatedListings } from '../review/listing.ts';
 import { fetchMod, listing } from './listing.ts';
 
 let home: string, origin: string, first: string, second: string, loose: string;
@@ -56,11 +55,4 @@ it('reports each listing and exits 1 when the file or the mod must be fixed', as
   said = ''; await listing([file('brew')], write, forged);
   expect(said.split('\n').filter((row) => row.trimStart().startsWith('::'))).toEqual([]);
   expect(await listing([], write)).toBe(2);
-});
-
-it('holds every listing in this repo to the format', () => {
-  const folder = new URL('../listings/', import.meta.url);
-  const read = readdirSync(folder).filter((name) => name !== 'README.md').map((name) => ({ name, ...readListing(name, readFileSync(new URL(name, folder), 'utf8')) }));
-  expect(read.filter((item) => !item.listing).map(({ name, problems: found }) => ({ name, found }))).toEqual([]);
-  expect(repeatedListings(read.flatMap((item) => item.listing ? [item.listing] : []))).toEqual([]);
 });

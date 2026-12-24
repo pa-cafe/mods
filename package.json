@@ -18,7 +18,8 @@
     "check": "npm run typecheck && npm run lint && npm test",
     "play": "node bin/pa-cafe-mods.ts play",
     "review": "node bin/pa-cafe-mods.ts review",
-    "listing": "node bin/pa-cafe-mods.ts listing"
+    "listing": "node bin/pa-cafe-mods.ts listing",
+    "catalog": "node bin/pa-cafe-mods.ts catalog"
   },
   "dependencies": {
     "zod": "^4.6.7"

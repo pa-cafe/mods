@@ -44,6 +44,6 @@ People browse mods in three groups. The group follows from `kind`, so a listing 
 The `checks` job fetches the mod and fails if something must be fixed. What a person should read is in the job's summary. The cafe's owner then reads the mod and merges or answers. A green check is not an approval.
 
 - **A new version** is a new pull request that changes `commit`. The approved commit stays listed until it is merged.
-- **Taking a mod down** is a pull request that deletes its file. The author can ask for it at any time.
+- **Taking a mod down** is a pull request that deletes its file. The author can ask for it at any time. Copies that cafes already have go on working. To stop those too, see [`stopped/`](../stopped/README.md).
 
 A game or a connector is code that runs inside the cafe, so it is not listed here. It comes in as [its own pull request](../README.md#two-kinds-of-mod).
