@@ -1,5 +1,6 @@
 import { BLAST_HZ, BLAST_VERSION, blastLooks, blastPower, blastTokens, blastTuning, replayBlast, type BlastHit, type BlastInputs, type BlastKind, type BlastPilot, type BlastRun } from '../rules.ts';
 import { attachWebGLContext, createAssetLoader, watchVisibility } from '../../kit/page/resilience.ts';
+import { motionOff, watchMotion } from '../../kit/page/motion.ts';
 import { blastProofSchema, type BlastProof, type BlastRunReport, type TicketBook } from './contract.ts';
 import { readStored as read, writeStored as write } from './storage.ts';
 import { t } from './i18n.ts';
@@ -81,8 +82,8 @@ export function playBlast(canvas: HTMLCanvasElement, shell: BlastShell, stage: B
     return book?.next()?.seed ?? crypto.getRandomValues(new Uint32Array(1))[0];
   };
   const castNow = () => stage.cast;
-  const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  const scene = new BlastScene(ctx, t, calm, stage);
+  const scene = new BlastScene(ctx, t, motionOff(), stage);
+  const stopMotion = watchMotion(off => { scene.calm = off; });
 
   const sound = new BlastAudio();
   scene.said = line => sound.say(line);
@@ -235,7 +236,7 @@ export function playBlast(canvas: HTMLCanvasElement, shell: BlastShell, stage: B
     if (fresh) { met.add(fresh.key); write(MET, JSON.stringify([...met])); if (!big) { scene.introduce({ kind: fresh.hit.as, mood: fresh.hit.mood }); held = INTRO_MS; } }
     if (big) held = big;
 
-    if (slowsDown(next, events, calm)) slow = SLOW_MS;
+    if (slowsDown(next, events, motionOff())) slow = SLOW_MS;
     if (next.kind !== 'flying') slow = 0;
     settle(next);
 
@@ -365,7 +366,7 @@ export function playBlast(canvas: HTMLCanvasElement, shell: BlastShell, stage: B
     relabel: () => scene.relabel(),
     destroy: () => {
       alive = false; cancelAnimationFrame(frame); frame = 0; resized.disconnect();
-      webgl?.dispose(); visibility.dispose(); atlasLoader.dispose(); sound.close();
+      stopMotion(); webgl?.dispose(); visibility.dispose(); atlasLoader.dispose(); sound.close();
       canvas.removeEventListener('pointerdown', down);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);

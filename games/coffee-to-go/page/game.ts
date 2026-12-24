@@ -2,6 +2,7 @@
 // into the other moves, and tells the picture what the shift holds. Nothing here decides who is right: `judge` does.
 // What this file keeps is the pace: when the clock runs, when a card waits for a tap, how long a verdict stays.
 import type { Receipt } from '../../kit/receipt.ts';
+import { motionOff, watchMotion } from '../../kit/page/motion.ts';
 import { attachWebGLContext, watchVisibility, type AssetStatus } from '../../kit/page/resilience.ts';
 import { togoClosingCard, togoReceipt } from './receipt.ts';
 import { days } from '../days.ts';
@@ -152,9 +153,6 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   let thanksFrom = 0, thanksUntil = 0, thanksText = '';
   let viewWidth = 0, orderRight = 0;
 
-  const reduce = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
-  const calm = () => { picture.calm = reduce?.matches ?? false; };
-  reduce?.addEventListener?.('change', calm);
 
   const serving = () => shift.stage === 'serving' ? shift : null;
   const covered = () => ui.scrim.hidden === false;
@@ -729,7 +727,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   /** Takes the picture the page opened and tells it all it has missed. */
   function attach(next: Picture) {
     if (disposed) { next.dispose(); return; }
-    picture = next; calm(); measure();
+    picture = next; picture.calm = motionOff(); measure();
     told.cup = undefined; told.line = ''; told.crew = '';
     picture.start(dayOf(shift.day).weather, shift.book.tools, shift.book.owned); toldLight = -1;
     picture.turn(view);
@@ -783,7 +781,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     }
   });
 
-  calm();
+  const stopMotion = watchMotion(off => { picture.calm = off; });
   setLabels(ui, locale); setSound(ui, heard); setAssist(ui, assisted); syncNotice();
   enter();
   showStageCard();
@@ -796,7 +794,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     dispose() {
       disposed = true; cancelAnimationFrame(raf); raf = 0;
       visibility.dispose(); webgl.dispose();
-      observer?.disconnect(); sized?.disconnect(); reduce?.removeEventListener?.('change', calm);
+      observer?.disconnect(); sized?.disconnect(); stopMotion();
       sound.dispose(); picture = blank;
       root.replaceChildren();
     },
