@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { readListing, repeatedListings, type Listing } from './listing.ts';
+import { dataModKinds } from './check.ts';
+import { modGroupOf, readListing, repeatedListings, type Listing } from './listing.ts';
 
 const good: Listing = {
   format: 'pa-cafe-listing', version: 1, id: 'pour-over-notes', kind: 'skill', repo: 'acme/skills', path: 'skills/pour-over', commit: 'a'.repeat(40),
@@ -24,6 +25,10 @@ it.each([
 it('holds the file name to the id, and refuses what is not JSON', () => {
   expect(problems({}, 'other.json')).toEqual(['Must be named pour-over-notes.json, after its id.']);
   expect(readListing('pour-over-notes.json', '{').problems).toEqual(['Is not JSON.']);
+});
+
+it('puts what a room holds under rooms, and pictures under looks', () => {
+  expect(dataModKinds.map((kind) => [kind, modGroupOf[kind]])).toEqual([['skill', 'room'], ['course', 'room'], ['character', 'look'], ['look-pack', 'look'], ['recipe', 'room']]);
 });
 
 it('finds one mod listed under two ids', () => {

@@ -25,9 +25,19 @@ The data mods PA Cafe has approved. Each is one file, `<id>.json`, that points a
    }
    ```
 
-   `kind` is `skill`, `course`, `character`, `look-pack` or `recipe`. `path` is the mod's folder or file, or `""` for the whole repo. `commit` is the full 40 characters, and a branch or tag of that repo must hold it.
+   `kind` is the format of the mod: `skill`, `course`, `character`, `look-pack` or `recipe`. `path` is the mod's folder or file, or `""` for the whole repo. `commit` is the full 40 characters, and a branch or tag of that repo must hold it.
 3. Run `npm run listing -- listings/<id>.json`. It fetches the mod at that commit and checks it, as the pull request will.
 4. Open a pull request that changes that one file, with the [listing template](../.github/PULL_REQUEST_TEMPLATE/listing.md): add `?template=listing.md` to the address of the page where you open it.
+
+## Rooms, looks and games
+
+People browse mods in three groups. The group follows from `kind`, so a listing does not name it.
+
+| Group | What is in it | How it is added |
+| --- | --- | --- |
+| Rooms 房間 | `skill`, `recipe`, `course` | A listing. A whole room as one mod has no file format yet, so it cannot be listed. |
+| Looks 外觀 | `character`, `look-pack` | A listing |
+| Games 遊戲 | A game's rules | Its own pull request, as code |
 
 ## What happens next
 
