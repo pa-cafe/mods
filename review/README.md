@@ -20,4 +20,8 @@ The kinds are `skill` (one skill folder, or a folder of them), `course`, `charac
 
 Nothing in `look` is wrong by itself: a good skill may bring a script. An empty report is not an approval either. The patterns catch the usual shapes of a problem and miss one written to avoid them, so a person still reads the mod.
 
+## Listings
+
+[`listing.ts`](listing.ts) is the format of a file in [`listings/`](../listings/README.md), and `readListing(name, text)` reads one. `npm run listing -- listings/<id>.json` fetches the mod it points at and runs the check above on it; the `checks` job does the same for each listing a pull request adds or changes.
+
 Code mods (a game's rules, a connector) are not checked here. They come in through a pull request, and `npm run check` holds them to their contract.
