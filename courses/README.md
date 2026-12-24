@@ -12,4 +12,4 @@ A pack is JSON. [`pack.ts`](pack.ts) holds its schema (`courseSchema`) and the c
 - Images and video are files under `/art/courses/`. Links go to recipes the cafe serves under `/automation-templates/`.
 - `price` is `free`.
 
-No course is published yet. The first is being written.
+No course is published yet. The first, [`first-mod`](first-mod/pack.json) ("Your first mod"), is a draft: its cover and the cafe's wiring are still to come.
