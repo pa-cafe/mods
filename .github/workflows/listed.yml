@@ -1,0 +1,48 @@
+name: Listed mods
+
+# Cafes read one small file, `catalog.json` on the `listed` branch, so that none of them downloads this whole repo.
+on:
+  push:
+    branches: [main]
+    paths: ['listings/**', 'stopped/**', 'review/**', 'bin/catalog.ts', '.github/workflows/listed.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: listed
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The newest main, so a run that waited or was started again never puts an older list back.
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - name: Write catalog.json
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/listed"
+          node bin/pa-cafe-mods.ts catalog > "$RUNNER_TEMP/listed/catalog.json"
+      - name: Put it on the listed branch
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          source=$(git rev-parse HEAD)
+          cd "$RUNNER_TEMP/listed"
+          git init -q -b listed
+          git add catalog.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Listed mods at $source"
+          git -c credential.helper='!f() { echo username=x-access-token; echo "password=$GITHUB_TOKEN"; }; f' push -qf "https://github.com/$GITHUB_REPOSITORY.git" listed
