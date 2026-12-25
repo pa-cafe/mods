@@ -7,9 +7,10 @@
 
 import { characterProblems, characterSchema, lookPackProblems, lookPackSchema } from '../characters/pack.ts';
 import { courseProblems, courseSchema } from '../courses/pack.ts';
+import { readRoom, type Room } from '../rooms/pack.ts';
 import { LIBRARY_SKILL_MAX, PACK_FILE_MAX, PACK_FILES_MAX, PACK_MAX_BYTES, parseSkillFrontmatter } from '../skills/skill-file.ts';
 
-export const dataModKinds = ['skill', 'course', 'character', 'look-pack', 'recipe'] as const;
+export const dataModKinds = ['skill', 'course', 'character', 'look-pack', 'recipe', 'room'] as const;
 export type DataModKind = (typeof dataModKinds)[number];
 
 /** One text file of the mod. `path` is relative to the folder being listed, with `/` between parts. */
@@ -117,13 +118,31 @@ const artRights = (pack: { license: { name: string; url: string }; credits: { na
   { code: 'art-look', path, message: 'Look at every image. No check here can tell whether a picture is fit for a cafe.' },
 ];
 
+/** The words and services a room brings. The format gives it no key and no permission, so what is left to judge is what it asks for. */
+function lookAtRoom(room: Room, report: ReviewReport) {
+  const path = 'room.json', first = (text: string) => text.slice(0, 120);
+  for (const role of room.roles) report.look.push({ code: 'role', path, message: `Read all of what the role ${role.id} is told, in every language: ${first(role.brief['zh-TW'])}` });
+  for (const prompt of room.prompts) report.look.push({ code: 'prompt', path, message: `The barista can send this to the ${prompt.role}: ${first(prompt.text['zh-TW'])}` });
+  for (const entry of room.connections) report.look.push({ code: 'connection', path, message: `${entry.required ? 'Needs' : 'Can use'} ${entry.name}, ${entry.kind === 'mcp' ? `an MCP server at ${entry.url}` : `set up with ${entry.recipe}`}: ${first(entry.why['zh-TW'])}` });
+  for (const entry of room.connections) if (entry.kind === 'event' && !entry.recipe.startsWith('cafe:')) report.look.push({ code: 'recipe', path: entry.recipe, message: 'The barista copies this into an outside tool, where it can run. Read all of it.' });
+  report.look.push({ code: 'license', path, message: `Check it is theirs to share: ${room.license.name} (${room.license.url}), by ${room.credits.map((credit) => `${credit.name}, ${credit.role}`).join('; ')}` });
+}
+
 export function reviewDataMod(kind: DataModKind, files: readonly ModFile[]): ReviewReport {
   const report: ReviewReport = { kind, problems: [], look: [] };
   if (kind === 'skill') readSkills(files, report);
   else if (kind === 'course') readPack(files, report, (value) => courseSchema.safeParse(value), courseProblems, (course, path) => course.units.flatMap((unit) => unit.handout.flatMap((block) => block.kind === 'command' ? [{ code: 'command', path, message: `Unit ${unit.id} gives the learner a command to run: ${block.text['zh-TW'].slice(0, 120)}` }] : [])));
   else if (kind === 'character') readPack(files, report, (value) => characterSchema.safeParse(value), characterProblems, artRights);
   else if (kind === 'look-pack') readPack(files, report, (value) => lookPackSchema.safeParse(value), lookPackProblems, artRights);
-  else if (!files.length) report.problems.push({ code: 'contract', path: '', message: 'No file to check.' });
+  else if (kind === 'room') {
+    const { room, problems } = readRoom(files);
+    report.problems.push(...problems.map((message) => ({ code: 'contract', path: '', message })));
+    if (room) {
+      lookAtRoom(room, report);
+      // JSON can spell any character as an escape. The checks below read the words a resident would.
+      files = files.map((file) => file.path === 'room.json' && file.text.includes('\\u') ? { ...file, text: JSON.stringify(room, null, 2) } : file);
+    }
+  } else if (!files.length) report.problems.push({ code: 'contract', path: '', message: 'No file to check.' });
   for (const file of files) readText(file, report);
   readSites(files, report);
   return report;
