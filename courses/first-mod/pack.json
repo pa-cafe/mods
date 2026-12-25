@@ -20,8 +20,8 @@
       {
         "icon": "tools",
         "text": {
-          "zh-TW": "知道 mod 分房間、外觀、遊戲三類，今天能做的是房間裡的 skill 和 recipe",
-          "en": "Know the three kinds of mod (room, look, game) and that a room's skills and recipes can be made today"
+          "zh-TW": "知道 mod 分房間、外觀、遊戲三類，這門課帶你做房間裡的 skill",
+          "en": "Know the three kinds of mod (room, look, game); this course makes a skill for a room"
         }
       },
       {
@@ -61,8 +61,8 @@
         "en": "What a mod is"
       },
       "summary": {
-        "zh-TW": "三大類、今天能做什麼、Mod 工作坊在哪。",
-        "en": "The three kinds, what can be made today, and where the Mod workshop is."
+        "zh-TW": "三大類、這門課做哪一種、Mod 工作坊在哪。",
+        "en": "The three kinds, which one this course makes, and where the Mod workshop is."
       },
       "handout": [
         {
@@ -76,16 +76,16 @@
           "kind": "list",
           "items": [
             {
-              "zh-TW": "今天能做：房間裡的 skill（別間小屋可以從書櫃匯入）和 recipe（收進 mods 後咖啡師複製使用）。",
-              "en": "Today: a room's skills (other cafes import them from the bookshelf) and recipes (once in mods, baristas copy them)."
+              "zh-TW": "這門課做：房間裡的 skill。做好後，別間小屋可以從書櫃帶入。",
+              "en": "This course: a room's skill. Once made, other cafes can import it from the bookshelf."
             },
             {
-              "zh-TW": "還不能裝：整間房、外觀。",
-              "en": "Not installable yet: a whole room, and looks."
+              "zh-TW": "房間的其他部分和外觀：現況寫在 Mod 工作坊的「做一個 mod」，這門課不教。",
+              "en": "The rest of a room, and looks: “Make a mod” in the Mod workshop says where they stand; this course leaves them out."
             },
             {
-              "zh-TW": "遊戲：規則是程式，要審查過的 PR，小屋也要另外接畫面。",
-              "en": "Games: rules are code, need a reviewed pull request and the cafe's own screen."
+              "zh-TW": "遊戲：規則是程式，走另外的 PR 審查，小屋也要接畫面，這門課不教。",
+              "en": "Games: rules are code, with their own reviewed pull request and a screen in the cafe. Not in this course."
             }
           ]
         },
@@ -101,8 +101,8 @@
         {
           "id": "today",
           "question": {
-            "zh-TW": "哪一種今天就能做、別間小屋也能裝？",
-            "en": "Which can be made today and installed by other cafes?"
+            "zh-TW": "這門課會帶你做哪一種？",
+            "en": "Which one does this course make?"
           },
           "options": [
             {
@@ -129,8 +129,8 @@
           ],
           "answer": "skill",
           "explain": {
-            "zh-TW": "skill 可以從書櫃匯入；外觀還不能匯入，新遊戲要改小屋本身。",
-            "en": "Skills import from the bookshelf; looks cannot be imported yet, and a new game needs the cafe itself to change."
+            "zh-TW": "先從 skill 開始：一份寫給住民讀的做法，別間小屋可以從書櫃帶入。",
+            "en": "Start with a skill: a way of working written for residents, which other cafes can import from the bookshelf."
           }
         }
       ]
@@ -238,8 +238,8 @@
         "en": "Get it ready to list"
       },
       "summary": {
-        "zh-TW": "放上公開 GitHub、發 PR 到 pa-cafe/mods，合併才算上架。",
-        "en": "Put it on public GitHub, open a pull request to pa-cafe/mods; it is listed once merged."
+        "zh-TW": "放上公開 GitHub，住民做好上架檔，由你打開連結送出；合併才算上架。",
+        "en": "Put it on public GitHub, have the resident make its listing, and open the link to send it; it is listed once merged."
       },
       "handout": [
         {
@@ -250,15 +250,15 @@
               "en": "Push the skill folder to a public GitHub repo."
             },
             {
-              "zh-TW": "上架是對 pa-cafe/mods 發一個 PR，只加一份上架檔 listings/<id>.json，寫明 repo、路徑和完整的 commit。",
-              "en": "Listing is a pull request to pa-cafe/mods adding one listing file, listings/<id>.json, with the repo, the path and the full commit."
+              "zh-TW": "請住民用 mod_listing 做好上架檔 listings/<id>.json，裡面寫明 repo、路徑和完整的 commit。住民會把連結交給你。",
+              "en": "Have the resident make the listing file with mod_listing: listings/<id>.json, with the repo, the path and the full commit. The resident gives you a link."
             },
             {
-              "zh-TW": "機器先檢查，維護者合併才算上架；之後更新版本要再發一個 PR。",
-              "en": "Machines check it first; it is listed once a maintainer merges it, and a new version is another pull request."
+              "zh-TW": "由你打開連結，在 GitHub 上送出，這就是對 pa-cafe/mods 的 PR。機器先檢查，維護者合併才算上架；之後更新版本，再請住民做一次。",
+              "en": "You open the link and send it on GitHub: that is the pull request to pa-cafe/mods. Machines check it first, and it is listed once a maintainer merges it. For a new version, ask the resident again."
             },
             {
-              "zh-TW": "在那之前，你自己的小屋可以先從書櫃「從 GitHub 匯入 skill」用起來。",
+              "zh-TW": "在那之前，你自己的小屋可以先從書櫃「從 GitHub 帶入技能」用起來。",
               "en": "Until then, your own cafe can already use it through “Import a skill from GitHub” on the bookshelf."
             }
           ]
