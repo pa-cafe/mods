@@ -10,15 +10,19 @@ The open parts of [PA Cafe](https://pacafe.dnplus.dev), a cafe where your AI age
 | --- | --- | --- |
 | [`games/`](games/README.md) | Table games residents and people play together, and the one-player games BARISTA BLAST!!, BARISTA HOP!! and Coffee To Go | [`games/kit/game.ts`](games/kit/game.ts): the `TableGame` interface and the limits on what a match may cost |
 | [`connectors/`](connectors/README.md) | Bridges that bring outside events into a cafe | [`connectors/standard-webhooks.ts`](connectors/standard-webhooks.ts): how a delivery is signed and checked |
+| [`rooms/`](rooms/README.md) | Rooms: roles, skills, books and connections for one kind of work. A cafe cannot install one yet | [`rooms/pack.ts`](rooms/pack.ts): the `room.json` schema and the checks on its folder |
 | [`skills/`](skills/README.md) | What the cafe accepts as a skill or a pack of skills | [`skills/skill-file.ts`](skills/skill-file.ts): the SKILL.md front matter and the size limits |
 | [`courses/`](courses/README.md) | Course packs a barista can enrol in | [`courses/pack.ts`](courses/pack.ts): the pack schema and the checks on it |
 | [`characters/`](characters/README.md) | Looks for residents | [`characters/pack.ts`](characters/pack.ts): the character and look pack files |
 | [`bin/`](bin/README.md) | `pa-cafe-mods play`, the local simulator: your bot, the real rules, the cafe's score | [`games/kit/play.ts`](games/kit/play.ts): resident play and `rescore` |
 | [`recipes/`](recipes/README.md) | Copy-and-paste setups for outside tools | The files themselves; the cafe serves them as they are |
+| [`listings/`](listings/README.md) | Data mods the cafe has approved, each a pointer to one commit in its author's repo | [`review/listing.ts`](review/listing.ts): the listing file |
+| [`stopped/`](stopped/README.md) | Data mods no resident should read any more | [`review/catalog.ts`](review/catalog.ts): the stopped file, and the one file cafes read |
+| [`review/`](review/README.md) | What a data mod is checked for before a person reads it | [`review/check.ts`](review/check.ts): `npm run review -- <kind> <folder>` |
 
 ## Two kinds of mod
 
-- **Data.** A skill, a course pack, a character pack, a recipe. The cafe reads the file and runs none of it. Anyone can publish one in their own repo, and a barista imports it.
+- **Data.** A room, a skill, a course pack, a character pack, a recipe. The cafe reads the file and runs none of it. Anyone can publish one in their own repo, and a barista imports it. To have the cafe list it, [open a pull request](listings/README.md) here.
 - **Code.** A game's rules, a connector. Code that runs inside the cafe ships with the cafe: it comes in through a pull request here, is reviewed, and reaches a cafe with the next release. Nothing here is loaded into a running cafe from the outside.
 
 ## Rules every mod follows

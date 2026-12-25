@@ -58,12 +58,11 @@ const css = `
 .ctg-notice-retry { flex:none; min-height:40px; padding:0 10px; border:2px solid var(--ink); border-radius:12px; background:var(--gold); font-size:14px; font-weight:900; box-shadow:0 2px 0 var(--ink); }
 .ctg-notice-retry:active { transform:translateY(1px); box-shadow:0 1px 0 var(--ink); }
 @keyframes ctg-glow { from { box-shadow:0 0 0 3px #FFC83D, 0 0 14px 3px rgba(255,92,138,.55); } to { box-shadow:0 0 0 3px #FF5C8A, 0 0 26px 8px rgba(255,200,61,.8); } }
-@media (prefers-reduced-motion: reduce) { .ctg-fever, .ctg[data-fever] .ctg-window { animation:none; } }
 /* Coins that fly from the window to the takings. */
 .ctg-fx { position:absolute; inset:0; z-index:6; pointer-events:none; overflow:hidden; }
 .ctg-fly { position:absolute; font-style:normal; font-size:22px; line-height:1; transform:translate(-50%,-50%); animation:ctg-fly .75s cubic-bezier(.5,-0.4,.7,1) both; }
 @keyframes ctg-fly { 0% { transform:translate(-50%,-50%) scale(.4); opacity:0; } 15% { transform:translate(-50%,-90%) scale(1.15); opacity:1; } 100% { transform:translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(.55); opacity:.9; } }
-@media (prefers-reduced-motion: reduce) { .ctg-fly { display:none; } }
+html[data-motion=off] .ctg-fly { display:none; }
 /* The banner of the rush hour, across the window for a moment. */
 .ctg-banner { position:absolute; left:50%; top:38%; z-index:4; padding:6px 18px; border:3px solid var(--ink); border-radius:14px; background:var(--gold); font-size:22px; font-weight:900; white-space:nowrap; pointer-events:none; transform:translate(-50%,-50%) rotate(-3deg); animation:ctg-banner 1.8s ease-out both; }
 .ctg-banner[hidden] { display:none; }
@@ -72,7 +71,6 @@ const css = `
 .ctg-clock.low { background:linear-gradient(90deg, #FFC9B8 calc(var(--ratio,0) * 100%), var(--cream) 0); color:#B23A14; animation:ctg-tick .5s ease-in-out infinite alternate; }
 @keyframes ctg-tick { from { transform:scale(1); } to { transform:scale(1.06); } }
 .ctg-clock.over { background:var(--gold); }
-@media (prefers-reduced-motion: reduce) { .ctg-clock.low { animation:none; } }
 @keyframes ctg-bump { 0% { transform:scale(1); } 40% { transform:scale(1.14); } 100% { transform:scale(1); } }
 .ctg-top { min-width:40px; min-height:40px; padding:0 12px; border:2.5px solid var(--ink); border-radius:999px; background:var(--gold); font-weight:800; box-shadow:0 3px 0 var(--ink); }
 .ctg-top:active { transform:translateY(2px); box-shadow:0 1px 0 var(--ink); }
@@ -146,7 +144,6 @@ const css = `
 @keyframes ctg-star { 0% { transform:scale(0) rotate(-40deg); } 100% { transform:scale(1) rotate(0); } }
 .ctg-verdict[data-stars="3"] .ctg-stars b { animation-name:ctg-star, ctg-shine; animation-duration:.4s, 1.2s; animation-delay:inherit; }
 @keyframes ctg-shine { 0%, 100% { filter:none; } 50% { filter:drop-shadow(0 0 6px #FFC83D); } }
-@media (prefers-reduced-motion: reduce) { .ctg-stars b { animation:none; } }
 .ctg-verdict-line { font-size:12px; font-weight:800; }
 .ctg-verdict-pay { font-weight:900; }
 .ctg-verdict-note { font-size:12px; font-weight:800; color:var(--bean); }
@@ -313,7 +310,6 @@ ${iconRules}
     .ctg-notice { padding-block:1px; }
   }
 }
-@media (prefers-reduced-motion: reduce) { .ctg-card, .ctg-notebook { animation:none; } }
 .ctg-notebook h2 { margin:0; font-size:20px; font-weight:900; }
 .ctg-x { min-width:44px; min-height:44px; border:2.5px solid var(--ink); border-radius:12px; background:#fff; font-size:15px; font-weight:900; box-shadow:0 3px 0 var(--ink); }
 .ctg-recipe { display:grid; gap:6px; padding:10px; border:2.5px solid var(--ink); border-radius:16px; background:#fff; }
@@ -422,10 +418,8 @@ ${iconRules}
   .ctg-bill .ctg-change dd { font-size:15px; }
   .ctg-till .ctg-coin { max-height:44px; max-width:44px; }
 }
-@media (prefers-reduced-motion:reduce) {
-  .ctg *, .ctg *::before, .ctg *::after { animation:none !important; transition:none !important; }
-  .ctg .ctg-btn[data-cue], .ctg .ctg-hand[data-cue] { box-shadow:0 3px 0 var(--ink), 0 0 0 3px rgb(var(--cue)), 0 0 10px 4px rgba(var(--cue),.7); }
-}
+html[data-motion=off] .ctg *, html[data-motion=off] .ctg *::before, html[data-motion=off] .ctg *::after { animation:none !important; transition:none !important; }
+html[data-motion=off] .ctg :is(.ctg-btn, .ctg-hand)[data-cue] { box-shadow:0 3px 0 var(--ink), 0 0 0 3px rgb(var(--cue)), 0 0 10px 4px rgba(var(--cue),.7); }
 `;
 
 /** Puts the stylesheet into the document, once. */

@@ -1,10 +1,25 @@
 #!/usr/bin/env node
+// pa-cafe-mods review <kind> <file or folder> [--json]
+// pa-cafe-mods listing <listings/id.json> [more files]
+// pa-cafe-mods catalog
 // pa-cafe-mods play <game> --bot ./bot.js [--seed N] [--runs N] [--version V] [--cast a,b,c] [--model M --tool T [--human-edited]] [--json] [--no-limits]
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { playAuthor, playLimits, playLimitsProvisional } from '../games/kit/play.ts';
+import { catalog } from './catalog.ts';
+import { listing } from './listing.ts';
+import { review } from './review.ts';
 import { playableCard, simulate, summarize, type SimRun } from './simulate.ts';
 
+if (process.argv[2] === 'review') process.exit(await review(process.argv.slice(3)));
+if (process.argv[2] === 'listing') process.exit(await listing(process.argv.slice(3)));
+if (process.argv[2] === 'catalog') process.exit(await catalog(join(import.meta.dirname, '..')));
+
 const usage = `Usage: pa-cafe-mods play <game> --bot <file> [options]
+
+       pa-cafe-mods review <kind> <file or folder>   (check a data mod before you list it)
+       pa-cafe-mods listing <listings/id.json>       (check a listing and the mod it points at)
+       pa-cafe-mods catalog                          (print the one file cafes read)
 
 Plays your bot against the game's real rules and prints the score the cafe would record.
 

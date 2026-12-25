@@ -4,6 +4,7 @@ import type { ModelId } from './street3d-models';
 
 
 import * as THREE from 'three';
+import { motionOff } from '../../kit/page/motion.ts';
 import { blastHost } from './host.ts';
 import { blastTokens } from '../rules.ts';
 import { hash } from './art';
@@ -304,7 +305,7 @@ export class Street3d {
   }
 
 
-  private calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  private get calm() { return motionOff(); }
   private constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFShadowMap;

@@ -29,7 +29,7 @@ const rounded = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number,
 
 /**
  * A card that takes the whole screen for a moment, over the street and over the run, which goes on under it: the periodic
- * table falls from the top of the screen, cell by cell, and Gemini's four (H, C, Ne, Ar) light up in turn. `calm` (reduced
+ * table falls from the top of the screen, cell by cell, and Gemini's four (H, C, Ne, Ar) light up in turn. `calm` (switched-off
  * motion) has it already standing, lit.
  */
 export function drawTable(ctx: CanvasRenderingContext2D, view: { width: number; height: number }, table: Table, calm: boolean) {
