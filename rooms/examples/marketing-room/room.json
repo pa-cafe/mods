@@ -1,0 +1,182 @@
+{
+  "format": "pa-cafe-room",
+  "version": 1,
+  "id": "marketing-room",
+  "name": {
+    "zh-TW": "行銷房",
+    "en": "Marketing room"
+  },
+  "summary": {
+    "zh-TW": "把要推出的東西講清楚、挑對地方曝光，事後看數字學一課。",
+    "en": "Say clearly what you are launching, pick where to show it, and learn from the numbers."
+  },
+  "license": {
+    "name": "MIT",
+    "url": "https://github.com/pa-cafe/mods/blob/main/LICENSE"
+  },
+  "credits": [
+    {
+      "name": "PA Cafe",
+      "role": "Room, skills and book",
+      "url": "https://github.com/pa-cafe"
+    }
+  ],
+  "roles": [
+    {
+      "id": "planner",
+      "name": {
+        "zh-TW": "行銷企劃",
+        "en": "Planner"
+      },
+      "brief": {
+        "zh-TW": "先問清楚這次推什麼、給誰用、有什麼證據，寫成一頁簡報，再從《曝光渠道目錄》挑三個以內的渠道。資訊不夠就問咖啡師，不自己編數字或使用者評價。",
+        "en": "Find out what is launching, for whom, and what proof there is. Write a one-page brief, then pick at most three channels from the channel directory. Ask the barista when something is missing. Never make up a number or a quote."
+      },
+      "skills": [
+        "launch-brief",
+        "channel-plan"
+      ]
+    },
+    {
+      "id": "writer",
+      "name": {
+        "zh-TW": "文案",
+        "en": "Writer"
+      },
+      "brief": {
+        "zh-TW": "照簡報替每個渠道各寫一份草稿，語氣配合那個社群，並附上該渠道規則的連結。草稿交給咖啡師，由咖啡師自己發布。",
+        "en": "Write one draft per channel from the brief, in that community's voice, with a link to the channel's rules. Hand the drafts to the barista, who publishes them."
+      },
+      "skills": [
+        "channel-plan"
+      ]
+    },
+    {
+      "id": "analyst",
+      "name": {
+        "zh-TW": "成效分析",
+        "en": "Analyst"
+      },
+      "brief": {
+        "zh-TW": "推出後整理每個渠道帶來的結果，寫清楚數字從哪裡來。分開寫「看到的」和「猜的」，最後給一個下次要改的做法。",
+        "en": "After the launch, gather what each channel brought and say where each number came from. Keep what you saw apart from what you guess, and end with one thing to change next time."
+      },
+      "skills": [
+        "launch-review"
+      ]
+    }
+  ],
+  "skills": [
+    "launch-brief",
+    "channel-plan",
+    "launch-review"
+  ],
+  "books": [
+    {
+      "id": "channels",
+      "title": {
+        "zh-TW": "曝光渠道目錄",
+        "en": "Channel directory"
+      },
+      "summary": {
+        "zh-TW": "每個渠道適合什麼、規則在哪裡、常見的踩線做法。",
+        "en": "What each channel suits, where its rules are, and what gets a post removed."
+      },
+      "files": {
+        "zh-TW": "books/channels.zh-TW.md",
+        "en": "books/channels.en.md"
+      }
+    }
+  ],
+  "prompts": [
+    {
+      "id": "start",
+      "role": "planner",
+      "title": {
+        "zh-TW": "我要推出新東西",
+        "en": "I have something to launch"
+      },
+      "text": {
+        "zh-TW": "我想推出＿＿＿。先問我你需要知道的事，再寫一頁簡報給我看。",
+        "en": "I want to launch ____. Ask me what you need to know, then show me a one-page brief."
+      }
+    },
+    {
+      "id": "channels",
+      "role": "planner",
+      "title": {
+        "zh-TW": "該去哪裡曝光",
+        "en": "Where should I show it"
+      },
+      "text": {
+        "zh-TW": "看過簡報後，從渠道目錄挑三個以內的地方，說明為什麼適合、要準備什麼。",
+        "en": "From the brief, pick at most three channels in the directory. Say why each fits and what to prepare."
+      }
+    },
+    {
+      "id": "drafts",
+      "role": "writer",
+      "title": {
+        "zh-TW": "寫各渠道的草稿",
+        "en": "Draft the posts"
+      },
+      "text": {
+        "zh-TW": "照選好的渠道各寫一份草稿，先給我看，不要發布。",
+        "en": "Write a draft for each channel we picked. Show me first and do not publish."
+      }
+    },
+    {
+      "id": "review",
+      "role": "analyst",
+      "title": {
+        "zh-TW": "這次成效如何",
+        "en": "How did it go"
+      },
+      "text": {
+        "zh-TW": "整理這次推出的結果，告訴我哪個渠道有用、下次改什麼。",
+        "en": "Go over this launch. Tell me which channel worked and what to change next time."
+      }
+    }
+  ],
+  "courses": [],
+  "connections": [
+    {
+      "kind": "event",
+      "id": "signups",
+      "name": "Google Sheets",
+      "why": {
+        "zh-TW": "報名或名單的試算表多一列時通知小屋，成效分析就能知道有人從哪裡來。沒接也能用，改由咖啡師貼數字。",
+        "en": "Tells the cafe when a sign-up sheet gets a new row, so the analyst can see where people come from. Without it, the barista pastes the numbers."
+      },
+      "required": false,
+      "recipe": "cafe:apps-script-sheet-row.js"
+    }
+  ],
+  "look": {
+    "wall": "wall-sage-stripe",
+    "floor": "floor-oak-herringbone",
+    "furniture": [
+      {
+        "kind": "table",
+        "variant": "pine",
+        "x": 0,
+        "z": 1,
+        "turn": 0
+      },
+      {
+        "kind": "chair",
+        "variant": "plain",
+        "x": 0,
+        "z": 2,
+        "turn": 2
+      },
+      {
+        "kind": "plant",
+        "variant": "leafy",
+        "x": -3,
+        "z": -2,
+        "turn": 0
+      }
+    ]
+  }
+}

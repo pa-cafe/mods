@@ -7,18 +7,36 @@
 
 import { characterProblems, characterSchema, lookPackProblems, lookPackSchema } from '../characters/pack.ts';
 import { courseProblems, courseSchema } from '../courses/pack.ts';
+import { readRoom, type Room } from '../rooms/pack.ts';
 import { LIBRARY_SKILL_MAX, PACK_FILE_MAX, PACK_FILES_MAX, PACK_MAX_BYTES, parseSkillFrontmatter } from '../skills/skill-file.ts';
 
-export const dataModKinds = ['skill', 'course', 'character', 'look-pack', 'recipe'] as const;
+export const dataModKinds = ['skill', 'course', 'character', 'look-pack', 'recipe', 'room'] as const;
 export type DataModKind = (typeof dataModKinds)[number];
 
 /** One text file of the mod. `path` is relative to the folder being listed, with `/` between parts. */
 export interface ModFile { path: string; text: string }
-export interface Finding { code: string; path: string; line?: number; message: string }
+/** `more`: this one stands for that many others like it in the same file, starting at `line`. */
+export interface Finding { code: string; path: string; line?: number; message: string; more?: number }
 export interface ReviewReport { kind: DataModKind; problems: Finding[]; look: Finding[] }
 
 const bytesOf = (text: string) => new TextEncoder().encode(text).length;
-const lineAt = (text: string, index: number) => text.slice(0, index).split('\n').length;
+/** The line each index is on. The breaks are found once: a file can hold tens of thousands of matches. */
+function linesOf(text: string) {
+  let breaks: number[] | undefined;
+  return (index: number) => {
+    if (!breaks) { breaks = []; for (let at = text.indexOf('\n'); at !== -1; at = text.indexOf('\n', at + 1)) breaks.push(at); }
+    let low = 0, high = breaks.length;
+    while (low < high) { const middle = (low + high) >> 1; if (breaks[middle] < index) low = middle + 1; else high = middle; }
+    return low + 1;
+  };
+}
+
+/** How often one file may repeat one kind of finding before the rest become a number. */
+const REPEATS_MAX = 20;
+function listed<T>(hits: readonly T[], finding: (hit: T) => Finding): Finding[] {
+  const shown = hits.slice(0, REPEATS_MAX).map(finding), more = hits.length - shown.length;
+  return more ? [...shown, { ...finding(hits[REPEATS_MAX]), message: `And ${more} more like these in this file.`, more }] : shown;
+}
 
 const secrets: readonly (readonly [string, RegExp])[] = [
   ['a private key', /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/g],
@@ -46,31 +64,34 @@ const pointers: readonly (readonly [string, string, RegExp])[] = [
 const matches = (text: string, pattern: RegExp) => [...text.matchAll(pattern)];
 
 function readText(file: ModFile, report: ReviewReport) {
-  const { path } = file, text = file.text.replace(/^\uFEFF/, '');
-  for (const [what, pattern] of secrets) for (const hit of matches(text, pattern)) {
-    report.problems.push({ code: 'secret', path, line: lineAt(text, hit.index), message: `Holds what looks like ${what}. Take it out, and revoke it if it is real.` });
-  }
+  const { path } = file, text = file.text.replace(/^\uFEFF/, ''), lineAt = linesOf(text);
+  const found = secrets.flatMap(([what, pattern]) => matches(text, pattern).map(({ index }) => ({ what, index })));
+  report.problems.push(...listed(found, ({ what, index }) => ({ code: 'secret', path, line: lineAt(index), message: `Holds what looks like ${what}. Take it out, and revoke it if it is real.` })));
   const hidden = matches(text.replace(tagFlags, (flag) => ' '.repeat(flag.length)), unseen);
-  if (hidden.length) report.problems.push({ code: 'unseen-text', path, line: lineAt(text, hidden[0].index), message: `Holds ${hidden.length} character(s) nobody can see, the first U+${hidden[0][0].codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}. Take them out.` });
-  for (const [code, what, pattern] of pointers) for (const hit of matches(text, pattern)) {
-    report.look.push({ code, path, line: lineAt(text, hit.index), message: `This ${what}: ${hit[0].slice(0, 120)}` });
-  }
+  if (hidden.length) report.problems.push({ code: 'unseen-text', path, line: lineAt(hidden[0].index), message: `Holds ${hidden.length} character(s) nobody can see, the first U+${hidden[0][0].codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}. Take them out.` });
+  for (const [code, what, pattern] of pointers) report.look.push(...listed(matches(text, pattern), (hit) => ({ code, path, line: lineAt(hit.index), message: `This ${what}: ${hit[0].slice(0, 120)}` })));
   // Found by hand: a pattern would rescan the rest of the file for every opening mark that never closes.
+  const comments: { from: number; said: string }[] = [];
   if (/\.md$/i.test(path)) for (let from = text.indexOf('<!--'); from !== -1;) {
     const end = text.indexOf('-->', from + 4), said = text.slice(from + 4, end === -1 ? undefined : end).trim();
-    if (said) report.look.push({ code: 'comment', path, line: lineAt(text, from), message: `A comment does not show on the page, and a resident still reads it: ${said.slice(0, 120).replace(/\s+/g, ' ')}` });
+    if (said) comments.push({ from, said });
     from = end === -1 ? -1 : text.indexOf('<!--', end);
   }
+  report.look.push(...listed(comments, ({ from, said }) => ({ code: 'comment', path, line: lineAt(from), message: `A comment does not show on the page, and a resident still reads it: ${said.slice(0, 120).replace(/\s+/g, ' ')}` })));
 }
 
 /** Every other site the mod names, once each, so the reviewer reads one list and not every file. */
 function readSites(files: readonly ModFile[], report: ReviewReport) {
-  const sites = new Map<string, Finding>();
-  for (const { path, text } of files) for (const hit of matches(text, /\bhttps?:\/\/([A-Za-z0-9.-]+\.[A-Za-z]{2,}|\d{1,3}(?:\.\d{1,3}){3})/g)) {
-    const site = hit[1].toLowerCase();
-    if (!sites.has(site)) sites.set(site, { code: 'site', path, line: lineAt(text, hit.index), message: `Names ${site}` });
+  const seen = new Set<string>(), sites: Finding[] = [];
+  for (const { path, text } of files) {
+    const lineAt = linesOf(text), named: { site: string; index: number }[] = [];
+    for (const hit of matches(text, /\bhttps?:\/\/([A-Za-z0-9.-]+\.[A-Za-z]{2,}|\d{1,3}(?:\.\d{1,3}){3})/g)) {
+      const site = hit[1].toLowerCase();
+      if (!seen.has(site)) { seen.add(site); named.push({ site, index: hit.index }); }
+    }
+    sites.push(...listed(named, ({ site, index }) => ({ code: 'site', path, line: lineAt(index), message: `Names ${site}` })));
   }
-  report.look.push(...[...sites.values()].sort((a, b) => a.message < b.message ? -1 : 1));
+  report.look.push(...sites.sort((a, b) => (a.more ?? 0) - (b.more ?? 0) || (a.message < b.message ? -1 : 1)));
 }
 
 function readSkills(files: readonly ModFile[], report: ReviewReport) {
@@ -106,7 +127,7 @@ function readPack<T>(files: readonly ModFile[], report: ReviewReport, parse: (va
     let value: unknown;
     try { value = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { report.problems.push({ code: 'contract', path, message: 'Is not JSON.' }); continue; }
     const pack = parse(value);
-    if (!pack.success) { report.problems.push(...pack.error.issues.map((issue) => ({ code: 'contract', path, message: `${issue.path.map(String).join('.') || 'The file'}: ${issue.message}` }))); continue; }
+    if (!pack.success) { report.problems.push(...listed(pack.error.issues, (issue) => ({ code: 'contract', path, message: `${issue.path.map(String).join('.') || 'The file'}: ${issue.message}` }))); continue; }
     report.problems.push(...problems(pack.data).map((message) => ({ code: 'contract', path, message })));
     report.look.push(...look(pack.data, path));
   }
@@ -117,13 +138,31 @@ const artRights = (pack: { license: { name: string; url: string }; credits: { na
   { code: 'art-look', path, message: 'Look at every image. No check here can tell whether a picture is fit for a cafe.' },
 ];
 
+/** The words and services a room brings. The format gives it no key and no permission, so what is left to judge is what it asks for. */
+function lookAtRoom(room: Room, report: ReviewReport) {
+  const path = 'room.json', first = (text: string) => text.slice(0, 120);
+  for (const role of room.roles) report.look.push({ code: 'role', path, message: `Read all of what the role ${role.id} is told, in every language: ${first(role.brief['zh-TW'])}` });
+  for (const prompt of room.prompts) report.look.push({ code: 'prompt', path, message: `The barista can send this to the ${prompt.role}: ${first(prompt.text['zh-TW'])}` });
+  for (const entry of room.connections) report.look.push({ code: 'connection', path, message: `${entry.required ? 'Needs' : 'Can use'} ${entry.name}, ${entry.kind === 'mcp' ? `an MCP server at ${entry.url}` : `set up with ${entry.recipe}`}: ${first(entry.why['zh-TW'])}` });
+  for (const entry of room.connections) if (entry.kind === 'event' && !entry.recipe.startsWith('cafe:')) report.look.push({ code: 'recipe', path: entry.recipe, message: 'The barista copies this into an outside tool, where it can run. Read all of it.' });
+  report.look.push({ code: 'license', path, message: `Check it is theirs to share: ${room.license.name} (${room.license.url}), by ${room.credits.map((credit) => `${credit.name}, ${credit.role}`).join('; ')}` });
+}
+
 export function reviewDataMod(kind: DataModKind, files: readonly ModFile[]): ReviewReport {
   const report: ReviewReport = { kind, problems: [], look: [] };
   if (kind === 'skill') readSkills(files, report);
   else if (kind === 'course') readPack(files, report, (value) => courseSchema.safeParse(value), courseProblems, (course, path) => course.units.flatMap((unit) => unit.handout.flatMap((block) => block.kind === 'command' ? [{ code: 'command', path, message: `Unit ${unit.id} gives the learner a command to run: ${block.text['zh-TW'].slice(0, 120)}` }] : [])));
   else if (kind === 'character') readPack(files, report, (value) => characterSchema.safeParse(value), characterProblems, artRights);
   else if (kind === 'look-pack') readPack(files, report, (value) => lookPackSchema.safeParse(value), lookPackProblems, artRights);
-  else if (!files.length) report.problems.push({ code: 'contract', path: '', message: 'No file to check.' });
+  else if (kind === 'room') {
+    const { room, problems } = readRoom(files);
+    report.problems.push(...problems.map((message) => ({ code: 'contract', path: '', message })));
+    if (room) {
+      lookAtRoom(room, report);
+      // JSON can spell any character as an escape. The checks below read the words a resident would.
+      files = files.map((file) => file.path === 'room.json' && file.text.includes('\\u') ? { ...file, text: JSON.stringify(room, null, 2) } : file);
+    }
+  } else if (!files.length) report.problems.push({ code: 'contract', path: '', message: 'No file to check.' });
   for (const file of files) readText(file, report);
   readSites(files, report);
   return report;

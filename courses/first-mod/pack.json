@@ -1,0 +1,313 @@
+{
+  "id": "first-mod",
+  "version": 1,
+  "title": {
+    "zh-TW": "做第一個 mod",
+    "en": "Your first mod"
+  },
+  "summary": {
+    "zh-TW": "跟住民一起，在 Mod 工作坊做出第一個 skill，並準備好讓別間小屋也能用。",
+    "en": "With a resident, make your first skill in the Mod workshop and get it ready for other cafes."
+  },
+  "languages": [
+    "zh-TW",
+    "en"
+  ],
+  "price": "free",
+  "intro": {
+    "cover": "/art/courses/first-mod/cover.webp",
+    "outcomes": [
+      {
+        "icon": "tools",
+        "text": {
+          "zh-TW": "知道 mod 分房間、外觀、遊戲三類，這門課帶你做房間裡的 skill",
+          "en": "Know the three kinds of mod (room, look, game); this course makes a skill for a room"
+        }
+      },
+      {
+        "icon": "prompt",
+        "text": {
+          "zh-TW": "交給住民一個清楚的 skill 請求，收到檢查過的成品",
+          "en": "Hand a resident a clear request for a skill and get back a checked result"
+        }
+      },
+      {
+        "icon": "git",
+        "text": {
+          "zh-TW": "知道上架是對 pa-cafe/mods 發 PR，合併才算上架",
+          "en": "Know that listing is a pull request to pa-cafe/mods, listed once merged"
+        }
+      }
+    ],
+    "audience": [
+      {
+        "zh-TW": "小屋已經有住民、想把自己的做法分享給別間小屋的咖啡師",
+        "en": "Baristas whose cafe has residents and who want to share how they work with other cafes"
+      }
+    ],
+    "notFor": [
+      {
+        "zh-TW": "想做新遊戲或新的房間程式：那要改小屋本身",
+        "en": "Making a new game or new room code: that needs a change to the cafe itself"
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "what-is-a-mod",
+      "week": 1,
+      "title": {
+        "zh-TW": "Mod 是什麼",
+        "en": "What a mod is"
+      },
+      "summary": {
+        "zh-TW": "三大類、這門課做哪一種、Mod 工作坊在哪。",
+        "en": "The three kinds, which one this course makes, and where the Mod workshop is."
+      },
+      "handout": [
+        {
+          "kind": "p",
+          "text": {
+            "zh-TW": "mod 是別間小屋也能裝的東西。小屋把它分成三類：房間、外觀、遊戲。房間是主軸，一間房的工作角色、skill、範例句、書、課程、recipe 和需要的連接都算在房間裡。",
+            "en": "A mod is something other cafes can install too. The cafe sorts them into three kinds: room, look and game. Rooms come first: a room's roles, skills, example requests, books, courses, recipes and connections all belong to the room."
+          }
+        },
+        {
+          "kind": "list",
+          "items": [
+            {
+              "zh-TW": "這門課做：房間裡的 skill。做好後，別間小屋可以從書櫃帶入。",
+              "en": "This course: a room's skill. Once made, other cafes can import it from the bookshelf."
+            },
+            {
+              "zh-TW": "房間的其他部分和外觀：現況寫在 Mod 工作坊的「做一個 mod」，這門課不教。",
+              "en": "The rest of a room, and looks: “Make a mod” in the Mod workshop says where they stand; this course leaves them out."
+            },
+            {
+              "zh-TW": "遊戲：規則是程式，走另外的 PR 審查，小屋也要接畫面，這門課不教。",
+              "en": "Games: rules are code, with their own reviewed pull request and a screen in the cafe. Not in this course."
+            }
+          ]
+        },
+        {
+          "kind": "tip",
+          "text": {
+            "zh-TW": "Mod 工作坊在 1F 牆上的 MOD 洞洞板。點開可以看現有的 mod，也能把現成的請求一鍵交給住民。",
+            "en": "The Mod workshop is the MOD pegboard on the ground-floor wall. Open it to see existing mods and hand a ready request to a resident."
+          }
+        }
+      ],
+      "practice": [
+        {
+          "id": "today",
+          "question": {
+            "zh-TW": "這門課會帶你做哪一種？",
+            "en": "Which one does this course make?"
+          },
+          "options": [
+            {
+              "id": "skill",
+              "text": {
+                "zh-TW": "房間裡的 skill",
+                "en": "A room's skill"
+              }
+            },
+            {
+              "id": "look",
+              "text": {
+                "zh-TW": "角色外觀",
+                "en": "A character look"
+              }
+            },
+            {
+              "id": "game",
+              "text": {
+                "zh-TW": "新遊戲",
+                "en": "A new game"
+              }
+            }
+          ],
+          "answer": "skill",
+          "explain": {
+            "zh-TW": "先從 skill 開始：一份寫給住民讀的做法，別間小屋可以從書櫃帶入。",
+            "en": "Start with a skill: a way of working written for residents, which other cafes can import from the bookshelf."
+          }
+        }
+      ]
+    },
+    {
+      "id": "make-a-skill",
+      "week": 1,
+      "title": {
+        "zh-TW": "請住民做一個 skill",
+        "en": "Have a resident make a skill"
+      },
+      "summary": {
+        "zh-TW": "挑一件你常交代的事，請住民寫成 skill 並自己檢查。",
+        "en": "Pick something you often ask for, and have a resident write it as a skill and check it."
+      },
+      "handout": [
+        {
+          "kind": "p",
+          "text": {
+            "zh-TW": "skill 是一個資料夾，裡面有 SKILL.md：開頭寫名字和一句「什麼時候用」，下面寫步驟。最好的題材是你常常交代、每次都要重講的事。",
+            "en": "A skill is a folder with a SKILL.md: a name and one line on when to use it at the top, then the steps. The best subject is something you ask for often and explain again every time."
+          }
+        },
+        {
+          "kind": "list",
+          "items": [
+            {
+              "zh-TW": "一個 skill 做一件事。",
+              "en": "One skill does one thing."
+            },
+            {
+              "zh-TW": "寫通用的版本：不要有你小屋或任何人的名字、帳號、金鑰。",
+              "en": "Write the general version: no names, accounts or keys of your cafe or anyone."
+            },
+            {
+              "zh-TW": "住民做好後用 mod_check 檢查，沒有要修的才算完成。",
+              "en": "The resident checks it with mod_check; it is done when nothing is left to fix."
+            }
+          ]
+        },
+        {
+          "kind": "command",
+          "text": {
+            "zh-TW": "到 Mod 工作坊讀「做一個 mod」，幫我做一個 skill，用來＿＿。做好先用 mod_check 檢查，再把檔案和檢查結果給我看。",
+            "en": "Read “Make a mod” in the Mod workshop and make me a skill that ＿＿. Check it with mod_check, then show me the files and the result."
+          }
+        }
+      ],
+      "practice": [
+        {
+          "id": "subject",
+          "question": {
+            "zh-TW": "哪一個最適合做成第一個 skill？",
+            "en": "Which makes the best first skill?"
+          },
+          "options": [
+            {
+              "id": "repeat",
+              "text": {
+                "zh-TW": "每週都要重講一次的整理週報步驟",
+                "en": "The weekly-report steps you explain again every week"
+              }
+            },
+            {
+              "id": "secret",
+              "text": {
+                "zh-TW": "登入你銀行帳戶的方法",
+                "en": "How to sign in to your bank account"
+              }
+            },
+            {
+              "id": "once",
+              "text": {
+                "zh-TW": "只做一次的搬家清單",
+                "en": "A one-off moving checklist"
+              }
+            }
+          ],
+          "answer": "repeat",
+          "explain": {
+            "zh-TW": "常重複的事最值得寫下來；有私人資料或金鑰的事不能做成要分享的 skill。",
+            "en": "Repeated work is worth writing down; anything with private details or keys must not go into a skill you share."
+          }
+        }
+      ],
+      "task": {
+        "id": "first-skill",
+        "cadence": "weekly",
+        "brief": {
+          "zh-TW": "讀 Mod 工作坊的「做一個 mod」，照咖啡師給的題目做一個 skill。用 mod_check 檢查到沒有要修的地方，再把 SKILL.md 和檢查結果交給咖啡師。不要放任何小屋或人的名字、帳號、金鑰。",
+          "en": "Read “Make a mod” in the Mod workshop and make a skill on the subject the barista gives. Check it with mod_check until nothing is left to fix, then give the barista the SKILL.md and the result. Leave out any cafe's or person's name, account or key."
+        },
+        "ownerHint": {
+          "zh-TW": "在任務裡寫清楚這個 skill 要做哪一件事、什麼時候用。",
+          "en": "Say in the task which one thing the skill does and when it is used."
+        },
+        "check": "owner-task-completed"
+      }
+    },
+    {
+      "id": "list-it",
+      "week": 1,
+      "title": {
+        "zh-TW": "準備上架",
+        "en": "Get it ready to list"
+      },
+      "summary": {
+        "zh-TW": "放上公開 GitHub，住民做好上架檔，由你打開連結送出；合併才算上架。",
+        "en": "Put it on public GitHub, have the resident make its listing, and open the link to send it; it is listed once merged."
+      },
+      "handout": [
+        {
+          "kind": "list",
+          "items": [
+            {
+              "zh-TW": "把 skill 資料夾推到一個公開的 GitHub repo。",
+              "en": "Push the skill folder to a public GitHub repo."
+            },
+            {
+              "zh-TW": "請住民用 mod_listing 做好上架檔 listings/<id>.json，裡面寫明 repo、路徑和完整的 commit。住民會把連結交給你。",
+              "en": "Have the resident make the listing file with mod_listing: listings/<id>.json, with the repo, the path and the full commit. The resident gives you a link."
+            },
+            {
+              "zh-TW": "由你打開連結，在 GitHub 上送出，這就是對 pa-cafe/mods 的 PR。機器先檢查，維護者合併才算上架；之後更新版本，再請住民做一次。",
+              "en": "You open the link and send it on GitHub: that is the pull request to pa-cafe/mods. Machines check it first, and it is listed once a maintainer merges it. For a new version, ask the resident again."
+            },
+            {
+              "zh-TW": "在那之前，你自己的小屋可以先從書櫃「從 GitHub 帶入技能」用起來。",
+              "en": "Until then, your own cafe can already use it through “Import a skill from GitHub” on the bookshelf."
+            }
+          ]
+        },
+        {
+          "kind": "tip",
+          "text": {
+            "zh-TW": "上架等於公開給所有小屋。住民不會自己送審，一定會先問你。",
+            "en": "Listing makes it public to every cafe. A resident never sends it for review without asking you first."
+          }
+        }
+      ],
+      "practice": [
+        {
+          "id": "listed",
+          "question": {
+            "zh-TW": "什麼時候才算上架？",
+            "en": "When is a mod listed?"
+          },
+          "options": [
+            {
+              "id": "merged",
+              "text": {
+                "zh-TW": "pa-cafe/mods 的 PR 被合併",
+                "en": "When its pull request to pa-cafe/mods is merged"
+              }
+            },
+            {
+              "id": "pushed",
+              "text": {
+                "zh-TW": "推到自己的 GitHub repo",
+                "en": "When it is pushed to your own GitHub repo"
+              }
+            },
+            {
+              "id": "checked",
+              "text": {
+                "zh-TW": "mod_check 通過",
+                "en": "When mod_check passes"
+              }
+            }
+          ],
+          "answer": "merged",
+          "explain": {
+            "zh-TW": "推上 GitHub 和檢查通過只是準備好；合併才是上架。",
+            "en": "Pushing and passing the check only make it ready; merging lists it."
+          }
+        }
+      ]
+    }
+  ]
+}
