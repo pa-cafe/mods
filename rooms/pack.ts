@@ -134,7 +134,12 @@ function roomProblems(room: Room, texts: ReadonlyMap<string, string>): string[] 
     try { value = JSON.parse(text); } catch { problems.push(`${path} is not JSON.`); continue; }
     const course = courseSchema.safeParse(value);
     if (course.success) problems.push(...courseProblems(course.data).map((problem) => `${path}: ${problem}`));
-    else problems.push(...course.error.issues.map((issue) => `${path} ${issue.path.map(String).join('.')}: ${issue.message}`));
+    else {
+      // A long list of nonsense gives one issue an entry, and the first few say enough.
+      const { issues } = course.error;
+      problems.push(...issues.slice(0, 20).map((issue) => `${path} ${issue.path.map(String).join('.')}: ${issue.message}`));
+      if (issues.length > 20) problems.push(`${path} has ${issues.length - 20} more problems.`);
+    }
   }
   for (const entry of room.connections) if (entry.kind === 'event' && !entry.recipe.startsWith('cafe:')) need(entry.recipe, `The connection ${entry.id}`);
 

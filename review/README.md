@@ -19,7 +19,7 @@ The kinds are `skill` (one skill folder, or a folder of them), `course`, `charac
 | `problems` | What must be fixed: the kind's own contract, a secret left in a file, characters nobody can see |
 | `look` | What a person reads before saying yes: scripts, commands that run a download, places credentials are kept, words that tell a resident to skip an approval, comments that do not show on the page, every other site it names, licenses and art rights, and for a room its roles, prompts, connections and own recipes |
 
-Nothing in `look` is wrong by itself: a good skill may bring a script. An empty report is not an approval either. The patterns catch the usual shapes of a problem and miss one written to avoid them, so a person still reads the mod.
+Nothing in `look` is wrong by itself: a good skill may bring a script. An empty report is not an approval either. The patterns catch the usual shapes of a problem and miss one written to avoid them, so a person still reads the mod. A file that repeats one kind of finding has the first 20 listed and the rest counted.
 
 ## Listings
 

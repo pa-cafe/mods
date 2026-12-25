@@ -93,6 +93,29 @@ describe('text in any mod', () => {
     reviewDataMod('recipe', slow);
     expect(performance.now() - start).toBeLessThan(3000);
   });
+
+  it('that repeats itself is counted, not listed, and still read quickly', () => {
+    const full = (part: string) => part.repeat(Math.floor(PACK_FILE_MAX / part.length)), secret = `KEY=${'AKIA' + 'ABCDEFGHIJKLMNOP'}\n`;
+    let sites = ''; for (let n = 0; sites.length < PACK_FILE_MAX - 40; n++) sites += `https://a${n}.example.com\n`;
+    const start = performance.now();
+    const report = reviewDataMod('recipe', [{ path: 'a.md', text: full('--yolo\n') }, { path: 'b.md', text: full('<!--x-->\n') }, { path: 'c.txt', text: sites }, { path: 'd.txt', text: full(secret) }]);
+    expect(performance.now() - start).toBeLessThan(2000);
+    const count = (part: string) => Math.floor(PACK_FILE_MAX / part.length) - 20;
+    for (const [path, code, more] of [['a.md', 'skips-approval', count('--yolo\n')], ['b.md', 'comment', count('<!--x-->\n')], ['c.txt', 'site', sites.split('\n').length - 21]] as const) {
+      const found = report.look.filter((finding) => finding.path === path);
+      expect(found).toHaveLength(21);
+      expect(found.slice(0, 20).every((finding) => finding.code === code && !finding.more)).toBe(true);
+      expect(found[20]).toEqual({ code, path, line: 21, message: `And ${more} more like these in this file.`, more });
+    }
+    expect(report.look.filter((finding) => finding.path === 'a.md').map((finding) => finding.line)).toEqual(Array.from({ length: 21 }, (_, n) => n + 1));
+    expect(report.problems).toHaveLength(21);
+    expect(report.problems[20]).toMatchObject({ code: 'secret', path: 'd.txt', line: 21, more: count(secret) });
+  });
+
+  it('may hold the same thing twenty times and have each one listed', () => {
+    const report = reviewDataMod('recipe', [{ path: 'a.txt', text: '--yolo\n'.repeat(20) }]);
+    expect(report.look).toHaveLength(20); expect(report.look.every((finding) => finding.more === undefined)).toBe(true);
+  });
 });
 
 describe('a pack file', () => {
@@ -121,6 +144,11 @@ describe('a pack file', () => {
     expect(reviewDataMod('character', file({ ...character, license: undefined })).problems[0].message).toMatch(/^license: /);
     expect(reviewDataMod('look-pack', [{ path: 'a.json', text: '{' }]).problems).toMatchObject([{ message: 'Is not JSON.' }]);
     expect(codes(reviewDataMod('course', []).problems)).toEqual(['contract']);
+  });
+
+  it('with more mistakes than a call may take arguments is still turned away', () => {
+    const report = reviewDataMod('course', [{ path: 'a.json', text: `{"units":[${'1,'.repeat(PACK_FILE_MAX / 2 - 10)}1]}` }]);
+    expect(report.problems).toHaveLength(21); expect(report.problems[20].more).toBeGreaterThan(100_000);
   });
 
   it('of a course is held to the course checks, and its commands are shown to the reviewer', () => {
