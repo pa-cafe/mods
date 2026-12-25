@@ -79,6 +79,10 @@ fn search_path(current: &OsStr, home: Option<&Path>) -> Option<OsString> {
     let mut dirs: Vec<PathBuf> = env::split_paths(current)
         .filter(|dir| !dir.as_os_str().is_empty())
         .collect();
+    // With no PATH the system uses its own folders, which are better than ours alone.
+    if dirs.is_empty() {
+        return None;
+    }
     for dir in tool_dirs(home?) {
         if dir.is_absolute() && !dirs.contains(&dir) {
             dirs.push(dir);
@@ -396,7 +400,12 @@ mod tests {
             "/usr/local/bin:/usr/bin:/Users/fixture/.local/bin:/Users/fixture/.cargo/bin:/opt/homebrew/bin"
         );
         // An empty entry means the current folder, which must not be searched.
-        assert!(path("", Some(home)).unwrap().starts_with("/Users/"));
+        assert!(
+            path(":/usr/bin", Some(home))
+                .unwrap()
+                .starts_with("/usr/bin:/Users/")
+        );
+        assert_eq!(path("", Some(home)), None);
         assert_eq!(path("/usr/bin", None), None);
     }
 
