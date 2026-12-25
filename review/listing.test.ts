@@ -28,7 +28,7 @@ it('holds the file name to the id, and refuses what is not JSON', () => {
 });
 
 it('puts what a room holds under rooms, and pictures under looks', () => {
-  expect(dataModKinds.map((kind) => [kind, modGroupOf[kind]])).toEqual([['skill', 'room'], ['course', 'room'], ['character', 'look'], ['look-pack', 'look'], ['recipe', 'room']]);
+  expect(dataModKinds.map((kind) => [kind, modGroupOf[kind]])).toEqual([['skill', 'room'], ['course', 'room'], ['character', 'look'], ['look-pack', 'look'], ['recipe', 'room'], ['room', 'room']]);
 });
 
 it('finds one mod listed under two ids', () => {

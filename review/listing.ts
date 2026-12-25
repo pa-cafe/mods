@@ -11,7 +11,7 @@ export type ModGroup = (typeof modGroups)[number];
  * What people browse by. `kind` says which format the file is in and so which check it gets; the group follows from it
  * and is not written in the listing. A game is code, so no kind here leads to it.
  */
-export const modGroupOf: Readonly<Record<DataModKind, ModGroup>> = { skill: 'room', recipe: 'room', course: 'room', character: 'look', 'look-pack': 'look' };
+export const modGroupOf: Readonly<Record<DataModKind, ModGroup>> = { skill: 'room', recipe: 'room', course: 'room', room: 'room', character: 'look', 'look-pack': 'look' };
 
 /** Words shown to people: one line, with nothing in it that cannot be seen. */
 const line = (max: number) => z.string().min(1).max(max).refine((text) => text === text.trim() && !/[\p{Cc}\p{Zl}\p{Zp}\u200B\u202A-\u202E\u2060\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E01EF}]/u.test(text), 'must be one line of visible text, with no space at either end');

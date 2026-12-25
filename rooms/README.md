@@ -2,9 +2,9 @@
 
 A room mod packs a kind of work: who does it, what they know, what to ask them, and what to connect.
 
-**Draft.** This is the format and its checks. A cafe cannot install a room yet, and the format may still change.
+**A cafe cannot install a room yet.** The format and its checks are here first, so rooms can be written and reviewed.
 
-繁體中文：房間 Mod 把一種工作打包成一間房，裡面有工作角色、技能、書、範例句、需要的連接和布置建議。這是格式草稿，小屋還不能安裝。
+繁體中文：房間 Mod 把一種工作打包成一間房，裡面有工作角色、技能、書、範例句、需要的連接和布置建議。格式和檢查先定下來，小屋還不能安裝。
 
 ## The folder
 
@@ -19,7 +19,7 @@ marketing-room/
   courses/                        only if the room teaches
 ```
 
-[`pack.ts`](pack.ts) holds the schema. `readRoom(files)` takes the folder's text files and answers with the room and what must be fixed.
+[`pack.ts`](pack.ts) holds the schema. `readRoom(files)` takes the folder's text files and answers with the room and what must be fixed. Run `npm run review -- room <folder>` to see that and what a reviewer will read.
 
 | Part of `room.json` | What it is | What the barista does with it |
 | --- | --- | --- |
@@ -48,6 +48,8 @@ A brief and a skill are still words from a stranger that a resident reads. The c
 - `event` is something outside that tells the cafe when it happens. `recipe` is `cafe:<file>` for one in [`../recipes/automation/`](../recipes/README.md), or `recipes/<file>` for the room's own.
 
 ## Still open
+
+These are for the cafe to settle when it can install a room. None of them changes `room.json`.
 
 - Whether a room mod takes a floor, or opens from a piece of furniture like the game corner does.
 - What happens to a room's books and skills when it is removed, and to the barista's edits when it is updated.
