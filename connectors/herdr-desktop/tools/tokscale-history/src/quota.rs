@@ -4,6 +4,7 @@ use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::{
     env,
+    ffi::{OsStr, OsString},
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -27,6 +28,11 @@ async fn run(path: &Path, args: &[&str], profile: Option<&Path>) -> Option<Vec<u
             .env("LOCALAPPDATA", home.join("AppData/Local"))
             .env("XDG_CONFIG_HOME", home.join(".config"))
             .env("TOKSCALE_CONFIG_DIR", home.join(".config/tokscale"));
+    } else if let Some(path) = search_path(
+        &env::var_os("PATH").unwrap_or_default(),
+        dirs::home_dir().as_deref(),
+    ) {
+        cmd.env("PATH", path);
     }
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
@@ -57,18 +63,36 @@ async fn run(path: &Path, args: &[&str], profile: Option<&Path>) -> Option<Vec<u
     .flatten()
 }
 
+/// Where people's command-line tools usually live.
+fn tool_dirs(home: &Path) -> Vec<PathBuf> {
+    let mut dirs = vec![home.join(".local/bin"), home.join(".cargo/bin")];
+    if cfg!(unix) {
+        dirs.push(PathBuf::from("/opt/homebrew/bin"));
+        dirs.push(PathBuf::from("/usr/local/bin"));
+    }
+    dirs
+}
+
+/// An app opened from the Mac's Finder gets only the system's PATH, so the CLI cannot find `agy` or
+/// `grok` and leaves their quota out. The usual folders go last: a tool already on PATH still wins.
+fn search_path(current: &OsStr, home: Option<&Path>) -> Option<OsString> {
+    let mut dirs: Vec<PathBuf> = env::split_paths(current)
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .collect();
+    for dir in tool_dirs(home?) {
+        if dir.is_absolute() && !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    env::join_paths(dirs).ok()
+}
+
 fn installed(name: &str) -> Option<PathBuf> {
-    let home = dirs::home_dir()?;
     let binary = format!("{name}{}", env::consts::EXE_SUFFIX);
-    [
-        home.join(".local/bin"),
-        home.join(".cargo/bin"),
-        PathBuf::from("/opt/homebrew/bin"),
-        PathBuf::from("/usr/local/bin"),
-    ]
-    .into_iter()
-    .map(|dir| dir.join(&binary))
-    .find(|path| path.is_absolute() && path.is_file())
+    tool_dirs(&dirs::home_dir()?)
+        .into_iter()
+        .map(|dir| dir.join(&binary))
+        .find(|path| path.is_absolute() && path.is_file())
 }
 
 async fn usage(path: &Path, profile: Option<&Path>) -> Option<Vec<Value>> {
@@ -358,6 +382,26 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_finder_launch_still_finds_tools_and_keeps_the_order_people_set() {
+        let home = Path::new("/Users/fixture");
+        let path = |current: &str, home| {
+            search_path(OsStr::new(current), home).map(|p| p.into_string().unwrap())
+        };
+        assert_eq!(
+            path("/usr/bin:/bin", Some(home)).unwrap(),
+            "/usr/bin:/bin:/Users/fixture/.local/bin:/Users/fixture/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"
+        );
+        assert_eq!(
+            path("/usr/local/bin:/usr/bin", Some(home)).unwrap(),
+            "/usr/local/bin:/usr/bin:/Users/fixture/.local/bin:/Users/fixture/.cargo/bin:/opt/homebrew/bin"
+        );
+        // An empty entry means the current folder, which must not be searched.
+        assert!(path("", Some(home)).unwrap().starts_with("/Users/"));
+        assert_eq!(path("/usr/bin", None), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn profiles_run_only_bundled_cli_and_keep_partial_success() {
         use std::fs;
         use std::os::unix::fs::PermissionsExt;
@@ -380,6 +424,11 @@ mod tests {
         let bin = config.join("tokscale");
         fs::write(&bin,r#"#!/bin/sh
 test "$*" = "--no-spinner usage --json" || exit 1
+case "$HOME:$PATH" in
+  */pacafe-grok/job:*) ;;
+  *:*/usr/local/bin*) ;;
+  *) exit 1 ;;
+esac
 case "$HOME" in
   */pacafe-grok/job) email=job@example.test ;;
   *) email=primary@example.test ;;
