@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { promisify, stripVTControlCharacters } from 'node:util';
 import { test } from 'node:test';
 
 const scanner = process.env.PACAFE_TEST_USAGE_SCANNER;
@@ -108,7 +108,7 @@ test('the quota reader knows every tool the bundled Tokscale lists', { skip: !sc
     TOKSCALE_CONFIG_DIR: join(home, '.config', 'tokscale'), PATH: process.platform === 'win32' ? process.env.PATH : '/usr/bin:/bin',
     ...(process.platform === 'win32' && { SYSTEMROOT: process.env.SYSTEMROOT }) } });
   assert.deepEqual(JSON.parse(stdout), []);
-  const plain = stderr.replace(/\u001b\[[0-9;]*m/g, '');
+  const plain = stripVTControlCharacters(stderr);
   const listed = [...plain.matchAll(/usage provider filtered out: no credentials detected provider="([^"]+)"/g)].map(match => match[1]);
   const source = await readFile(new URL('../tools/tokscale-history/src/quota.rs', import.meta.url), 'utf8');
   const known = source.slice(source.indexOf('const TOOLS'), source.indexOf('];', source.indexOf('const TOOLS')));
