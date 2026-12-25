@@ -245,10 +245,11 @@ fn reasons(output: &Output, unread: &[String]) -> BTreeMap<String, &'static str>
             .filter(|rest| rest.starts_with(": ") || rest.starts_with(" ("))
             .map(str::to_ascii_lowercase)
             .peekable();
+        if has_card(&output.stdout, name) {
+            continue;
+        }
         if said.peek().is_none() {
-            if !has_card(&output.stdout, name) {
-                found.insert(name.clone(), "no-quota");
-            }
+            found.insert(name.clone(), "no-quota");
         } else if said.any(|rest| SIGN_IN.iter().any(|words| rest.contains(words))) {
             found.insert(name.clone(), "signed-out");
         }
@@ -291,6 +292,10 @@ async fn explain_with(reading: &mut Value, path: &Path) {
         .map(str::to_string)
         .collect();
     if unread.is_empty() {
+        // Everything reads again, so a later failure gets a fresh answer.
+        if let Ok(mut kept) = REASONS.lock() {
+            *kept = None;
+        }
         return;
     }
     let known = REASONS.lock().ok().and_then(|kept| {
@@ -907,6 +912,11 @@ echo '[{"provider":"Claude","metrics":[{"label":"Weekly","remaining_percent":16}
             assert!(!again["tools"].to_string().contains("example.test"));
             assert_eq!(fs::read_to_string(config.join("plain")).unwrap(), "x\n");
         }
+        // Once every tool reads, the kept answer is dropped and the next failure is asked about again.
+        let mut fine = json!({"tools":[tool("Grok", "ok")]});
+        runtime.block_on(explain_with(&mut fine, &bin));
+        runtime.block_on(explain_with(&mut v.clone(), &bin));
+        assert_eq!(fs::read_to_string(config.join("plain")).unwrap(), "x\nx\n");
         v["tools"] = Value::Null;
         runtime.block_on(explain_with(&mut v, &bin));
         assert!(v["tools"].is_null());
@@ -961,7 +971,10 @@ echo '[{"provider":"Claude","metrics":[{"label":"Weekly","remaining_percent":16}
             "│ Grok Bot (me@example.test) │",
         ] {
             assert_eq!(
-                reasons(&output(title, ""), &unread),
+                reasons(
+                    &output(title, "Grok Bot (b@example.test): login — skipped"),
+                    &unread
+                ),
                 BTreeMap::from([
                     ("Grok".to_string(), "no-quota"),
                     ("MiniMax".to_string(), "no-quota"),
