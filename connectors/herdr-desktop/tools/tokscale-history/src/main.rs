@@ -22,6 +22,9 @@ fn main() -> Result<(), &'static str> {
                 .ok_or("config")?;
             let runtime = tokio::runtime::Runtime::new().map_err(|_| "runtime")?;
             let result = runtime.block_on(quota::collect(&config, &device, true))?;
+            if result["report"].is_null() {
+                return Err("quota");
+            }
             println!("{result}");
             return Ok(());
         }
