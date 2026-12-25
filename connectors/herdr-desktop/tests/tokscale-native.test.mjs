@@ -3,9 +3,9 @@ import { execFile } from 'node:child_process';
 import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { promisify, stripVTControlCharacters } from 'node:util';
 import { test } from 'node:test';
 
 const scanner = process.env.PACAFE_TEST_USAGE_SCANNER;
@@ -97,3 +97,25 @@ test('native usage helper reads synthetic history, previews offline and uploads 
     await call('forget');
     assert.equal((await run('upload')).history, 'disconnected');
   });
+
+test('the quota reader knows every tool the bundled Tokscale lists', { skip: !scanner, timeout: 60_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), 'pacafe-usage-tools-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const cli = join(dirname(scanner), process.platform === 'win32' ? 'tokscale.exe' : 'tokscale');
+  // Nothing is signed in here, so the CLI names each tool as left out.
+  const env = {
+    HOME: home, USERPROFILE: home, APPDATA: join(home, 'roaming'), LOCALAPPDATA: join(home, 'local'),
+    TOKSCALE_CONFIG_DIR: join(home, '.config', 'tokscale'), PATH: process.platform === 'win32' ? process.env.PATH : '/usr/bin:/bin',
+    ...(process.platform === 'win32' && { SYSTEMROOT: process.env.SYSTEMROOT }) };
+  const { stdout, stderr } = await exec(cli, ['--debug', '--no-spinner', 'usage', '--json'], { env });
+  assert.deepEqual(JSON.parse(stdout), []);
+  const plain = stripVTControlCharacters(stderr);
+  const listed = [...plain.matchAll(/usage provider filtered out: no credentials detected provider="([^"]+)"/g)].map(match => match[1]);
+  const source = await readFile(new URL('../tools/tokscale-history/src/quota.rs', import.meta.url), 'utf8');
+  const known = source.slice(source.indexOf('const TOOLS'), source.indexOf('];', source.indexOf('const TOOLS')));
+  assert.deepEqual([...known.matchAll(/\("[a-z-]+", "([^"]+)"\)/g)].map(match => match[1]).sort(), listed.sort());
+  // Without JSON it starts an error with the tool's name. The reader takes a tool it does not name as having no quota.
+  await mkdir(join(home, '.grok'));
+  await writeFile(join(home, '.grok', 'auth.json'), '{}');
+  assert.match((await exec(cli, ['--no-spinner', 'usage'], { env })).stderr, /^Grok: .*login/m);
+});
