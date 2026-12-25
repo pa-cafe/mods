@@ -103,14 +103,19 @@ test('the quota reader knows every tool the bundled Tokscale lists', { skip: !sc
   t.after(() => rm(home, { recursive: true, force: true }));
   const cli = join(dirname(scanner), process.platform === 'win32' ? 'tokscale.exe' : 'tokscale');
   // Nothing is signed in here, so the CLI names each tool as left out.
-  const { stdout, stderr } = await exec(cli, ['--debug', '--no-spinner', 'usage', '--json'], { env: {
+  const env = {
     HOME: home, USERPROFILE: home, APPDATA: join(home, 'roaming'), LOCALAPPDATA: join(home, 'local'),
     TOKSCALE_CONFIG_DIR: join(home, '.config', 'tokscale'), PATH: process.platform === 'win32' ? process.env.PATH : '/usr/bin:/bin',
-    ...(process.platform === 'win32' && { SYSTEMROOT: process.env.SYSTEMROOT }) } });
+    ...(process.platform === 'win32' && { SYSTEMROOT: process.env.SYSTEMROOT }) };
+  const { stdout, stderr } = await exec(cli, ['--debug', '--no-spinner', 'usage', '--json'], { env });
   assert.deepEqual(JSON.parse(stdout), []);
   const plain = stripVTControlCharacters(stderr);
   const listed = [...plain.matchAll(/usage provider filtered out: no credentials detected provider="([^"]+)"/g)].map(match => match[1]);
   const source = await readFile(new URL('../tools/tokscale-history/src/quota.rs', import.meta.url), 'utf8');
   const known = source.slice(source.indexOf('const TOOLS'), source.indexOf('];', source.indexOf('const TOOLS')));
   assert.deepEqual([...known.matchAll(/\("[a-z-]+", "([^"]+)"\)/g)].map(match => match[1]).sort(), listed.sort());
+  // Without JSON it starts an error with the tool's name. The reader takes a tool it does not name as having no quota.
+  await mkdir(join(home, '.grok'));
+  await writeFile(join(home, '.grok', 'auth.json'), '{}');
+  assert.match((await exec(cli, ['--no-spinner', 'usage'], { env })).stderr, /^Grok: .*login/m);
 });

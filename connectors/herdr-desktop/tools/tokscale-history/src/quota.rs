@@ -226,34 +226,34 @@ const SIGN_IN: &[&str] = &[
     "http 401",
 ];
 
-/// The names among `unread` whose own error says the sign-in is missing or over. The text itself goes nowhere:
-/// it can hold an account name.
-fn expired(stderr: &[u8], unread: &[String]) -> BTreeSet<String> {
+/// What the CLI's own messages say about each tool in `unread`: `signed-out` when the error is about the sign-in,
+/// `no-quota` when it reported neither a number nor an error. A tool with any other error is left out and stays
+/// unread. The text itself goes nowhere: it can hold an account name.
+fn reasons(stderr: &[u8], unread: &[String]) -> BTreeMap<String, &'static str> {
     let text = plain(stderr);
-    let mut names = BTreeSet::new();
-    for line in text.lines() {
-        for name in unread {
-            let Some(rest) = line.strip_prefix(name.as_str()) else {
-                continue;
-            };
-            if (rest.starts_with(": ") || rest.starts_with(" ("))
-                && SIGN_IN
-                    .iter()
-                    .any(|words| rest.to_ascii_lowercase().contains(words))
-            {
-                names.insert(name.clone());
-            }
+    let mut found = BTreeMap::new();
+    for name in unread {
+        let mut said = text
+            .lines()
+            .filter_map(|line| line.strip_prefix(name.as_str()))
+            .filter(|rest| rest.starts_with(": ") || rest.starts_with(" ("))
+            .map(str::to_ascii_lowercase)
+            .peekable();
+        if said.peek().is_none() {
+            found.insert(name.clone(), "no-quota");
+        } else if said.any(|rest| SIGN_IN.iter().any(|words| rest.contains(words))) {
+            found.insert(name.clone(), "signed-out");
         }
     }
-    names
+    found
 }
 
-type Reasons = (Vec<String>, BTreeSet<String>, Instant);
+type Reasons = (Vec<String>, BTreeMap<String, &'static str>, Instant);
 static REASONS: Mutex<Option<Reasons>> = Mutex::new(None);
 
-/// A saved sign-in that no longer works looks unread in `collect`, because the CLI leaves its errors out of JSON.
-/// Asks once more without JSON and moves those to `signed-out`, marked `expired`. That reads every tool again, so
-/// the answer is kept for six hours while the same tools are unread.
+/// The CLI leaves its errors out of JSON, so an ended sign-in and a tool with no quota both look unread in `collect`.
+/// Asks once more without JSON to tell them apart. That reads every tool again, so the answer is kept for six hours
+/// while the same tools are unread.
 pub async fn explain(reading: &mut Value) {
     if let Some(path) = bundled() {
         explain_with(reading, &path).await;
@@ -261,12 +261,14 @@ pub async fn explain(reading: &mut Value) {
 }
 
 async fn explain_with(reading: &mut Value, path: &Path) {
+    let cursor = weekly_cursor(&reading["report"]);
     let Some(lines) = reading["tools"].as_array_mut() else {
         return;
     };
     let unread: Vec<String> = lines
         .iter()
         .filter(|line| line["state"] == "unread" && line["account"].is_null())
+        .filter(|line| line["answered"].is_null())
         .filter_map(|line| line["name"].as_str())
         .filter(|name| TOOLS.iter().any(|(_, known)| known == name))
         .map(str::to_string)
@@ -284,19 +286,49 @@ async fn explain_with(reading: &mut Value, path: &Path) {
             let Some(output) = run(path, PLAIN_ARGS, None).await else {
                 return;
             };
-            let found = expired(&output.stderr, &unread);
+            let found = reasons(&output.stderr, &unread);
             if let Ok(mut kept) = REASONS.lock() {
                 *kept = Some((unread, found.clone(), Instant::now()));
             }
             found
         }
     };
-    for line in lines {
-        if line["account"].is_null() && line["name"].as_str().is_some_and(|n| found.contains(n)) {
-            line["state"] = json!("signed-out");
-            line["expired"] = json!(true);
+    mark(lines, &found, cursor);
+}
+
+fn mark(lines: &mut [Value], found: &BTreeMap<String, &'static str>, cursor: Option<String>) {
+    let shared = cursor.filter(|_| found.get("Grok Bot") == Some(&"no-quota"));
+    for line in lines.iter_mut().filter(|line| line["account"].is_null()) {
+        let name = line["name"].as_str().unwrap_or_default().to_string();
+        if let Some(state) = found.get(&name) {
+            line["state"] = json!(state);
+        }
+        if let Some(account) = &shared {
+            if name == "Grok Bot" {
+                line["with"] = json!("Cursor");
+            } else if name == "Cursor" {
+                line["with"] = json!("Grok Bot");
+                line["accountId"] = json!(account);
+            }
         }
     }
+}
+
+/// Grok Bot is metered on the Cursor account. When the two share one pool, the CLI gives Cursor that weekly number
+/// and leaves Grok Bot out, but it does the same for an account with a weekly Cursor plan and no Grok Bot quota. So
+/// this only says the number may cover both. Returns the Cursor account whose one window is weekly.
+fn weekly_cursor(report: &Value) -> Option<String> {
+    let mut pools = report["quota"]["pools"]
+        .as_array()?
+        .iter()
+        .filter(|pool| pool["provider"] == "Cursor");
+    let (pool, None) = (pools.next()?, pools.next()) else {
+        return None;
+    };
+    let windows = pool["windows"].as_array()?;
+    (pool["status"] == "ok" && windows.len() == 1 && windows[0]["label"] == "Weekly")
+        .then(|| pool["accountId"].as_str().map(str::to_string))
+        .flatten()
 }
 
 fn account_id(provider: &str, id: &str) -> String {
@@ -552,6 +584,12 @@ async fn collect_with(
         Some(reading) => (reading.rows, reading.signed_out),
         None => (Vec::new(), None),
     };
+    // It gave a row, but nothing in it could be used as a number.
+    let answered: BTreeSet<String> = primary
+        .iter()
+        .filter_map(|row| row["provider"].as_str())
+        .map(str::to_string)
+        .collect();
     // The current account alone, before the separately signed-in ones join it.
     let current = read_names(&token_pools(primary.clone(), Vec::new(), device));
     extra.sort_by_key(|row| row["email"].as_str().unwrap_or_default().to_lowercase());
@@ -574,6 +612,11 @@ async fn collect_with(
     }
     let lines = signed_out.map(|names| {
         let mut lines = tools(|id| !enabled(id), &current, &names);
+        for line in lines.iter_mut().filter(|line| line["state"] == "unread") {
+            if answered.contains(line["name"].as_str().unwrap_or_default()) {
+                line["answered"] = json!(true);
+            }
+        }
         if !accounts.is_empty() {
             // The separate sign-ins stand in for a current account that is not signed in.
             lines.retain(|line| line["name"] != "Grok Bot" || line["state"] != "signed-out");
@@ -751,7 +794,7 @@ if [ "$*" = "--no-spinner usage" ]; then
   exit
 fi
 for name in Z.ai Amp Devin Factory "Grok Bot" Kimi MiniMax "MiniMax Token Plan" Warp/Oz Sakana "OpenCode Go"; do off "$name"; done
-echo '[{"provider":"Claude","metrics":[{"label":"Weekly","remaining_percent":16}]},{"provider":"Codex","metrics":[]}]'
+echo '[{"provider":"Claude","metrics":[{"label":"Weekly","remaining_percent":16}]},{"provider":"Codex","metrics":[]},{"provider":"Cursor","email":"c@example.test","metrics":[{"label":"Weekly","remaining_percent":86}]}]'
 "#).unwrap();
         fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -771,7 +814,7 @@ echo '[{"provider":"Claude","metrics":[{"label":"Weekly","remaining_percent":16}
         };
         let one = |v: &Value, name: &str| state(v, name, Value::Null).unwrap();
         assert_eq!(one(&v, "Claude"), "ok");
-        // Signed in, but with no window to read.
+        // It answered, but with no window to read.
         assert_eq!(one(&v, "Codex"), "unread");
         assert_eq!(one(&v, "Antigravity"), "disabled");
         assert_eq!(one(&v, "Colab"), "disabled");
@@ -786,6 +829,7 @@ echo '[{"provider":"Claude","metrics":[{"label":"Weekly","remaining_percent":16}
             runtime.block_on(explain_with(&mut again, &bin));
             assert_eq!(one(&again, "Grok"), "signed-out");
             assert_eq!(one(&again, "Copilot"), "unread");
+            assert_eq!(one(&again, "Codex"), "unread");
             assert!(!again["tools"].to_string().contains("example.test"));
             assert_eq!(fs::read_to_string(config.join("plain")).unwrap(), "x\n");
         }
@@ -793,5 +837,90 @@ echo '[{"provider":"Claude","metrics":[{"label":"Weekly","remaining_percent":16}
         runtime.block_on(explain_with(&mut v, &bin));
         assert!(v["tools"].is_null());
         fs::remove_dir_all(config).unwrap();
+    }
+
+    #[test]
+    fn two_groups_of_one_provider_stay_two_cards_and_one_line() {
+        let group = |id: &str, left: f64| json!({"provider":"Antigravity","account":{"id":id,"label":id},"metrics":[{"label":"Weekly","remaining_percent":left},{"label":"5h","remaining_percent":100}]});
+        let pools = token_pools(
+            vec![
+                group("gemini-models", 97.4),
+                group("claude-and-gpt-models", 100.),
+            ],
+            Vec::new(),
+            "dev",
+        );
+        assert_eq!(pools.len(), 2);
+        assert_ne!(pools[0]["accountId"], pools[1]["accountId"]);
+        let lines = tools(|_| false, &read_names(&pools), &BTreeSet::new());
+        let named: Vec<_> = lines
+            .iter()
+            .filter(|l| l["name"] == "Antigravity")
+            .collect();
+        assert_eq!(named, [&tool("Antigravity", "ok")]);
+    }
+
+    #[test]
+    fn silence_is_not_a_failure() {
+        let unread = ["Grok Bot", "Grok", "MiniMax"].map(str::to_string);
+        let found = reasons(
+            "MiniMax Token Plan: timed out — skipped\nGrok: No Grok token found. Run 'grok login'. — skipped\nMiniMax: request timed out — skipped".as_bytes(),
+            &unread,
+        );
+        assert_eq!(
+            found,
+            BTreeMap::from([
+                ("Grok Bot".to_string(), "no-quota"),
+                ("Grok".to_string(), "signed-out"),
+            ])
+        );
+    }
+
+    #[test]
+    fn only_a_single_weekly_cursor_number_may_cover_grok_bot() {
+        let report = |pools: Value| json!({"quota":{"pools":pools}});
+        let cursor = |labels: &[&str]| json!({"provider":"Cursor","accountId":"abc","status":"ok","windows":labels.iter().map(|l| json!({"label":l})).collect::<Vec<_>>()});
+        assert_eq!(
+            weekly_cursor(&report(json!([cursor(&["Weekly"])]))).as_deref(),
+            Some("abc")
+        );
+        for other in [
+            report(json!([cursor(&["Auto", "API"])])),
+            report(json!([cursor(&["Monthly"])])),
+            report(json!([cursor(&["Weekly"]), cursor(&["Weekly"])])),
+            report(json!([])),
+            Value::Null,
+        ] {
+            assert_eq!(weekly_cursor(&other), None);
+        }
+    }
+
+    #[test]
+    fn grok_bot_is_tied_to_cursor_only_when_the_cli_was_silent_about_it() {
+        let lines = || {
+            vec![
+                tool("Cursor", "ok"),
+                tool("Grok Bot", "unread"),
+                json!({"name":"Grok Bot","account":"job","state":"ok"}),
+            ]
+        };
+        let silent = BTreeMap::from([("Grok Bot".to_string(), "no-quota")]);
+        let mut shared = lines();
+        mark(&mut shared, &silent, Some("abc".into()));
+        assert_eq!(
+            json!(shared),
+            json!([
+                {"name":"Cursor","state":"ok","with":"Grok Bot","accountId":"abc"},
+                {"name":"Grok Bot","state":"no-quota","with":"Cursor"},
+                {"name":"Grok Bot","account":"job","state":"ok"},
+            ])
+        );
+        let mut own = lines();
+        mark(&mut own, &silent, None);
+        assert_eq!(own[1], tool("Grok Bot", "no-quota"));
+        assert_eq!(own[0], tool("Cursor", "ok"));
+        let mut failed = lines();
+        mark(&mut failed, &BTreeMap::new(), Some("abc".into()));
+        assert_eq!(failed, lines());
     }
 }
