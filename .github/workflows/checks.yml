@@ -15,6 +15,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 26
@@ -23,5 +26,16 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      # The merge commit's first parent is the base, so this is what the pull request adds or changes in listings/.
+      - name: Check the listed mods at their commits
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          git diff --name-only --diff-filter=d -z HEAD^1 HEAD -- ':(glob)listings/*.json' > "$RUNNER_TEMP/listings"
+          test -s "$RUNNER_TEMP/listings" || exit 0
+          status=0
+          xargs -0 node bin/pa-cafe-mods.ts listing < "$RUNNER_TEMP/listings" | tee "$RUNNER_TEMP/report" || status=$?
+          sed 's/^/    /' "$RUNNER_TEMP/report" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
       - run: node --test connectors/herdr/tests/
       - run: node --test connectors/herdr-desktop/tests/

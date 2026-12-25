@@ -61,7 +61,7 @@ export function stageTakeover(kind: TakeoverKind, width: number, ratio: number, 
 
 /**
  * The whole screen for a beat: a wash of colour, a slanted band with the thing that was hit and the word for it, and
- * under it what the service would print, typed out. `calm` (reduced motion) keeps the words and drops the movement.
+ * under it what the service would print, typed out. `calm` (motion switched off) keeps the words and drops the movement.
  */
 export function drawTakeover(ctx: CanvasRenderingContext2D, view: { width: number; height: number }, whole: Takeover, calm: boolean) {
   if (whole.age < whole.lead && whole.actor && whole.kind !== 'cutoff') { drawPrelude(ctx, view, whole.kind, whole.age, whole.actor, whole.stamps, whole.lost, calm); return; }

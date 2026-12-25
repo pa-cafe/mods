@@ -126,7 +126,7 @@ export class BlastScene {
   seen: StreetView | null = null;
   private receipt: { bill: Bill; art: { image: HTMLCanvasElement; width: number; height: number } } | null = null;
 
-  constructor(private ctx: CanvasRenderingContext2D, private words: Words, private calm: boolean, public stage: BlastStage) {
+  constructor(private ctx: CanvasRenderingContext2D, private words: Words, public calm: boolean, public stage: BlastStage) {
     this.hud = this.labels();
   }
   private labels(): HudWords { const words = this.words; return { best: words('Best'), burned: words('Tokens burned'), rate: words('M / S'), caffeine: words('Caffeine'), ready: words('Next hit can boost'), record: words('New record!') }; }
