@@ -96,7 +96,7 @@ fn installed(name: &str) -> Option<PathBuf> {
 
 struct Reading {
     rows: Vec<Value>,
-    /// The tools the CLI found no sign-in for. `None` when its debug lines no longer say.
+    /// The tools the CLI found no sign-in for. `None` when it ran without debug lines.
     signed_out: Option<BTreeSet<String>>,
 }
 
@@ -108,7 +108,7 @@ async fn usage(path: &Path, profile: Option<&Path>) -> Option<Reading> {
     {
         return Some(Reading {
             rows,
-            signed_out: signed_out(&output.stderr),
+            signed_out: Some(signed_out(&output.stderr)),
         });
     }
     // Refusing an option takes no time. Anything slower was a real try, and a second one would hold up the upload.
@@ -120,6 +120,13 @@ async fn usage(path: &Path, profile: Option<&Path>) -> Option<Reading> {
         rows: serde_json::from_slice(&output.stdout).ok()?,
         signed_out: None,
     })
+}
+
+fn profile_name(home: &Path) -> String {
+    home.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Every tool the pinned CLI can read, by its id in `usage.disabledProviders`. `tests/tokscale-native.test.mjs`
@@ -154,15 +161,14 @@ fn plain(text: &[u8]) -> String {
     clean
 }
 
-fn signed_out(stderr: &[u8]) -> Option<BTreeSet<String>> {
-    let names: BTreeSet<String> = plain(stderr)
+fn signed_out(stderr: &[u8]) -> BTreeSet<String> {
+    plain(stderr)
         .lines()
         .filter(|line| line.contains("usage provider filtered out: no credentials detected"))
         .filter_map(|line| line.split_once("provider=\"")?.1.split_once('"'))
         .map(|(name, _)| name.to_string())
         .filter(|name| !name.is_empty() && name.len() <= 60 && !name.contains('@'))
-        .collect();
-    (!names.is_empty()).then_some(names)
+        .collect()
 }
 
 fn tool(name: &str, state: &str) -> Value {
@@ -227,10 +233,10 @@ const SIGN_IN: &[&str] = &[
 ];
 
 /// What the CLI's own messages say about each tool in `unread`: `signed-out` when the error is about the sign-in,
-/// `no-quota` when it reported neither a number nor an error. A tool with any other error is left out and stays
-/// unread. The text itself goes nowhere: it can hold an account name.
-fn reasons(stderr: &[u8], unread: &[String]) -> BTreeMap<String, &'static str> {
-    let text = plain(stderr);
+/// `no-quota` when it reported neither a number nor an error. A tool with any other error, or with a card this time,
+/// is left out and stays unread. The text itself goes nowhere: it can hold an account name.
+fn reasons(output: &Output, unread: &[String]) -> BTreeMap<String, &'static str> {
+    let text = plain(&output.stderr);
     let mut found = BTreeMap::new();
     for name in unread {
         let mut said = text
@@ -240,12 +246,23 @@ fn reasons(stderr: &[u8], unread: &[String]) -> BTreeMap<String, &'static str> {
             .map(str::to_ascii_lowercase)
             .peekable();
         if said.peek().is_none() {
-            found.insert(name.clone(), "no-quota");
+            if !has_card(&output.stdout, name) {
+                found.insert(name.clone(), "no-quota");
+            }
         } else if said.any(|rest| SIGN_IN.iter().any(|words| rest.contains(words))) {
             found.insert(name.clone(), "signed-out");
         }
     }
     found
+}
+
+/// The CLI titles each card with the tool's name, and the account in brackets when it knows one.
+fn has_card(stdout: &[u8], name: &str) -> bool {
+    plain(stdout)
+        .lines()
+        .filter_map(|line| line.strip_prefix('│'))
+        .map(|line| line.trim_end_matches('│').trim())
+        .any(|title| title == name || title.starts_with(&format!("{name} (")))
 }
 
 type Reasons = (Vec<String>, BTreeMap<String, &'static str>, Instant);
@@ -286,8 +303,10 @@ async fn explain_with(reading: &mut Value, path: &Path) {
             let Some(output) = run(path, PLAIN_ARGS, None).await else {
                 return;
             };
-            let found = reasons(&output.stderr, &unread);
-            if let Ok(mut kept) = REASONS.lock() {
+            let found = reasons(&output, &unread);
+            // A tool that works again would otherwise keep this answer while it fails for another reason.
+            let settled = !unread.iter().any(|name| has_card(&output.stdout, name));
+            if settled && let Ok(mut kept) = REASONS.lock() {
                 *kept = Some((unread, found.clone(), Instant::now()));
             }
             found
@@ -528,6 +547,7 @@ async fn collect_with(
     let now = Utc::now();
     let stamp = now.to_rfc3339();
     let mut partial = false;
+    let mut accounts = BTreeMap::new();
     let mut jobs = tokio::task::JoinSet::new();
     if multi_grok && enabled("grok-bot") {
         match profiles(config) {
@@ -538,24 +558,28 @@ async fn collect_with(
                         || config.join("pacafe-grok").is_symlink()
                     {
                         partial = true;
+                        let state = if home.exists() {
+                            "unread"
+                        } else {
+                            "signed-out"
+                        };
+                        accounts.insert(profile_name(&home), state);
                         continue;
                     }
                     let binary = path.clone();
-                    let name = home
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into_owned();
+                    let name = profile_name(&home);
                     jobs.spawn(async move { (name, usage(&binary, Some(&home)).await) });
                 }
             }
-            Err(_) => partial = true,
+            Err(_) => {
+                partial = true;
+                accounts.insert("pacafe-grok.json".to_string(), "unread");
+            }
         }
     }
     let primary = usage(&path, None).await;
     partial |= primary.is_none();
     let mut extra = Vec::new();
-    let mut accounts = BTreeMap::new();
     while let Some(result) = jobs.join_next().await {
         let Ok((name, reading)) = result else {
             partial = true;
@@ -610,7 +634,13 @@ async fn collect_with(
             }
         }
     }
-    let lines = signed_out.map(|names| {
+    // No line about any sign-in is normal for someone who turned off the tools they don't use. When most tools are left
+    // without a reason, the debug format changed, and a list built from it would call them all unread.
+    let told = |names: &BTreeSet<String>| {
+        let open = |(id, name): &&(&str, &str)| enabled(id) && !answered.contains(*name);
+        !names.is_empty() || TOOLS.iter().filter(open).count() <= TOOLS.len() / 2
+    };
+    let lines = signed_out.filter(told).map(|names| {
         let mut lines = tools(|id| !enabled(id), &current, &names);
         for line in lines.iter_mut().filter(|line| line["state"] == "unread") {
             if answered.contains(line["name"].as_str().unwrap_or_default()) {
@@ -737,7 +767,7 @@ printf '[{"provider":"Grok Bot","email":"%s","metrics":[{"label":"Weekly","remai
     fn debug_lines_that_changed_give_no_list() {
         let line = "\u{1b}[34mDEBUG\u{1b}[0m usage provider filtered out: no credentials detected \u{1b}[3mprovider\u{1b}[0m\u{1b}[2m=\u{1b}[0m\"Warp/Oz\" probes=[]";
         assert_eq!(
-            signed_out(line.as_bytes()).unwrap(),
+            signed_out(line.as_bytes()),
             BTreeSet::from(["Warp/Oz".to_string()])
         );
         for other in [
@@ -745,8 +775,52 @@ printf '[{"provider":"Grok Bot","email":"%s","metrics":[{"label":"Weekly","remai
             "DEBUG provider skipped provider=\"Warp/Oz\"",
             "usage provider filtered out: no credentials detected name=Warp",
         ] {
-            assert!(signed_out(other.as_bytes()).is_none());
+            assert!(signed_out(other.as_bytes()).is_empty());
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn turning_off_every_unused_tool_keeps_the_list() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+        let config = env::temp_dir().join(format!(
+            "pacafe-off-{}-{}",
+            std::process::id(),
+            Utc::now().timestamp_micros()
+        ));
+        fs::create_dir_all(&config).unwrap();
+        let bin = config.join("tokscale");
+        // Silent on stderr: either nothing is signed out, or the debug format changed.
+        fs::write(&bin, "#!/bin/sh\necho '[]'\n").unwrap();
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let collect = |off: Vec<&str>| {
+            fs::write(
+                config.join("settings.json"),
+                json!({"usage":{"disabledProviders":off}}).to_string(),
+            )
+            .unwrap();
+            runtime.block_on(collect_with(&config, "fixture", false, bin.clone()))
+        };
+        let mut unused: Vec<_> = TOOLS
+            .iter()
+            .map(|(id, _)| *id)
+            .filter(|id| *id != "grok")
+            .collect();
+        unused.push("colab");
+        let reading = collect(unused).unwrap();
+        let lines = reading["tools"].as_array().unwrap();
+        assert!(lines.contains(&tool("Grok", "unread")));
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|line| line["state"] == "disabled")
+                .count(),
+            TOOLS.len()
+        );
+        assert!(collect(vec!["colab"]).is_err());
+        fs::remove_dir_all(config).unwrap();
     }
 
     #[test]
@@ -863,8 +937,15 @@ echo '[{"provider":"Claude","metrics":[{"label":"Weekly","remaining_percent":16}
     #[test]
     fn silence_is_not_a_failure() {
         let unread = ["Grok Bot", "Grok", "MiniMax"].map(str::to_string);
+        let output = |stdout: &str, stderr: &str| Output {
+            stdout: stdout.into(),
+            stderr: stderr.into(),
+        };
         let found = reasons(
-            "MiniMax Token Plan: timed out — skipped\nGrok: No Grok token found. Run 'grok login'. — skipped\nMiniMax: request timed out — skipped".as_bytes(),
+            &output(
+                "",
+                "MiniMax Token Plan: timed out — skipped\nGrok: No Grok token found. Run 'grok login'. — skipped\nMiniMax: request timed out — skipped",
+            ),
             &unread,
         );
         assert_eq!(
@@ -874,6 +955,19 @@ echo '[{"provider":"Claude","metrics":[{"label":"Weekly","remaining_percent":16}
                 ("Grok".to_string(), "signed-out"),
             ])
         );
+        // A card this time means the first try failed, whatever the tool said then.
+        for title in [
+            "│ Grok Bot                 │",
+            "│ Grok Bot (me@example.test) │",
+        ] {
+            assert_eq!(
+                reasons(&output(title, ""), &unread),
+                BTreeMap::from([
+                    ("Grok".to_string(), "no-quota"),
+                    ("MiniMax".to_string(), "no-quota"),
+                ])
+            );
+        }
     }
 
     #[test]
