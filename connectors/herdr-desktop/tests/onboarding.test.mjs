@@ -141,3 +141,14 @@ test('main.js removes bootstrap gate, orders 派工權限 above 選用功能, an
   assert.equal(readme.includes('啟動接收器'), false);
   assert.match(readme, /開啟 PA Cafe 分頁/);
 });
+
+test('lists in the settings page put max_h on the element that scrolls', () => {
+  const mainJs = readFileSync(new URL('../pacafe-desktop/main.js', import.meta.url), 'utf8');
+  // overflow_y_scrollbar() keeps max_h on a wrapper, so the rows past it are cut off and cannot be reached.
+  assert.doesNotMatch(mainJs, /\.max_h\([^)]*\)[^\n]*\.overflow_y_scrollbar\(\)/);
+  assert.doesNotMatch(mainJs, /\.overflow_y_scrollbar\(\)[^\n]*\.max_h\(/);
+  assert.match(mainJs, /\.max_h\(maxHeight\)[^\n]*\.overflow_y_scroll\(\)/);
+  for (const id of ['permission-${kind}-options', 'codex-picker']) {
+    assert.ok([`scrollList(\`${id}\``, `scrollList('${id}'`].some(call => mainJs.includes(call)), id);
+  }
+});
