@@ -1,5 +1,5 @@
 import { View, div, image } from 'gpui-kit';
-import { Button, Checkbox, Input, InputState, h_flex, v_flex } from 'gpui-base';
+import { Button, Checkbox, Input, InputState, ScrollHandle, Scrollbar, h_flex, v_flex } from 'gpui-base';
 import { appHome, checking, closeOverlay, exec, focused, nextCommand, panes, pickFolder, props, run, spaces, theme, window as herdrWindow } from 'herdr';
 import { DispatchBridge } from './bridge.js';
 import { placeInMain, terminalFor, verifyWorkspace } from './core.js';
@@ -29,6 +29,20 @@ function permissionCheck(id, name, detail, checked, disabled, toggle) {
       .child(v_flex().min_w(0).flex_1().gap(2)
         .child(div().truncate().child(name))
         .when(Boolean(detail), label => label.child(div().truncate().text_size(11).text_color(hex(t.muted)).tooltip(detail).child(detail)))));
+}
+
+// A list inside the settings page that scrolls by itself once its rows pass maxHeight.
+// The cap sits on the element that scrolls: overflow_y_scrollbar() keeps max_h on a
+// wrapper of its own, so the area inside grows to every row and has nothing to scroll.
+function scrollList(id, maxHeight, gap, scroll, rows) {
+  return div().w_full().relative()
+    // The list scrolls first. The page behind it must not take the same wheel event.
+    .on_scroll_wheel((_event, cx) => {
+      if (scroll.content_size().height > scroll.viewport_size().height + 1) cx.stop_propagation();
+    })
+    .child(div().id(id).w_full().max_h(maxHeight).overflow_y_scroll().track_scroll(scroll)
+      .child(v_flex().w_full().gap(gap).children(rows)))
+    .child(Scrollbar.vertical(id).absolute().inset_0());
 }
 
 // Herdr shares a mod's module across its layout and overlay copies.
@@ -73,6 +87,7 @@ export default class PACafeDesktop extends View {
     }
     if (this.overlay) {
       this.targetInput = InputState.new({ placeholder: 'https://pacafe.dnplus.dev' });
+      this.scrolls = { spaces: ScrollHandle.new(), agents: ScrollHandle.new(), codex: ScrollHandle.new() };
       if (!checking()) cx.spawn(cx => this.requestedOpen(cx));
       // The short-lived settings bridge can pair but never advertise or dispatch.
       // A real (tab or existing sidebar) bridge takes over from disk.
@@ -120,6 +135,7 @@ export default class PACafeDesktop extends View {
   close() {
     this.closed = true;
     this.targetInput?.release();
+    for (const scroll of Object.values(this.scrolls ?? {})) scroll.release();
     this.configurationBridge?.stop();
     if (this.ownedBridge && activeBridge === this.ownedBridge) {
       this.ownedBridge.stop();
@@ -191,10 +207,9 @@ export default class PACafeDesktop extends View {
         .when(isOpen, menu => menu.child(v_flex().w_full().gap(5).p(5).rounded(8).border_1().border_color(hex(t.border)).bg(hex(t.surface))
           .child(h_flex().w_full().gap(5).child(bulk('全選', 'select-all', true)).child(bulk('清除', 'clear-all', false)))
           .when(!choices.length, column => column.child(div().px(4).text_color(hex(t.muted)).child(empty)))
-          .child(div().id(`permission-${kind}-options`).max_h(174).overflow_y_scrollbar()
-            .child(v_flex().w_full().gap(2).children(choices.map(({ key, name, machine, folder }) => permissionCheck(
-              `permission-${kind}-${encodeURIComponent(key)}`, name, folder ? `${machine} · ${folder}` : machine, permissionSelected(selection, kind, key), disabled,
-              (enabled, cx) => change(kind, [key], enabled, cx))))))));
+          .child(scrollList(`permission-${kind}-options`, 174, 2, this.scrolls[kind], choices.map(({ key, name, machine, folder }) => permissionCheck(
+            `permission-${kind}-${encodeURIComponent(key)}`, name, folder ? `${machine} · ${folder}` : machine, permissionSelected(selection, kind, key), disabled,
+            (enabled, cx) => change(kind, [key], enabled, cx)))))));
     };
     const count = preview.profiles.length;
     return v_flex().gap(10).w_full()
@@ -489,9 +504,8 @@ export default class PACafeDesktop extends View {
       if (this.modelPicker) {
         const models = this.modelPicker === 'model';
         const options = models ? state.models : row.efforts.map(effort => ({ model: row.model, effort }));
-        section.child(div().id('codex-picker').max_h(145).overflow_y_scrollbar()
-          .child(v_flex().w_full().gap(3).children(options.map((value, i) => button('model-choice-' + i,
-            models ? value.model : value.effort, cx => { if (!state.busy) choose(value); cx.notify(); })))));
+        section.child(scrollList('codex-picker', 145, 3, this.scrolls.codex, options.map((value, i) => button('model-choice-' + i,
+          models ? value.model : value.effort, cx => { if (!state.busy) choose(value); cx.notify(); }))));
       }
     }
     if (state.busy) section.child(div().child('檢查中…'));
