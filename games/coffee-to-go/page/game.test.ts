@@ -25,7 +25,8 @@ function standIn() {
 }
 let scene: ReturnType<typeof standIn>;
 
-const open = () => { game = playTogo(root, { picture: () => scene.picture, seed: () => seed }); };
+const started = vi.fn();
+const open = () => { game = playTogo(root, { started: started.mockClear(), picture: () => scene.picture, seed: () => seed }); };
 /** Lets the stand-in be handed over, which is a promise away. */
 const settle = async () => { await vi.advanceTimersByTimeAsync(0); };
 const frame = () => vi.advanceTimersByTime(40);
@@ -107,7 +108,9 @@ describe('COFFEE TO GO page', () => {
   });
 
   it('starts with the tools of the first day only', () => {
+    expect(started).not.toHaveBeenCalled();
     press(button('Open the window'));
+    expect(started).toHaveBeenCalledTimes(1);
     for (const name of ['Dripper', 'Caramel', 'Chocolate', 'Cold brew']) expect(button(name).hidden, name).toBe(true);
     for (const name of ['Hot cup', 'Iced cup', 'Espresso', 'Syrup', 'Water', 'Milk']) expect(button(name).hidden, name).toBe(false);
   });

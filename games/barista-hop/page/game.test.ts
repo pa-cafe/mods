@@ -13,6 +13,7 @@ vi.mock('./view.ts', () => ({
   loadPoses: async () => {},
 }));
 
+const started = vi.fn();
 const key = (target: EventTarget, code: string) => {
   const event = new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true });
   target.dispatchEvent(event);
@@ -28,7 +29,7 @@ describe('HOP keyboard input', () => {
     root.innerHTML = '<button><span>Leaderboard</span></button><canvas tabindex="0"></canvas><button>Share this run</button>';
     document.body.append(root);
     canvas = root.querySelector('canvas')!;
-    game = playHop(canvas, { seed: () => 1 });
+    game = playHop(canvas, { seed: () => 1, started: started.mockClear() });
   });
   afterEach(() => {
     game.dispose();
@@ -47,10 +48,12 @@ describe('HOP keyboard input', () => {
   });
 
   it('keeps keyboard play when the page or the canvas has focus', () => {
+    expect(started).not.toHaveBeenCalled();
     expect(key(document.body, 'Enter')).toBe(true);
     canvas.focus();
     expect(key(canvas, 'ArrowLeft')).toBe(true);
     expect(key(canvas, 'Space')).toBe(true);
+    expect(started).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(64);
     expect(draw).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'climbing', lean: -1 }));
   });

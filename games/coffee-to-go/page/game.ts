@@ -53,6 +53,7 @@ export type TogoOptions = {
   share?(receipt: Receipt): void | Promise<unknown>;
   /** Who comes and what they ask for is drawn from this. By default, a new number for every game. */
   seed?(): number;
+  started?(): void;
 };
 export type TogoGame = {
   /** Holds the clock still while the page asks something, and lets it go on after. */
@@ -233,7 +234,9 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
 
   function advance() {
     if (shift.stage === 'opening') {
+      const first = shift.day === 1;
       dispatch({ action: 'open' });
+      if (first) options.started?.();
       dismiss();
       ui.cups.get('hot')?.focus({ preventScroll: true });
     } else if (shift.stage === 'closing') {
