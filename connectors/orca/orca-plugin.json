@@ -1,0 +1,101 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "id": "pa-cafe",
+  "name": "PA Cafe",
+  "version": "1.0.0",
+  "description": "Send minimal coding agent status notifications to PA Cafe and accept owner-allowlisted task dispatches into Orca.",
+  "author": {
+    "name": "PA Cafe",
+    "url": "https://pacafe.dnplus.dev"
+  },
+  "repository": "https://github.com/pa-cafe/mods",
+  "homepage": "https://pacafe.dnplus.dev",
+  "license": "MIT",
+  "engines": {
+    "orca": ">=1.4.326"
+  },
+  "main": "lib/worker.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "pa-cafe",
+        "title": "PA Cafe",
+        "icon": "plug",
+        "entry": "panel/panel.html",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "status",
+        "text": "PA Cafe",
+        "icon": "plug",
+        "alignment": "right",
+        "tooltip": "PA Cafe connection and dispatch status",
+        "command": "pacafe.status"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
+    ],
+    "commands": [
+      {
+        "id": "pacafe.status",
+        "title": "PA Cafe: Connection Status"
+      },
+      {
+        "id": "pacafe.connectNotify",
+        "title": "PA Cafe: Connect Status Notifications"
+      },
+      {
+        "id": "pacafe.disconnectNotify",
+        "title": "PA Cafe: Disconnect Status Notifications"
+      },
+      {
+        "id": "pacafe.connectDispatch",
+        "title": "PA Cafe: Pair Remote Dispatch"
+      },
+      {
+        "id": "pacafe.disconnectDispatch",
+        "title": "PA Cafe: Disconnect Remote Dispatch"
+      }
+    ],
+    "settings": [
+      {
+        "key": "cafeUrl",
+        "title": "PA Cafe base URL",
+        "description": "PA Cafe origin for pairing and dispatch.",
+        "type": "string",
+        "default": "https://pacafe.dnplus.dev",
+        "maxLength": 256,
+        "placeholder": "https://pacafe.dnplus.dev"
+      },
+      {
+        "key": "shareReplies",
+        "title": "Share final replies from dispatched tasks",
+        "description": "Off by default. When explicitly enabled, reads final lines from a finished dispatched terminal to send back to PA Cafe.",
+        "type": "boolean",
+        "default": false
+      }
+    ]
+  },
+  "capabilities": [
+    { "kind": "agent:read" },
+    { "kind": "workspace:read" },
+    { "kind": "workspace:write" },
+    { "kind": "workspace:create" },
+    { "kind": "agent:launch" },
+    { "kind": "terminal:send" },
+    { "kind": "terminal:read" },
+    { "kind": "secrets:own" },
+    { "kind": "storage:own" },
+    { "kind": "settings:own" },
+    { "kind": "notifications:show" }
+  ]
+}
