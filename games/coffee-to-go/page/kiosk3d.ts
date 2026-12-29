@@ -2,6 +2,7 @@
 // the hanging sign outside, and the cafe's furniture standing on the counter. The counter is procedural, so a page that
 // brings no furniture still gets a working one. Metres; the counter top is y = 1, the window wall's outer face z = -0.8.
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CREAM, houseFont, PINK } from '../../barista-blast/page/art.ts';
 import type { FurnitureModels } from '../../barista-blast/page/host.ts';
 import { tools, type ToolId } from '../drinks.ts';
@@ -91,6 +92,8 @@ export class Kiosk {
   private readonly extras = new Map<UpgradeId, THREE.Object3D>();
   /** What an upgrade takes the place of: the striped awning goes when the mint one comes, the board when the neon does. */
   private readonly replaced = new Map<UpgradeId, THREE.Object3D>(); private bought: readonly UpgradeId[] = [];
+  private readonly brewing = new THREE.Group();
+  private readonly level: THREE.Mesh;
   private readonly bulbs: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>[] = [];
   /** The beans in the big jar on the left, and the milk cartons on the right: they show how much is left. */
   private readonly beans: THREE.Mesh; private readonly cartons: THREE.Object3D[] = [];
@@ -205,7 +208,43 @@ export class Kiosk {
       bulb.position.set(x, sag(x) - 0.03, WALL + 0.24); bulb.userData.tone = tones[at % tones.length]; this.bulbs.push(bulb); lights.add(bulb);
       if (at < 20) { const from = new THREE.Vector3(x, sag(x), WALL + 0.24), to = new THREE.Vector3(x + 0.1, sag(x + 0.1), WALL + 0.24), seg = part(new THREE.CylinderGeometry(0.002, 0.002, from.distanceTo(to), 4), wire, (x + x + 0.1) / 2, (from.y + to.y) / 2, WALL + 0.24); seg.rotation.z = Math.atan2(to.y - from.y, 0.1) - Math.PI / 2; seg.castShadow = false; lights.add(seg); }
     }
-    for (const [id, extra] of [['awning', awning], ['guide', guide], ['neon', lit], ['lights', lights]] as const) { extra.visible = false; this.extras.set(id, extra); group.add(extra); }
+    const gold = material('#F3AE3C', { metalness: 0.25, roughness: 0.3 });
+    const lamp = own(new THREE.MeshBasicMaterial({ color: '#B5FFD7', toneMapped: false }));
+    const machine = (x: number, tone: string) => {
+      const unit = new THREE.Group(), enamel = material(tone, { roughness: 0.28 });
+      unit.position.set(x, COUNTER + 0.006, -0.125); unit.rotation.y = -x * 1.3;
+      unit.add(
+        part(new RoundedBoxGeometry(0.163, 0.027, 0.166, 2, 0.01), dark, 0, 0.014, 0),
+        part(new RoundedBoxGeometry(0.157, 0.224, 0.063, 2, 0.014), enamel, 0, 0.128, -0.05),
+        part(new RoundedBoxGeometry(0.165, 0.078, 0.164, 2, 0.014), enamel, 0, 0.22, 0),
+        part(new THREE.CylinderGeometry(0.04, 0.034, 0.022, 20), chrome, 0, 0.172, 0.03),
+        part(new THREE.CylinderGeometry(0.009, 0.008, 0.014, 12), dark, 0, 0.155, 0.03),
+        part(new THREE.CylinderGeometry(0.052, 0.052, 0.006, 20), chrome, 0, 0.03, 0.023),
+        part(new THREE.CylinderGeometry(0.023, 0.023, 0.01, 24).rotateX(Math.PI / 2), gold, -0.04, 0.22, 0.084),
+        part(new THREE.CircleGeometry(0.018, 24), mint[1], -0.04, 0.22, 0.09),
+        part(new THREE.BoxGeometry(0.003, 0.017, 0.002).rotateZ(-0.65), dark, -0.036, 0.225, 0.091),
+        part(new RoundedBoxGeometry(0.06, 0.026, 0.01, 1, 0.004), dark, 0.031, 0.22, 0.083),
+      );
+      for (const dx of [-0.015, 0.015]) unit.add(part(new THREE.CircleGeometry(0.007, 12), lamp, 0.031 + dx, 0.22, 0.089));
+      return unit;
+    };
+    const brewer = machine(-0.215, '#36B5A1'), twin = machine(0.215, '#FF8795');
+    this.level = part(new THREE.CylinderGeometry(0.032, 0.025, 0.081, 20).translate(0, 0.0405, 0), material('#A8693B'), 0, 0.035, 0.03);
+    this.brewing.add(this.level,
+      part(new THREE.CylinderGeometry(0.035, 0.026, 0.09, 20, 1, true), clear, 0, 0.078, 0.03),
+      part(new THREE.CylinderGeometry(0.036, 0.036, 0.005, 20, 1, true), mint[1], 0, 0.123, 0.03),
+      part(new THREE.CylinderGeometry(0.003, 0.003, 0.11, 8), material('#693D28'), 0, 0.093, 0.03));
+    this.brewing.visible = false; twin.add(this.brewing);
+    const cashier = new THREE.Group();
+    cashier.position.set(0.26, COUNTER + 0.006, -0.49); cashier.rotation.y = -0.22;
+    cashier.add(
+      part(new RoundedBoxGeometry(0.21, 0.07, 0.14, 2, 0.012), gold, 0, 0.035, 0),
+      part(new THREE.CylinderGeometry(0.018, 0.023, 0.23, 12), chrome, 0, 0.18, 0),
+      part(new RoundedBoxGeometry(0.215, 0.109, 0.045, 2, 0.012), gold, 0, 0.33, 0),
+      part(new RoundedBoxGeometry(0.19, 0.084, 0.012, 2, 0.006), dark, 0, 0.33, 0.023),
+    );
+    for (const x of [-0.045, 0, 0.045]) cashier.add(part(new RoundedBoxGeometry(0.031, 0.056, 0.005, 1, 0.002), lamp, x, 0.33, 0.031), part(new THREE.BoxGeometry(0.015, 0.04, 0.003), dark, x, 0.33, 0.035));
+    for (const [id, extra] of [['awning', awning], ['guide', guide], ['neon', lit], ['lights', lights], ['brewer', brewer], ['cashier', cashier], ['twin', twin]] as const) { extra.visible = false; this.extras.set(id, extra); group.add(extra); }
 
     // Behind the barista: a floor, two side walls and a back wall with a door, the bean corner on the left and the milk corner on the right.
     const floor = new THREE.Mesh(own(new THREE.PlaneGeometry(ROOM.side * 2, ROOM.back - WALL)), material('#8C6A52', { roughness: 0.95 }));
@@ -290,6 +329,7 @@ export class Kiosk {
       const old = this.replaced.get(id);
       if (old) old.visible = !on;
     }
+    this.carrier.position.z = owned.includes('twin') ? 0.07 : -0.13;
     this.bought = [...owned];
   }
 
@@ -300,7 +340,9 @@ export class Kiosk {
   }
 
   /** How many cups wait in the carrier. */
-  shelf(carried: number) {
+  shelf(carried: number, progress: number | null) {
+    this.brewing.visible = progress !== null;
+    this.level.scale.y = Math.max(0.001, progress ?? 0);
     if (carried > 0 && !this.carrier.visible) this.pop(this.carrier);
     this.carrier.visible = carried > 0;
     this.carried.forEach((cup, slot) => { if (slot < carried && !cup.visible) this.pop(cup); cup.visible = slot < carried; });
