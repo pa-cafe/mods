@@ -19,6 +19,9 @@ const icons: Record<string, string> = {
   lid: `<path d='M5.5 14.5c0-5 2.8-8 6.5-8s6.5 3 6.5 8z' fill='#fff'/><path d='M3 14.5h18v3.5H3z' fill='#fff'/><path d='M10.5 9.5h3'/>`,
   toss: `<path d='M6 8.5h12l-1 13H7z' fill='#E7E2D6'/><path d='M4 8.5h16M9.5 8.5V5h5v3.5M10 12v6M14 12v6'/>`,
   // What the shop sells.
+  brewer: `<rect x='3' y='2.5' width='18' height='7' rx='2' fill='#6BFFD8'/><path d='M5 10v10h14V10M3 21h18M9 9.5v2h6v-2'/><circle cx='7' cy='6' r='1.2' fill='#FFC83D'/><path d='M13 6h5M12 12v2'/><path d='M8.5 14.5h7l-.8 5H9.3z' fill='#fff'/>`,
+  cashier: `<rect x='8' y='2' width='12' height='7' rx='1.5' fill='#6BFFD8'/><path d='M12 9v2M11 5.5h5.5'/><path d='M5 11h13l3 6v4H3v-4z' fill='#FFC83D'/><path d='M4 17h16M10 19h4M8 14h1M12 14h1M16 14h1'/>`,
+  twin: `<path d='M2 9h9l-1 12H3z' fill='#6BFFD8'/><path d='M13 9h9l-1 12h-7z' fill='#FF8FA3'/><path d='M2 12h9M13 12h9M6 6c-1.5-1 1.5-2 0-3.5M17 6c-1.5-1 1.5-2 0-3.5'/>`,
   awning: `<path d='M2.5 6.5h19l-1.5 5h-16z' fill='#FF8FA3'/><path d='M7.5 6.5l-1 5M12 6.5v5M16.5 6.5l1 5'/><path d='M5 11.5v9M19 11.5v9'/>`,
   guide: `<path d='M6 4.5h12L16.5 21.5h-9z' fill='#DDF3FF'/><path d='M7 9h3M7.4 12.5h3M7.8 16h3'/><path d='M6.8 10.5h10.4l-.6 4.5H7.4z' fill='#FF5C8A' stroke='none' opacity='.45'/>`,
   neon: `<rect x='2.5' y='6' width='19' height='12' rx='3' fill='#3B2418'/><path d='M7 15V9l4 6V9M14 9h3.5M14 12h3M14 15h3.5M14 9v6' stroke='#6BFFD8'/>`,
@@ -111,6 +114,7 @@ html[data-motion=off] .ctg-fly { display:none; }
 /* The residents behind the counter, under the takings: what each keeps, how much is left, and a nap to wake. */
 .ctg-crew { position:absolute; right:8px; top:52px; max-width:40%; z-index:3; display:flex; flex-direction:column; align-items:flex-end; gap:4px; pointer-events:none; }
 .ctg-crew-chip { pointer-events:auto; max-width:100%; display:inline-flex; align-items:center; gap:4px; min-height:26px; padding:0 7px; border:2px solid var(--ink); border-radius:999px; background:rgba(255,248,231,.88); font-size:12px; font-weight:800; }
+.ctg-work { max-width:100%; padding:4px 8px; border:2px solid var(--ink); border-radius:10px; background:linear-gradient(90deg,#B6F6DF var(--progress),var(--cream) 0); font-size:12px; font-weight:800; overflow-wrap:anywhere; }
 .ctg-crew-chip:disabled { cursor:default; opacity:1; }
 .ctg-crew-chip i { font-style:normal; }
 .ctg-crew-bar { flex:none; width:34px; height:8px; border:1.5px solid var(--ink); border-radius:99px; background:linear-gradient(90deg, #2FA36B calc(var(--ratio,1) * 100%), #fff 0); }
@@ -162,6 +166,7 @@ html[data-motion=off] .ctg-fly { display:none; }
 ${iconRules}
 .ctg-btn[hidden], .ctg-coin[hidden], .ctg-take[hidden] { display:none; }
 .ctg-btn:active:not(:disabled), .ctg-pour.on, .ctg-coin:active:not(:disabled) { transform:translateY(2px); box-shadow:0 1px 0 var(--ink); }
+.ctg-btn:is(.ctg-auto, .ctg-delegate) { background:var(--mint); }
 .ctg-btn[aria-pressed="true"] { background:var(--mint); }
 .ctg-btn:disabled { opacity:.4; cursor:default; box-shadow:0 3px 0 rgba(38,63,53,.5); }
 .ctg-cup-hot { background:#FFE9D6; }
@@ -254,12 +259,43 @@ ${iconRules}
 .ctg-card-rows dd { margin:0; text-align:end; font-weight:900; font-variant-numeric:tabular-nums; }
 .ctg-card-note { margin:0; font-size:14px; font-weight:700; }
 /* The shop on the closing card. */
+.ctg-card:has(.ctg-growth) { width:min(408px,100%); }
+.ctg-card:has(.ctg-shop) :is(.ctg-card-glyph, .ctg-card-bar) { display:none; }
+.ctg-card:has(.ctg-shop) { padding-block:12px; }
+.ctg-card:has(.ctg-shop) h2 { font-size:21px; }
+.ctg-tips { padding:0 12px; border-radius:12px; background:#F0E5D2; text-align:start; }
+.ctg-tips summary { cursor:pointer; font-weight:800; padding:12px 0; }
+.ctg-tips p { margin:0 0 10px; line-height:1.4; }
+.ctg-card:has(.ctg-shop) .ctg-card-info { gap:6px; }
+.ctg-growth { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px 12px; padding:7px; background:#E3F3DF; border-radius:12px; }
+.ctg-growth b { font-size:15px; }
+.ctg-growth p { flex-basis:100%; margin:0; font-size:13px; }
+.ctg-track { display:flex; gap:8px; align-items:center; }
+.ctg-track i { position:relative; width:29px; height:29px; background-color:#fff; background-size:20px; border:2px solid var(--ink); border-radius:50%; }
+.ctg-track i:not(.built) { opacity:.43; filter:grayscale(1); }
+.ctg-track i.current { background-color:var(--gold); box-shadow:0 2px 0 var(--ink); }
+.ctg-track i + i::before { content:''; position:absolute; right:calc(100% + 2px); top:calc(50% - 1px); width:8px; height:2px; background:var(--ink); }
 .ctg-shop { display:grid; gap:6px; padding:8px; border:2.5px solid var(--ink); border-radius:12px; background:#FFF3C9; text-align:left; }
 .ctg-shop-head { display:flex; justify-content:space-between; gap:8px; font-size:13px; }
 .ctg-shop ul { display:grid; gap:5px; margin:0; padding:0; list-style:none; }
 .ctg-shop-item { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:8px; }
 .ctg-shop-item div { display:grid; font-size:12px; line-height:1.2; }
 .ctg-shop-item b { font-size:14px; }
+.ctg-shop-item.featured { padding:8px; border:2px solid var(--ink); border-radius:10px; background:#fffdf6; }
+.ctg-shop-item.featured div { gap:3px; }
+.ctg-shop-item.featured small { color:var(--bean); font-size:11px; font-weight:800; }
+.ctg-shop-item.featured b { font-size:16px; }
+.ctg-shop-item.featured .ctg-icon { width:30px; height:30px; }
+.ctg-shop-item .ctg-price { text-align:center; gap:5px; font-size:14px; }
+.ctg-price .ctg-buy { font-weight:900; min-height:42px; }
+.ctg-price strong { font-size:11px; color:#B82555; }
+@container counter-overlay (max-width:330px) {
+  .ctg-shop-item { gap:5px; }
+  .ctg-shop-item.featured { grid-template-columns:minmax(0,1fr) auto; }
+  .ctg-shop-item.featured .ctg-icon { display:none; }
+  .ctg-growth { gap:4px 8px; }
+  .ctg-track i { width:24px; height:24px; background-size:17px; }
+}
 .ctg-shop-item.owned { opacity:.7; }
 .ctg-buy { min-width:74px; min-height:40px; padding:0 8px; border:2.5px solid var(--ink); border-radius:10px; background:var(--mint); font-weight:900; box-shadow:0 3px 0 var(--ink); }
 .ctg-buy:disabled { background:#E7E2D6; box-shadow:none; cursor:default; }

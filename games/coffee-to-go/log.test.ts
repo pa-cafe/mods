@@ -5,7 +5,7 @@ import { liquidIds, syrupIds } from './drinks.ts';
 import { decodeMoves, encodeMoves, replayTogo, tape, TOGO_LOG_MAX } from './log.ts';
 import { startTogo, stepTogo, TOGO_VERSION, togoTuning as T, type Move } from './rules.ts';
 import { season } from './season.ts';
-import { upgradeIds } from './upgrades.ts';
+import { upgradeIds } from './shop.ts';
 
 const every: Move[] = [
   { action: 'open' }, { action: 'cup', temp: 'hot' }, { action: 'cup', temp: 'iced' }, { action: 'dripper' }, { action: 'shot' },
@@ -13,7 +13,7 @@ const every: Move[] = [
   ...syrupIds.map((syrup): Move => ({ action: 'pump', syrup })), { action: 'art', quality: 0 }, { action: 'art', quality: 2 },
   { action: 'lid' }, { action: 'toss' }, { action: 'hand' },
   ...T.coins.map((value): Move => ({ action: 'coin', value })), { action: 'change' }, { action: 'clear' }, { action: 'take' },
-  { action: 'tick', steps: 600 }, ...upgradeIds.map((upgrade): Move => ({ action: 'buy', upgrade })), { action: 'next' }, { action: 'bonk' }, { action: 'nudge', who: 0 }, { action: 'nudge', who: 1 },
+  { action: 'tick', steps: 600 }, ...upgradeIds.map((upgrade): Move => ({ action: 'buy', upgrade })), { action: 'next' }, { action: 'brew' }, { action: 'delegate' }, { action: 'bonk' }, { action: 'nudge', who: 0 }, { action: 'nudge', who: 1 },
 ];
 
 describe('the log of a game', () => {
@@ -23,7 +23,7 @@ describe('the log of a game', () => {
   });
 
   it('turns away anything it did not write', () => {
-    for (const code of ['q', 'o1', 't', 'w', 'c2', 'p9', 'u4', 'a3', 'T1', 't12345', 'o ', '0', 'c0-1']) expect(decodeMoves(code), code).toBeNull();
+    for (const code of ['q', 'o1', 't', 'w', 'c2', 'p9', 'u7', 'f1', 'j1', 'a3', 'T1', 't12345', 'o ', '0', 'c0-1']) expect(decodeMoves(code), code).toBeNull();
     expect(decodeMoves('n'.repeat(TOGO_LOG_MAX + 1))).toBeNull();
   });
 
