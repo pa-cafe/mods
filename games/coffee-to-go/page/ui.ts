@@ -4,7 +4,7 @@
 import type { Locale } from '../../../locales.ts';
 import { drinkOf, liquidIds, liquids, syrupIds, syrups, tools, type DrinkId, type LiquidId, type Order, type SyrupId } from '../drinks.ts';
 import { billOf, fillOf, hasTool, madeAs, menuOf, owed, spilled, togoTuning as T, type Cup, type Paying, type Stars } from '../rules.ts';
-import type { UpgradeId } from '../upgrades.ts';
+import type { UpgradeId } from '../shop.ts';
 import { dayAt, type Weather } from '../days.ts';
 import type { Mark, Temp } from '../types.ts';
 import { t, type TextKey } from './i18n.ts';

@@ -3,12 +3,12 @@
 // reads a score the page worked out. Each move is one letter and at most one number; ticks in a row are one tick.
 import { syrupIds, type LiquidId } from './drinks.ts';
 import { lull, startTogo, stepTogo, togoTuning as T, type Move, type Shift } from './rules.ts';
-import { upgradeIds } from './upgrades.ts';
+import { upgradeIds } from './shop.ts';
 
 const temps = ['hot', 'iced'] as const;
 /** Each liquid has a letter of its own, as a pour carries the amount as its number. */
 const pours: Readonly<Record<LiquidId, string>> = { water: 'w', milk: 'm', brew: 'b' };
-const bare = { open: 'o', dripper: 'd', shot: 's', rest: 'r', lid: 'l', toss: 'x', hand: 'h', change: 'e', clear: 'z', take: 'y', next: 'n', bonk: 'v' } as const;
+const bare = { open: 'o', dripper: 'd', shot: 's', rest: 'r', lid: 'l', toss: 'x', hand: 'h', change: 'e', clear: 'z', take: 'y', next: 'n', bonk: 'v', brew: 'f', delegate: 'j' } as const;
 const counted = { art: 'a', coin: 'k', tick: 't', nudge: 'g' } as const;
 
 /** The longest log the cafe takes, in characters: inside what a hand-in may weigh. A day of good play writes about a thousand. */

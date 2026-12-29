@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { CREAM, houseFont, PINK } from '../../barista-blast/page/art.ts';
 import type { FurnitureModels } from '../../barista-blast/page/host.ts';
 import { tools, type ToolId } from '../drinks.ts';
-import type { UpgradeId } from '../upgrades.ts';
+import type { UpgradeId } from '../shop.ts';
 
 export const COUNTER = 1;
 export const WALL = -0.8;

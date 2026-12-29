@@ -4,7 +4,7 @@
 import type { Weather } from '../days.ts';
 import type { LiquidId } from '../drinks.ts';
 import type { Cup } from '../rules.ts';
-import type { UpgradeId } from '../upgrades.ts';
+import type { UpgradeId } from '../shop.ts';
 import type { View } from './look.ts';
 import type { CrewLook, Look } from './sprites.ts';
 

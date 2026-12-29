@@ -9,7 +9,7 @@ import { createAssetLoader, type AssetLoader, type AssetStatus } from '../../kit
 import type { Weather } from '../days.ts';
 import type { LiquidId } from '../drinks.ts';
 import { spilled, type Cup } from '../rules.ts';
-import type { UpgradeId } from '../upgrades.ts';
+import type { UpgradeId } from '../shop.ts';
 import { Avenue, halo } from './avenue3d.ts';
 import { Crowd } from './crowd3d.ts';
 import { CupModel } from './cup3d.ts';

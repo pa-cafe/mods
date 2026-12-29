@@ -3,8 +3,8 @@
 // for. It never plays a page; it only says which moves to make, in the order a person might.
 import { drinkOf, type Order } from './drinks.ts';
 import { tape } from './log.ts';
-import { owed, startTogo, stepTogo, togoTuning as T, wanting, type Move, type Shift } from './rules.ts';
-import { upgradeIds, upgrades } from './upgrades.ts';
+import { continues, machineJob, ordersAtBench, owed, purseOf, startTogo, stepTogo, togoTuning as T, type Move, type Shift } from './rules.ts';
+import { canBuy, nextExpansion, upgradeIds } from './shop.ts';
 
 /** A pour the way a hand pours it: a few at a time, with the clock running now and then. */
 const poured = (liquid: Move & { action: 'pour' }): Move[] => {
@@ -32,7 +32,8 @@ export function season(seed: number, days: number, step: (move: Move) => Shift):
   for (let guard = 0; guard < 200_000 && shift.stage !== 'done'; guard++) {
     if (shift.stage === 'opening') { go({ action: 'open' }); continue; }
     if (shift.stage === 'closing') {
-      const affordable = upgradeIds.find(id => !shift.book.owned.includes(id) && shift.book.till - shift.book.spent >= upgrades[id].price);
+      const { book } = shift, next = nextExpansion(book.owned);
+      const affordable = continues(shift) && (next ? [next] : upgradeIds).find(id => canBuy(book.owned, purseOf(book), id));
       go(affordable ? { action: 'buy', upgrade: affordable } : { action: 'next' });
       continue;
     }
@@ -51,11 +52,22 @@ export function season(seed: number, days: number, step: (move: Move) => Shift):
     if (!front || front.waited < 0) { go({ action: 'tick', steps: 1 }); continue; }
     // A pest gets the hammer straight away, and waits from the start again.
     if (live.plan[front.index].pest && !front.bonked) { go({ action: 'bonk' }); continue; }
-    const order = wanting(live.plan[front.index], live.trays[front.index] ?? [])[0];
+    const job = machineJob(live);
+    if (job?.action === 'delegate' && !job.blocked) { go({ action: 'delegate' }); continue; }
+    const order = ordersAtBench(live)[0];
     // With too little left on the bench for the cup, the barista waits for the resident who fetches it.
-    const recipe = drinkOf(order.drink), milk = recipe.liquid === 'milk' ? T.line + 6 : 0;
+    const recipe = drinkOf(order.drink), milk = recipe.liquid === 'milk' ? T.line - order.shots * T.shot + 4 : 0;
     if (live.stock.beans < order.shots || live.stock.milk < milk) { go({ action: 'tick', steps: 1 }); continue; }
-    for (const move of making(order, ++cups % 5 === 0 ? 4 : 0)) go(move);
+    if (live.book.owned.includes('brewer') && !recipe.dripper) {
+      go({ action: 'cup', temp: order.temp });
+      go({ action: 'brew' });
+      for (let pump = 0; pump < order.pumps; pump++) go({ action: 'pump', syrup: recipe.syrup });
+      if (recipe.art && order.temp === 'hot') go({ action: 'art', quality: 2 });
+      go({ action: 'lid' });
+    } else {
+      for (const move of making(order, ++cups % 5 === 0 ? 4 : 0)) go(move);
+    }
+    if (shift.stage === 'serving' && shift.secondBar) go({ action: 'tick', steps: shift.secondBar.left });
     go({ action: 'hand' });
     go({ action: 'tick', steps: 3 });
   }

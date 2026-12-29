@@ -10,7 +10,7 @@ import { tools, type LiquidId, type ToolId } from '../drinks.ts';
 import { guests } from '../guests.ts';
 import { tape } from '../log.ts';
 import { bandOf, billOf, closesAt, feverOf, judge, lull, matchOf, owed, patienceOf, purseOf, servedOn, spilled, startTogo, stepTogo, TOGO_VERSION, togoTuning as T, wanting, type Art, type Cup, type Move, type Paying, type Shift } from '../rules.ts';
-import { upgradeIds, upgrades, type UpgradeId } from '../upgrades.ts';
+import { upgradeIds, upgrades, type UpgradeId } from '../shop.ts';
 import { togoHost } from './host.ts';
 import { t, type TextKey } from './i18n.ts';
 import { cupLook, type CupLook, type View } from './look.ts';
