@@ -7,9 +7,9 @@ export type Expansion = typeof expansionIds[number];
 const expansions = {
   brewer: {
     price: 200,
-    name: { en: 'Auto brewer', 'zh-TW': '定量咖啡機', 'zh-CN': '定量咖啡机', ja: '自動抽出機', ko: '자동 추출기' },
-    does: { en: 'Tap once for shots and a filled cup. Finish by hand. Excludes pour-overs.', 'zh-TW': '一鍵萃取、注到刻度。調味和手沖留給你。', 'zh-CN': '一键萃取、注到刻度。调味和手冲留给你。', ja: 'ワンタップで抽出して目盛りまで注ぐ。味付けとハンドドリップはおまかせ。', ko: '한 번에 추출해 눈금까지 채워요. 시럽과 핸드드립은 직접 해요.' },
-    stage: { en: 'Brew bar', 'zh-TW': '定量吧台', 'zh-CN': '定量吧台', ja: '抽出バー', ko: '자동 추출 바' },
+    name: { en: 'Auto brewer', 'zh-TW': '自動咖啡機', 'zh-CN': '自动咖啡机', ja: '自動抽出機', ko: '자동 추출기' },
+    does: { en: 'Pick the right empty cup, then tap Auto brew to fill it to the line. Add syrup, put the lid on and serve. No pour-overs.', 'zh-TW': '先選對冷熱杯，空杯時按「一鍵沖煮」就會加到刻度。你負責加糖、上蓋和交杯。手沖不適用。', 'zh-CN': '先选对冷热杯，空杯时按“一键冲煮”就会加到刻度。你负责加糖、盖上杯盖和递杯。手冲不适用。', ja: '注文に合う空のカップを選んで「自動抽出」で目盛りまで。シロップ、フタ、お渡しは自分で。ハンドドリップは対象外。', ko: '주문에 맞는 빈 컵을 고르고 자동 추출을 누르면 눈금까지 채워요. 시럽과 뚜껑, 전달은 직접 해요. 핸드드립 제외.' },
+    stage: { en: 'Brew bar', 'zh-TW': '自動沖煮吧台', 'zh-CN': '自动冲煮吧台', ja: '抽出バー', ko: '자동 추출 바' },
   },
   cashier: {
     price: 420,

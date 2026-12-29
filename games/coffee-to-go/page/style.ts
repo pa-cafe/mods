@@ -67,7 +67,7 @@ const css = `
 @keyframes ctg-fly { 0% { transform:translate(-50%,-50%) scale(.4); opacity:0; } 15% { transform:translate(-50%,-90%) scale(1.15); opacity:1; } 100% { transform:translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(.55); opacity:.9; } }
 html[data-motion=off] .ctg-fly { display:none; }
 /* The banner of the rush hour, across the window for a moment. */
-.ctg-banner { position:absolute; left:50%; top:38%; z-index:4; padding:6px 18px; border:3px solid var(--ink); border-radius:14px; background:var(--gold); font-size:22px; font-weight:900; white-space:nowrap; pointer-events:none; transform:translate(-50%,-50%) rotate(-3deg); animation:ctg-banner 1.8s ease-out both; }
+.ctg-banner { position:absolute; left:50%; top:38%; z-index:4; width:max-content; max-width:88%; padding:6px 12px; border:3px solid var(--ink); border-radius:14px; background:var(--gold); font-size:clamp(15px,3vw,22px); font-weight:900; text-align:center; pointer-events:none; transform:translate(-50%,-50%) rotate(-3deg); animation:ctg-banner 1.8s ease-out both; }
 .ctg-banner[hidden] { display:none; }
 @keyframes ctg-banner { 0% { transform:translate(-50%,-50%) rotate(-3deg) scale(.3); opacity:0; } 15% { transform:translate(-50%,-50%) rotate(-3deg) scale(1.12); opacity:1; } 25%, 80% { transform:translate(-50%,-50%) rotate(-3deg) scale(1); opacity:1; } 100% { transform:translate(-50%,-50%) rotate(-3deg) scale(1); opacity:0; } }
 .ctg-clock { font-variant-numeric:tabular-nums; background:linear-gradient(90deg, #CDEFE0 calc(var(--ratio,0) * 100%), var(--cream) 0); }
@@ -113,21 +113,21 @@ html[data-motion=off] .ctg-fly { display:none; }
 .ctg-verdict[hidden], .ctg-quiet[hidden], .ctg-more[hidden] { display:none; }
 /* The residents behind the counter, under the takings: what each keeps, how much is left, and a nap to wake. */
 .ctg-crew { position:absolute; right:8px; top:52px; max-width:40%; z-index:3; display:flex; flex-direction:column; align-items:flex-end; gap:4px; pointer-events:none; }
-.ctg-crew-chip { pointer-events:auto; max-width:100%; display:inline-flex; align-items:center; gap:4px; min-height:26px; padding:0 7px; border:2px solid var(--ink); border-radius:999px; background:rgba(255,248,231,.88); font-size:12px; font-weight:800; }
+.ctg-crew-chip { pointer-events:auto; max-width:100%; display:inline-flex; align-items:center; gap:4px; min-height:40px; padding:0 7px; border:2px solid var(--ink); border-radius:999px; background:rgba(255,248,231,.88); font-size:12px; font-weight:800; }
 .ctg-work { max-width:100%; padding:4px 8px; border:2px solid var(--ink); border-radius:10px; background:linear-gradient(90deg,#B6F6DF var(--progress),var(--cream) 0); font-size:12px; font-weight:800; overflow-wrap:anywhere; }
 .ctg-crew-chip:disabled { cursor:default; opacity:1; }
 .ctg-crew-chip i { font-style:normal; }
 .ctg-crew-bar { flex:none; width:34px; height:8px; border:1.5px solid var(--ink); border-radius:99px; background:linear-gradient(90deg, #2FA36B calc(var(--ratio,1) * 100%), #fff 0); }
 .ctg-crew-chip[data-empty] .ctg-crew-bar { background:#fff; }
 .ctg-crew-chip[data-empty] { background:#FFE1D6; }
-.ctg-crew-chip[data-doing="napping"] { min-height:40px; background:var(--gold); box-shadow:0 2px 0 var(--ink); animation:ctg-nap 1.2s ease-in-out infinite; }
-.ctg-crew-chip[data-doing="napping"]:active { transform:translateY(2px); box-shadow:none; }
-@keyframes ctg-nap { 50% { transform:rotate(-3deg) scale(1.05); } }
+.ctg-crew-chip[data-doing="napping"] { background:var(--gold); box-shadow:0 2px 0 var(--ink); animation:ctg-nap 1.2s ease-in-out infinite; }
+.ctg-crew-chip[data-cue] { outline:3px solid var(--red); outline-offset:1px; }
+.ctg-crew-chip[data-doing="napping"]:active { box-shadow:none; }
+@keyframes ctg-nap { 50% { box-shadow:0 2px 0 var(--ink), 0 0 0 3px #fff; } }
 /* Turning round: an arrow on either side of the window. */
 .ctg-turn { position:absolute; top:clamp(106px, 46%, calc(100% - var(--dock, 0px) - 56px)); z-index:3; min-width:44px; min-height:40px; padding:0 8px; border:2.5px solid var(--ink); border-radius:999px; background:rgba(255,248,231,.9); font-size:14px; font-weight:900; box-shadow:0 2px 0 var(--ink); }
 .ctg-turn:active { transform:translateY(2px); box-shadow:none; }
-.ctg-turn-left { left:8px; } .ctg-turn-right { right:8px; }
-.ctg-window:has(.ctg-meter:not([hidden])) .ctg-turn-right { right:46px; }
+.ctg-turn-left { left:8px; } .ctg-turn-right { right:46px; }
 .ctg-window:has(.ctg-notice:not([hidden])) .ctg-quiet { display:none; }
 .ctg-turn[hidden] { display:none; }
 .ctg[data-view="left"] .ctg-turn-right, .ctg[data-view="right"] .ctg-turn-left { background:var(--gold); }
@@ -154,18 +154,15 @@ html[data-motion=off] .ctg-fly { display:none; }
 .ctg-says { white-space:pre-line; }
 @keyframes ctg-pop { from { opacity:0; transform:translateY(-6px) scale(.96); } to { opacity:1; transform:none; } }
 
-.ctg-bench { padding:6px; border:3px solid var(--ink); border-radius:18px; background:var(--cream); }
 .ctg-make, .ctg-till { display:grid; gap:5px; }
 .ctg[data-paying] .ctg-make, .ctg:not([data-paying]) .ctg-till { display:none; }
-.ctg-row { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:4px; }
+.ctg-row { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:7px; }
 .ctg-btn { position:relative; display:inline-flex; flex-direction:row; align-items:center; justify-content:center; gap:5px; min-height:42px; padding:3px 6px; border:2.5px solid var(--ink); border-radius:12px; background:#fff; font-size:13px; font-weight:800; line-height:1.1; text-align:center; box-shadow:0 3px 0 var(--ink); }
-/* A row of four or more: on a phone it folds into two of two, so each word still has room beside its picture. */
-@media (max-width:420px) { .ctg-row:has(> .ctg-btn:not([hidden]) ~ .ctg-btn:not([hidden]) ~ .ctg-btn:not([hidden]) ~ .ctg-btn:not([hidden])) { grid-auto-flow:row; grid-template-columns:repeat(2,minmax(0,1fr)); } }
-.ctg-btn > span { min-width:0; overflow-wrap:break-word; }
+.ctg-btn > span { min-width:0; max-width:100%; overflow-wrap:anywhere; }
 .ctg-icon { flex:none; width:22px; height:22px; background:center / contain no-repeat; }
 ${iconRules}
 .ctg-btn[hidden], .ctg-coin[hidden], .ctg-take[hidden] { display:none; }
-.ctg-btn:active:not(:disabled), .ctg-pour.on, .ctg-coin:active:not(:disabled) { transform:translateY(2px); box-shadow:0 1px 0 var(--ink); }
+.ctg-btn:active:not(:disabled), .ctg-pour.on, .ctg-coin:active:not(:disabled) { box-shadow:0 1px 0 var(--ink); }
 .ctg-btn:is(.ctg-auto, .ctg-delegate) { background:var(--mint); }
 .ctg-btn[aria-pressed="true"] { background:var(--mint); }
 .ctg-btn:disabled { opacity:.4; cursor:default; box-shadow:0 3px 0 rgba(38,63,53,.5); }
@@ -185,7 +182,7 @@ ${iconRules}
 .ctg-count { position:absolute; top:-8px; right:-5px; z-index:1; display:grid; place-items:center; min-width:24px; height:22px; padding:0 5px; border:2px solid var(--cream); border-radius:999px; background:var(--ink); color:#fff; font-size:12px; font-weight:900; animation:ctg-bump .22s ease-out; }
 .ctg-count[hidden] { display:none; }
 .ctg-hand { min-height:48px; border:3px solid var(--ink); border-radius:14px; background:#FF8FB0; color:var(--ink); font-size:18px; font-weight:900; box-shadow:0 4px 0 var(--ink); }
-.ctg-hand:active:not(:disabled) { transform:translateY(3px); box-shadow:0 1px 0 var(--ink); }
+.ctg-hand:active:not(:disabled) { box-shadow:0 1px 0 var(--ink); }
 .ctg-hand:disabled { opacity:.45; cursor:default; }
 /* Assist: the button to press next wears a ring that breathes; a cup to throw away, a red one. A ring of shadow, not an
    outline: a carrying page may take outlines off focused buttons, as the cafe does for a pointer. */
@@ -356,11 +353,8 @@ ${iconRules}
 .ctg-empty { margin:0; font-size:13px; color:var(--bean); font-weight:700; }
 
 @media (max-width:520px) {
-  /* On a phone nothing is said over the picture, so the guest and the cup are never covered: assist lights the next button instead, and the guest's bubble says the order. */
-  .ctg-foot { display:none; }
   .ctg-verdict { left:6px; right:6px; bottom:6px; }
   .ctg-day-word { display:none; }
-  .ctg-crew-chip span { display:none; }
   .ctg-turn { padding:0 6px; font-size:12px; }
   .ctg-hud { gap:5px; }
 }
@@ -371,19 +365,16 @@ ${iconRules}
   .ctg-hud-left:not(:has(.ctg-streak:not([hidden]), .ctg-fever:not([hidden]))) .ctg-goal { grid-area:1 / 2 / 3; min-height:28px; }
 }
 
-/* The HUD: the picture takes the whole game and the bench floats over its bottom edge, showing only what can be pressed
-   now. A group with nothing to press is gone, and the big hand-over button comes up only once the cup can go out.
-   The page keeps --dock at the dock's height, so what is said over the picture sits just above it. */
 .ctg { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); }
+.ctg:not([data-paying]) { container:counter / size; }
 .ctg-window { grid-area:1 / 1; }
-.ctg-bench { grid-area:1 / 1; align-self:end; z-index:4; margin:0 6px 6px; padding:0; border:0; background:none; pointer-events:none; }
-.ctg-make { display:flex; flex-wrap:wrap; justify-content:center; align-items:flex-end; gap:6px; }
-.ctg-make .ctg-row { pointer-events:auto; display:flex; flex-wrap:wrap; justify-content:center; gap:5px; max-width:100%; padding:5px; border:2.5px solid var(--ink); border-radius:16px; background:rgba(255,248,231,.8); -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px); box-shadow:0 3px 0 rgba(38,63,53,.35); animation:ctg-pop .2s ease-out; }
-.ctg-make .ctg-btn { flex:0 1 auto; min-width:66px; }
-.ctg-make .ctg-btn:disabled { display:none; }
-.ctg-make .ctg-row:not(:has(> .ctg-btn:not([hidden]):not(:disabled))) { display:none; }
-.ctg-make .ctg-hand { pointer-events:auto; flex:0 0 min(300px, 100%); animation:ctg-pop .25s ease-out; }
-.ctg-make .ctg-hand:disabled { display:none; }
+.ctg-bench { grid-area:1 / 1; align-self:end; min-width:0; z-index:4; margin:0 6px 8px; pointer-events:none; }
+.ctg-make { width:min(100%, 904px); margin:auto; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px 14px; padding:8px 8px 11px; border:2.5px solid var(--ink); border-radius:18px; background:rgba(255,248,231,.92); box-shadow:0 3px 0 rgba(38,63,53,.35); pointer-events:auto; }
+.ctg-make :is(.ctg-btn,.ctg-hand) { min-width:0; height:48px; min-height:0; padding:2px 4px; gap:3px; font-size:13px; line-height:1.1; font-weight:800; overflow-wrap:anywhere; }
+.ctg-make .ctg-hand { font-size:15px; }
+.ctg-make .ctg-btn[aria-pressed="true"]:disabled { opacity:.76; }
+.ctg-make .ctg-pour { touch-action:none; }
+.ctg-make .ctg-btn:is(.ctg-auto,.ctg-delegate) { gap:2px; }
 .ctg-till { pointer-events:auto; width:min(440px, 100%); margin:0 auto; padding:8px; border:3px solid var(--ink); border-radius:18px; background:var(--cream); box-shadow:0 4px 0 var(--ink); animation:ctg-pop .2s ease-out; }
 .ctg-foot, .ctg-verdict { bottom:calc(var(--dock, 0px) + 12px); transition:bottom .15s; }
 /* First-day guide: a finger over the button to press next. */
@@ -391,15 +382,59 @@ ${iconRules}
 .ctg-finger > i { display:block; font-style:normal; animation:ctg-point .8s ease-in-out infinite alternate; }
 .ctg-finger[hidden] { display:none; }
 @keyframes ctg-point { from { transform:translateY(-8px); } to { transform:translateY(0); } }
-@media (max-width:520px) { .ctg-make .ctg-btn { min-width:58px; min-height:40px; } .ctg-bench { margin:0 7px 9px; } }
-@media (min-width:521px) and (max-height:475px) {
-  .ctg-crew { right:46px; flex-direction:row; flex-wrap:wrap; justify-content:flex-end; }
-  .ctg-crew-chip span, .ctg-foot { display:none; }
-  .ctg-meter { right:8px; top:52px; bottom:10px; }
-  .ctg-bench { margin-right:44px; }
-  .ctg-make .ctg-row { gap:3px; padding:3px; }
-  .ctg-make .ctg-btn { min-width:54px; gap:2px; padding-inline:4px; font-size:13px; }
-  .ctg-make .ctg-hand { flex:1 1 106px; max-width:230px; font-size:14px; }
+@container counter (max-width:760px) and (min-height:401px) {
+  .ctg-make { max-width:476px; column-gap:7px; }
+  .ctg-row { grid-column:1 / -1; }
+  .ctg-make:not(:has(.ctg-auto:not([hidden]), .ctg-pump-caramel:not([hidden]))) :is(.ctg-cups, .ctg-machine) { grid-column:auto; }
+}
+@container counter (max-width:520px) or (max-height:470px) {
+  .ctg-foot .ctg-ticket, .ctg-foot .ctg-hint:not([data-compact]) { display:none; }
+  .ctg-foot .ctg-hint { padding:4px 8px; border-width:2px; font-size:13px; animation:none; }
+  .ctg-crew .ctg-crew-chip { width:88px; justify-content:center; font-size:12px; gap:3px; padding:0 4px; }
+  .ctg-crew-chip:not([data-doing="napping"]) span, .ctg-crew-chip[data-doing="napping"] .ctg-crew-bar { display:none; }
+  .ctg-make { gap:7px; padding:6px 6px 9px; }
+  .ctg-make :is(.ctg-btn,.ctg-hand) { padding-inline:2px; height:44px; font-size:12px; }
+  .ctg-make .ctg-icon { width:18px; height:18px; }
+}
+@container counter (min-height:401px) and (max-height:610px) {
+  .ctg-crew { right:32px; }
+  .ctg-meter { right:6px; top:54px; width:19px; }
+  .ctg-turn-right { right:32px; }
+  .ctg-foot { left:60px; right:86px; }
+  .ctg-foot .ctg-hint { padding-inline:5px; font-size:12px; }
+}
+@container counter (min-height:401px) and (max-height:470px) and (max-width:459px) {
+  .ctg-crew { display:grid; grid-template-columns:42px 84px; max-width:none; }
+  .ctg-crew-chip { grid-column:2; }
+  .ctg-crew .ctg-bonk { grid-area:1 / 1; justify-content:center; padding:0; }
+  .ctg-bonk span { display:none; }
+  .ctg-work, .ctg-more { grid-column:1 / -1; }
+  .ctg-bubble { padding:4px 7px; font-size:12px; }
+}
+@container counter (max-height:400px) or ((max-height:470px) and (min-width:460px)) {
+  .ctg-make .ctg-row { grid-column:auto; }
+  .ctg-crew { right:40px; max-width:54%; flex-flow:row wrap; justify-content:flex-end; }
+  .ctg-crew .ctg-bonk { padding:0 8px; }
+  .ctg-bonk span { display:none; }
+  .ctg-meter { right:11px; top:52px; bottom:62px; }
+  .ctg-foot { left:8px; right:38px; }
+  .ctg-bench { margin:0 48px 8px; }
+  .ctg-turn { top:auto; bottom:10px; min-width:42px; padding:0 1px; font-size:12px; }
+  .ctg-turn-left { left:2px; }
+  .ctg-turn-right { right:2px; }
+  .ctg-make { max-width:800px; }
+}
+@container counter (max-width:345px) or ((max-width:820px) and (max-height:470px)) {
+  .ctg-make :is(.ctg-btn,.ctg-hand) { flex-direction:column; gap:1px; padding:0 1px; font-size:11px; line-height:1.05; word-break:normal; text-wrap:wrap; }
+  .ctg-make .ctg-icon { flex-shrink:1; height:16px; width:16px; }
+  .ctg-make .ctg-hand { padding-inline:0; }
+  .ctg-make, .ctg-row { column-gap:4px; }
+}
+@container counter (max-height:280px) {
+  .ctg-foot { display:none; }
+  .ctg-bubble { padding:4px 7px; font-size:12px; }
+  .ctg-make { padding:4px 4px 7px; }
+  .ctg-make :is(.ctg-btn,.ctg-hand) { height:42px; }
 }
 .ctg-service { display:contents; }
 .ctg-short { display:none; }
@@ -421,7 +456,7 @@ ${iconRules}
   .ctg-service .ctg-turn-right { order:2; grid-column:3; }
   .ctg-service .ctg-verdict { order:3; grid-column:1/-1; padding:4px 6px; gap:3px 6px; font-size:13px; }
   .ctg-service .ctg-verdict > * { max-width:100%; }
-  .ctg-service :is(.ctg-crew-chip span, .ctg-bubble, .ctg-foot, .ctg-quiet), .ctg-finger, .ctg-portrait { display:none; }
+  .ctg-service :is(.ctg-crew-chip:not([data-doing="napping"]) span, .ctg-crew-chip[data-doing="napping"] .ctg-crew-bar, .ctg-bubble, .ctg-foot, .ctg-quiet), .ctg-finger, .ctg-portrait { display:none; }
   .ctg-short { display:inline-block; margin-inline-start:6px; color:#B23A16; font-size:12px; }
   .ctg-bench { min-width:0; margin:0 8px 9px; }
   .ctg-till { padding:6px; gap:6px; }
