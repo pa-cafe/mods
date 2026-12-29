@@ -1155,4 +1155,278 @@ describe('Phase 2: remote dispatch, allowlist, outcomes, follow-ups, consent-gat
 
     expect(fake.hostCalls.some(c => c.method === 'agent.launch' || c.method === 'workspace.create')).toBe(false);
   });
+
+  it('invalidates in-flight claim immediately when disconnectDispatch starts and still works after re-pairing (Codex 5086472385)', async () => {
+    const deviceId = 'cccccccc-1111-4111-8111-111111111111';
+    const deviceUrl = `https://pacafe.dnplus.dev/api/orca/desktop/device/${deviceId}`;
+    const profId = deterministicProfileId('proj-disc', undefined, 'claude');
+    const taskId = '44444444-4444-4444-8444-444444444444';
+    let enteredClaim!: () => void;
+    let releaseClaim!: () => void;
+    let enteredDisconnect!: () => void;
+    let releaseDisconnect!: () => void;
+    const claimStarted = new Promise<void>(resolve => { enteredClaim = resolve; });
+    const disconnectStarted = new Promise<void>(resolve => { enteredDisconnect = resolve; });
+
+    const fake = createFakeOrca({
+      secrets: {
+        [DESKTOP_SECRET_KEY]: JSON.stringify({ url: deviceUrl, deviceId, secret: `hdd_${'k'.repeat(43)}`, house: 'home', cafe: 'Cafe' }),
+      },
+      storage: {
+        [ALLOWLIST_STORAGE_KEY]: [{ id: profId, projectId: 'proj-disc', agent: 'claude', enabled: true }],
+      },
+    });
+    const wsMock = createMockWebSocketFactory();
+
+    const worker = await activate(fake.orca, {
+      syncIntervalMs: 0,
+      doneSettleMs: 5,
+      retryDelaysMs: [],
+      createWebSocket: wsMock.createWebSocket,
+      fetcher: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        if (body.op === 'sync') {
+          return new Response(JSON.stringify({ pending: [{ task: taskId, profile: profId }], inputs: [] }), { status: 200 });
+        }
+        if (body.op === 'claim') {
+          enteredClaim();
+          await new Promise<void>(resolve => { releaseClaim = resolve; });
+          return new Response(JSON.stringify({ task: taskId, profile: profId, prompt: 'Do not launch during disconnect' }), { status: 200 });
+        }
+        if (body.op === 'disconnect') {
+          enteredDisconnect();
+          await new Promise<void>(resolve => { releaseDisconnect = resolve; });
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    await claimStarted;
+    const disconnectPromise = fake.callPanel('disconnectDispatch');
+    await disconnectStarted;
+    releaseClaim();
+    await new Promise(resolve => setTimeout(resolve, 25));
+
+    expect(fake.hostCalls.some(c => c.method === 'workspace.create' || c.method === 'agent.launch')).toBe(false);
+    releaseDisconnect();
+    await disconnectPromise;
+    expect(worker.getState()).toMatchObject({ desktop: { connected: false, wakeStatus: 'disconnected' } });
+    await deactivate();
+  });
+
+  it('rechecks notification pane epoch and disposed state after async checks before delivering (Codex 5086472396)', async () => {
+    const rawKey = Uint8Array.from(Buffer.from('0123456789abcdef0123456789abcdef'));
+    const secret = `whsec_${Buffer.from(rawKey).toString('base64')}`;
+    const deliveries: unknown[] = [];
+    let releaseStorage!: () => void;
+    let enteredStorage!: () => void;
+    const storageEntered = new Promise<void>(resolve => { enteredStorage = resolve; });
+    let holdFirstStorage = true;
+
+    const notifier = createStatusNotifier({
+      getConnection: async () => ({ url: 'https://pacafe.dnplus.dev/api/inbound/home/src-epoch', secret, house: 'home' }),
+      listAgents: async () => ({ agents: [{ terminalId: 'term-epoch', title: null, agent: 'claude', state: 'done', stateStartedAt: 10_000, sessionId: 'sess-e1' }] }),
+      storageGet: async () => {
+        if (holdFirstStorage) {
+          holdFirstStorage = false;
+          enteredStorage();
+          await new Promise<void>(resolve => { releaseStorage = resolve; });
+        }
+        return [];
+      },
+      storageSet: async () => undefined,
+      doneSettleMs: 0,
+      retryDelaysMs: [],
+      fetcher: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        deliveries.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ ok: true }), { status: 202 });
+      }) as typeof fetch,
+    });
+
+    const staleDonePromise = notifier.handleEvent({
+      workspaceId: 'ws-epoch',
+      terminalId: 'term-epoch',
+      paneKey: 'pane-epoch',
+      sessionId: 'sess-e1',
+      state: 'done',
+      receivedAt: 10_000,
+      mainAgent: { state: 'done', outcome: 'success', stateStartedAt: 10_000 },
+    });
+
+    await storageEntered;
+    const newerWorking = await notifier.handleEvent({
+      workspaceId: 'ws-epoch',
+      terminalId: 'term-epoch',
+      paneKey: 'pane-epoch',
+      sessionId: 'sess-e1',
+      state: 'working',
+      receivedAt: 11_000,
+    });
+    expect(newerWorking).toEqual({ sent: false, reason: 'working' });
+    releaseStorage();
+    const res = await staleDonePromise;
+    expect(res.sent).toBe(false);
+    expect(deliveries).toHaveLength(0);
+  });
+
+  it('reconciles restored active sessions whose terminal/agent disappeared across repeated agents.list polls (Codex 5086472405)', async () => {
+    const deviceId = 'dddddddd-1111-4111-8111-111111111111';
+    const deviceUrl = `https://pacafe.dnplus.dev/api/orca/desktop/device/${deviceId}`;
+    const profId = deterministicProfileId('proj-gone', undefined, 'codex');
+    const taskId = '55555555-5555-4555-8555-555555555555';
+    const syncBodies: Array<{ reports: Array<Record<string, unknown>> }> = [];
+
+    const fake = createFakeOrca({
+      secrets: {
+        [DESKTOP_SECRET_KEY]: JSON.stringify({ url: deviceUrl, deviceId, secret: `hdd_${'g'.repeat(43)}`, house: 'home', cafe: 'Cafe' }),
+      },
+      agentsByWorkspace: {
+        'wt-gone': [],
+      },
+      storage: {
+        [ALLOWLIST_STORAGE_KEY]: [{ id: profId, projectId: 'proj-gone', agent: 'codex', enabled: true }],
+        [SESSIONS_STORAGE_KEY]: [{
+          task: taskId, id: '66666666-6666-4666-8666-666666666666', profile: profId,
+          projectId: 'proj-gone', agent: 'codex', workspaceId: 'wt-gone',
+          terminalId: 'term-removed', paneKey: 'pane-removed', orcaSessionId: 'sess-removed',
+          shareReplies: false, status: 'working', turn: 1, replyUploadedTurn: 0,
+        }],
+      },
+    });
+    const wsMock = createMockWebSocketFactory();
+
+    const worker = await activate(fake.orca, {
+      syncIntervalMs: 0,
+      doneSettleMs: 5,
+      retryDelaysMs: [],
+      createWebSocket: wsMock.createWebSocket,
+      fetcher: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as { op: string; reports: Array<Record<string, unknown>> };
+        if (body.op === 'sync') syncBodies.push(body);
+        return new Response(JSON.stringify({ pending: [], inputs: [] }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    await new Promise(resolve => setTimeout(resolve, 20));
+    wsMock.sockets[0].emitOpen();
+    wsMock.sockets[0].emitMessage('wake');
+    await new Promise(resolve => setTimeout(resolve, 25));
+
+    const lastReport = syncBodies.at(-1)?.reports.find(r => r.task === taskId);
+    expect(lastReport).toMatchObject({ task: taskId, status: 'unavailable', canSend: false, terminal: null });
+    expect((worker.getState().dispatch as { sessions: Array<Record<string, unknown>> }).sessions[0]).toMatchObject({
+      task: taskId, status: 'unavailable', terminalId: null,
+    });
+    await deactivate();
+  });
+
+  it('stops active/finished tasks of removed allowlist profiles and blocks follow-ups and reply uploads (Req B)', async () => {
+    const deviceId = 'eeeeeeee-1111-4111-8111-111111111111';
+    const deviceUrl = `https://pacafe.dnplus.dev/api/orca/desktop/device/${deviceId}`;
+    const profA = deterministicProfileId('proj-a', undefined, 'claude');
+    const profB = deterministicProfileId('proj-b', undefined, 'codex');
+    const taskWorkingA = '77777777-1111-4111-8111-111111111111';
+    const taskFinishedA = '77777777-2222-4222-8222-222222222222';
+    const taskWorkingB = '77777777-3333-4333-8333-333333333333';
+    const inputA = '88888888-1111-4111-8111-111111111111';
+    const replies: unknown[] = [];
+    const results: Array<Record<string, unknown>> = [];
+    const syncBodies: Array<{ profiles: Array<{ id: string }>; offlineProfiles: unknown[]; reports: Array<Record<string, unknown>> }> = [];
+    let offerInputs: unknown[] = [];
+
+    const fake = createFakeOrca({
+      settings: { shareReplies: true },
+      secrets: {
+        [DESKTOP_SECRET_KEY]: JSON.stringify({ url: deviceUrl, deviceId, secret: `hdd_${'a'.repeat(43)}`, house: 'home', cafe: 'Cafe' }),
+      },
+      agentsByWorkspace: {
+        'wt-a': [{ terminalId: 'term-a', agent: 'claude', state: 'working' }],
+        'wt-fa': [{ terminalId: 'term-fa', agent: 'claude', state: 'done' }],
+        'wt-b': [{ terminalId: 'term-b', agent: 'codex', state: 'working' }],
+      },
+      projects: [
+        { id: 'proj-a', name: 'Project A', kind: 'git', path: '/a' },
+        { id: 'proj-b', name: 'Project B', kind: 'git', path: '/b' },
+      ],
+      storage: {
+        [ALLOWLIST_STORAGE_KEY]: [
+          { id: profA, projectId: 'proj-a', projectName: 'Project A', agent: 'claude', enabled: true },
+          { id: profB, projectId: 'proj-b', projectName: 'Project B', agent: 'codex', enabled: true },
+        ],
+        [SESSIONS_STORAGE_KEY]: [
+          {
+            task: taskWorkingA, id: 'sess-wa', profile: profA, projectId: 'proj-a', agent: 'claude',
+            workspaceId: 'wt-a', terminalId: 'term-a', shareReplies: false, status: 'working', turn: 1, replyUploadedTurn: 0,
+          },
+          {
+            task: taskFinishedA, id: 'sess-fa', profile: profA, projectId: 'proj-a', agent: 'claude',
+            workspaceId: 'wt-fa', terminalId: 'term-fa', shareReplies: true, status: 'turn-finished', turn: 1, replyUploadedTurn: 0,
+          },
+          {
+            task: taskWorkingB, id: 'sess-wb', profile: profB, projectId: 'proj-b', agent: 'codex',
+            workspaceId: 'wt-b', terminalId: 'term-b', shareReplies: false, status: 'working', turn: 1, replyUploadedTurn: 0,
+          },
+        ],
+      },
+    });
+    const wsMock = createMockWebSocketFactory();
+
+    const worker = await activate(fake.orca, {
+      syncIntervalMs: 0,
+      doneSettleMs: 5,
+      retryDelaysMs: [],
+      createWebSocket: wsMock.createWebSocket,
+      fetcher: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        if (body.op === 'sync') {
+          syncBodies.push(body as typeof syncBodies[number]);
+          return new Response(JSON.stringify({ pending: [], inputs: offerInputs }), { status: 200 });
+        }
+        if (body.op === 'reply') {
+          replies.push(body);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        if (body.op === 'take') return new Response(JSON.stringify({ text: 'Do not send to A', remaining: 5000 }), { status: 200 });
+        if (body.op === 'check') return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        if (body.op === 'result') {
+          results.push(body);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    await new Promise(resolve => setTimeout(resolve, 20));
+    replies.length = 0;
+
+    // Owner unchecks Project A -> keep only Project B
+    offerInputs = [{ task: taskWorkingA, session: 'sess-wa', terminal: 'term-a', id: inputA }];
+    await fake.callPanel('setAllowlist', { entries: [{ projectId: 'proj-b', projectName: 'Project B', agent: 'codex' }] });
+    await new Promise(resolve => setTimeout(resolve, 25));
+
+    const sessionsAfter = (worker.getState().dispatch as { sessions: Array<{ task: string; status: string }> }).sessions;
+    expect(sessionsAfter.find(s => s.task === taskWorkingA)?.status).toBe('unavailable');
+    expect(sessionsAfter.find(s => s.task === taskFinishedA)?.status).toBe('unavailable');
+    expect(sessionsAfter.find(s => s.task === taskWorkingB)?.status).toBe('working');
+
+    expect(syncBodies.at(-1)).toMatchObject({
+      profiles: [expect.objectContaining({ id: profB })],
+      offlineProfiles: [],
+    });
+    expect(fake.hostCalls.some(c => c.method === 'terminal.sendText')).toBe(false);
+    expect(replies).toHaveLength(0);
+
+    // Later status events for Project A's removed workspace/terminal must not revive or change its stopped session
+    await fake.emitAgentStatus({
+      workspaceId: 'wt-a',
+      terminalId: 'term-a',
+      state: 'done',
+      receivedAt: 9000,
+      mainAgent: { state: 'done', outcome: 'success', stateStartedAt: 9000 },
+    });
+    const sessionsFinal = (worker.getState().dispatch as { sessions: Array<{ task: string; status: string }> }).sessions;
+    expect(sessionsFinal.find(s => s.task === taskWorkingA)?.status).toBe('unavailable');
+    await deactivate();
+  });
 });

@@ -16,6 +16,7 @@ const MAX_PROFILES = 40;
 const MAX_SESSIONS = 100;
 const MAX_REPLY_CHARS = 8_000;
 const MAX_DETAIL_CHARS = 200;
+const MISSING_AGENT_THRESHOLD = 2;
 
 function sanitizeDetail(text, extraSecrets = []) {
   if (typeof text !== 'string') return '';
@@ -99,6 +100,9 @@ export function createDispatcher({
   let lastError = '';
   let lastSyncAt = 0;
   const handlingInputs = new Set();
+  const missingAgentChecks = new Map();
+  const restoredTasks = new Set();
+  const observedAgents = new Set();
 
   function isLive(epoch = lifecycleEpoch) {
     return !stopped && lifecycleEpoch === epoch;
@@ -158,6 +162,9 @@ export function createDispatcher({
         sessions = savedSessions
           .filter(item => item && typeof item === 'object' && typeof item.task === 'string' && typeof item.id === 'string')
           .slice(0, MAX_SESSIONS);
+        for (const item of sessions) {
+          if (!isTerminalStatus(item.status)) restoredTasks.add(item.task);
+        }
       }
     } catch {
       sessions = [];
@@ -225,7 +232,17 @@ export function createDispatcher({
       seen.add(entry.id);
       return true;
     });
+    const allowedIds = new Set(enabledEntries().map(entry => entry.id));
+    const ts = now();
+    let sessionsDirty = false;
+    sessions = sessions.map(item => {
+      if (isTerminalStatus(item.status) || allowedIds.has(item.profile)) return item;
+      sessionsDirty = true;
+      missingAgentChecks.delete(item.task);
+      return { ...item, status: 'unavailable', updatedAt: ts };
+    });
     await saveAllowlist();
+    if (sessionsDirty) await saveSessions();
     onStateChanged?.();
     scheduleSync(0);
     return allowlist;
@@ -360,17 +377,21 @@ export function createDispatcher({
     }, delayMs);
   }
 
-  async function reconcileSessionsWithHost() {
-    const active = sessions.filter(item => !isTerminalStatus(item.status) && item.workspaceId);
+  async function reconcileSessionsWithHost(epoch = lifecycleEpoch) {
+    const active = sessions.filter(item => !isTerminalStatus(item.status) && findAllowedEntry(item.profile) && item.workspaceId);
     let dirty = false;
     for (const item of active) {
+      if (!isLive(epoch)) break;
       let result;
       try {
         result = await hostCall('agents.list', { workspaceId: item.workspaceId });
       } catch {
         continue;
       }
-      const list = Array.isArray(result?.agents) ? result.agents : [];
+      if (!isLive(epoch)) break;
+      if (!findAllowedEntry(item.profile)) continue;
+      if (!Array.isArray(result?.agents)) continue;
+      const list = result.agents;
       const match = (item.terminalId || item.orcaSessionId)
         ? ((item.terminalId ? list.find(agent => agent.terminalId && agent.terminalId === item.terminalId) : null)
           || (item.orcaSessionId
@@ -382,7 +403,28 @@ export function createDispatcher({
             return list.find(agent => (!agent.agent || agent.agent === item.agent) && (!agent.terminalId || !claimedTerminals.has(agent.terminalId)))
               ?? null;
           })();
-      if (!match) continue;
+      const terminalMissing = Boolean(item.terminalId && match && match.sessionId === item.orcaSessionId && !match.terminalId && match.state !== 'done');
+      if (!match || terminalMissing) {
+        if (!restoredTasks.has(item.task) && !observedAgents.has(item.task)) continue;
+        const misses = (missingAgentChecks.get(item.task) ?? 0) + 1;
+        if (misses >= MISSING_AGENT_THRESHOLD) {
+          missingAgentChecks.delete(item.task);
+          restoredTasks.delete(item.task);
+          observedAgents.delete(item.task);
+          item.status = 'unavailable';
+          item.terminalId = null;
+          item.paneKey = null;
+          item.orcaSessionId = null;
+          item.updatedAt = now();
+          dirty = true;
+        } else {
+          missingAgentChecks.set(item.task, misses);
+        }
+        continue;
+      }
+      missingAgentChecks.delete(item.task);
+      restoredTasks.delete(item.task);
+      observedAgents.add(item.task);
       if (match.terminalId && !item.terminalId) {
         item.terminalId = match.terminalId;
         dirty = true;
@@ -417,7 +459,7 @@ export function createDispatcher({
   async function maybeUploadReplies(connection, epoch = lifecycleEpoch) {
     for (const item of sessions) {
       if (!isLive(epoch) || !canShareReplies()) return;
-      if (item.status !== 'turn-finished' || !item.terminalId || item.shareReplies !== true) continue;
+      if (item.status !== 'turn-finished' || !item.terminalId || item.shareReplies !== true || !findAllowedEntry(item.profile)) continue;
       const turn = item.turn ?? 1;
       if ((item.replyUploadedTurn ?? 0) >= turn) continue;
       let reading;
@@ -426,9 +468,9 @@ export function createDispatcher({
       } catch {
         continue;
       }
-      if (!isLive(epoch) || !canShareReplies()) return;
+      if (!isLive(epoch) || !canShareReplies() || !findAllowedEntry(item.profile)) return;
       const currentConn = await getConnection();
-      if (!isLive(epoch) || !currentConn || currentConn.secret !== connection.secret || !canShareReplies()) return;
+      if (!isLive(epoch) || !currentConn || currentConn.secret !== connection.secret || !canShareReplies() || !findAllowedEntry(item.profile)) return;
       const rawText = stripTerminalOutput(reading?.lines);
       const cleaned = sanitizeReplyText(rawText, connection.secret);
       if (!cleaned) continue;
@@ -441,7 +483,7 @@ export function createDispatcher({
         turn,
         text: cleaned,
       });
-      if (res.revoked) return;
+      if (!isLive(epoch) || res.revoked) return;
       if (res.body?.ok === true) {
         item.replyUploadedTurn = turn;
         await saveSessions();
@@ -514,7 +556,9 @@ export function createDispatcher({
       }
 
       const accepted = await sendFollowupText(item, taken.body.text);
-      if (accepted) {
+      if (!isLive(epoch)) return;
+      const stillAllowed = Boolean(findAllowedEntry(item.profile));
+      if (accepted && stillAllowed && !isTerminalStatus(item.status)) {
         item.status = 'working';
         item.turn = (item.turn ?? 1) + 1;
         item.updatedAt = now();
@@ -526,17 +570,19 @@ export function createDispatcher({
         session: item.id,
         id: offer.id,
         terminal: item.terminalId,
-        outcome: accepted ? 'sent' : 'refused',
+        outcome: accepted && stillAllowed ? 'sent' : 'refused',
       });
     } catch {
-      await postDevice(connection, {
-        op: 'result',
-        task: item.task,
-        session: item.id,
-        id: offer.id,
-        terminal: item.terminalId,
-        outcome: 'unknown',
-      }).catch(() => undefined);
+      if (isLive(epoch)) {
+        await postDevice(connection, {
+          op: 'result',
+          task: item.task,
+          session: item.id,
+          id: offer.id,
+          terminal: item.terminalId,
+          outcome: 'unknown',
+        }).catch(() => undefined);
+      }
     } finally {
       handlingInputs.delete(offer.task);
       onStateChanged?.();
@@ -550,7 +596,7 @@ export function createDispatcher({
     if (sessions.some(item => item.task === pending.task)) return;
 
     const currentConn = await getConnection();
-    if (!isLive(epoch) || !currentConn || currentConn.secret !== connection.secret) return;
+    if (!isLive(epoch) || !currentConn || currentConn.secret !== connection.secret || !findAllowedEntry(allowed.id)) return;
 
     const sessionId = randomUUID();
     const shareReplies = canShareReplies();
@@ -561,7 +607,7 @@ export function createDispatcher({
       session: sessionId,
       ...(shareReplies ? { shareReplies: true } : {}),
     });
-    if (claimed.revoked || !claimed.body || claimed.body.task !== pending.task || typeof claimed.body.prompt !== 'string') {
+    if (!isLive(epoch) || !findAllowedEntry(allowed.id) || claimed.revoked || !claimed.body || claimed.body.task !== pending.task || typeof claimed.body.prompt !== 'string') {
       return;
     }
 
@@ -577,7 +623,7 @@ export function createDispatcher({
       paneKey: null,
       orcaSessionId: null,
       shareReplies,
-      status: isLive(epoch) ? 'starting' : 'unavailable',
+      status: 'starting',
       detail: null,
       turn: 1,
       replyUploadedTurn: 0,
@@ -586,13 +632,22 @@ export function createDispatcher({
     };
     sessions = [sessionRecord, ...sessions].slice(0, MAX_SESSIONS);
     await saveSessions();
-    if (!isLive(epoch)) return;
+    if (!isLive(epoch) || !findAllowedEntry(allowed.id)) {
+      const idx = sessions.findIndex(entry => entry.task === pending.task);
+      if (idx >= 0) {
+        sessions[idx] = { ...sessions[idx], status: 'unavailable', updatedAt: now() };
+        await saveSessions();
+      }
+      onStateChanged?.();
+      return;
+    }
     onStateChanged?.();
 
     try {
       const connBeforeLaunch = await getConnection();
       if (!isLive(epoch) || !connBeforeLaunch || connBeforeLaunch.secret !== connection.secret || !findAllowedEntry(allowed.id)) {
-        sessionRecord.status = 'unavailable';
+        const idx = sessions.findIndex(entry => entry.task === pending.task);
+        if (idx >= 0) sessions[idx] = { ...sessions[idx], status: 'unavailable', updatedAt: now() };
         await saveSessions();
         return;
       }
@@ -617,13 +672,31 @@ export function createDispatcher({
         sessionRecord.workspaceId = created?.workspaceId ?? null;
         sessionRecord.terminalId = created?.terminalId ?? null;
       }
-      sessionRecord.status = sessionRecord.terminalId ? 'working' : 'launch-failed';
-      sessionRecord.updatedAt = now();
+      const aborted = !isLive(epoch) || !findAllowedEntry(allowed.id);
+      const nextStatus = aborted ? 'unavailable' : (sessionRecord.terminalId ? 'working' : 'launch-failed');
+      const idx = sessions.findIndex(entry => entry.task === pending.task);
+      if (idx >= 0) {
+        sessions[idx] = {
+          ...sessions[idx],
+          workspaceId: aborted ? sessions[idx].workspaceId : sessionRecord.workspaceId,
+          terminalId: aborted ? sessions[idx].terminalId : sessionRecord.terminalId,
+          status: nextStatus,
+          updatedAt: now(),
+        };
+      }
       await saveSessions();
     } catch (error) {
-      sessionRecord.status = 'launch-failed';
-      sessionRecord.detail = sanitizeDetail(error instanceof Error ? error.message : String(error), [connection.secret]) || 'Launch failed';
-      sessionRecord.updatedAt = now();
+      const aborted = !isLive(epoch) || !findAllowedEntry(allowed.id);
+      const detail = sanitizeDetail(error instanceof Error ? error.message : String(error), [connection.secret]) || 'Launch failed';
+      const idx = sessions.findIndex(entry => entry.task === pending.task);
+      if (idx >= 0) {
+        sessions[idx] = {
+          ...sessions[idx],
+          status: aborted ? 'unavailable' : 'launch-failed',
+          ...(aborted ? {} : { detail }),
+          updatedAt: now(),
+        };
+      }
       await saveSessions();
     }
     onStateChanged?.();
@@ -660,7 +733,7 @@ export function createDispatcher({
 
     await ensureWakeSocket();
     if (!isLive(epoch)) return null;
-    await reconcileSessionsWithHost();
+    await reconcileSessionsWithHost(epoch);
     if (!isLive(epoch)) return null;
 
     const profiles = toDesktopProfiles();
@@ -748,7 +821,7 @@ export function createDispatcher({
     const eventWorkspace = event.workspaceListId ?? event.workspaceId ?? null;
     const candidates = [];
     for (const item of sessions) {
-      if (isTerminalStatus(item.status)) continue;
+      if (isTerminalStatus(item.status) || !findAllowedEntry(item.profile)) continue;
       const terminalConflict = Boolean(event.terminalId && item.terminalId && event.terminalId !== item.terminalId);
       const sessionConflict = Boolean(event.sessionId && item.orcaSessionId && event.sessionId !== item.orcaSessionId);
       const paneConflict = Boolean(event.paneKey && item.paneKey && event.paneKey !== item.paneKey);
@@ -783,6 +856,7 @@ export function createDispatcher({
       if (mapped.status === 'working' && (item.status === 'turn-finished' || item.status === 'blocked' || item.status === 'idle')) {
         item.turn = (item.turn ?? 1) + 1;
       }
+      missingAgentChecks.delete(item.task);
       item.status = mapped.status;
       item.detail = mapped.detail;
       item.updatedAt = now();
@@ -797,7 +871,14 @@ export function createDispatcher({
   }
 
   async function disconnect() {
+    stopped = true;
+    lifecycleEpoch += 1;
+    clearTimer(wakeTimer);
+    wakeTimer = null;
+    clearTimer(wsReconnectTimer);
+    wsReconnectTimer = null;
     closeWakeSocket();
+    missingAgentChecks.clear();
     const connection = await getConnection();
     if (connection) {
       await postDevice(connection, { op: 'disconnect' }).catch(() => undefined);
@@ -833,6 +914,7 @@ export function createDispatcher({
   async function start() {
     stopped = false;
     lifecycleEpoch += 1;
+    missingAgentChecks.clear();
     await init();
     const connection = await getConnection();
     if (connection && !stopped) {
@@ -847,6 +929,7 @@ export function createDispatcher({
   function dispose() {
     stopped = true;
     lifecycleEpoch += 1;
+    missingAgentChecks.clear();
     closeWakeSocket();
     clearTimer(wakeTimer);
     wakeTimer = null;

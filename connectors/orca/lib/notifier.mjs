@@ -107,12 +107,24 @@ export function createStatusNotifier({
     }
   }
 
+  function staleReason(trackKey, epoch) {
+    if (disposed) return 'disposed';
+    if (!paneEpochs.has(trackKey)) return 'reset';
+    if (paneEpochs.get(trackKey) !== epoch) return 'superseded';
+    return null;
+  }
+
   async function verifyAndDeliver(event, targetStatus, epoch, trackKey) {
-    if (disposed || paneEpochs.get(trackKey) !== epoch) return { sent: false, reason: 'superseded' };
+    const initialStale = staleReason(trackKey, epoch);
+    if (initialStale) return { sent: false, reason: initialStale };
     const connection = await getConnection();
+    const connStale = staleReason(trackKey, epoch);
+    if (connStale) return { sent: false, reason: connStale };
     if (!connection?.url || !connection?.secret) return { sent: false, reason: 'not_connected' };
 
     const agents = await readWorkspaceAgents(event);
+    const agentsStale = staleReason(trackKey, epoch);
+    if (agentsStale) return { sent: false, reason: agentsStale };
     const matched = agents ? findMatchedAgent(agents, event) : null;
     if (targetStatus === 'done' && (agents === null || !matched)) {
       return { sent: false, reason: agents === null ? 'verify_failed' : 'agent_not_found' };
@@ -140,6 +152,8 @@ export function createStatusNotifier({
     const claimParts = [connection.house ?? connection.url, ids.workspaceId, ids.paneId, targetStatus, turnStamp];
     const claimKey = stableWebhookId(claimParts);
     await ensureSentLoaded();
+    const sentStale = staleReason(trackKey, epoch);
+    if (sentStale) return { sent: false, reason: sentStale };
     if (sentKeys.includes(claimKey)) return { sent: false, reason: 'duplicate' };
 
     // Strictly privacy-minimal payload: only ids, mapped status, and optional agent kind.
@@ -168,6 +182,8 @@ export function createStatusNotifier({
       onError?.(outcome);
       return { sent: false, reason: outcome.reason || 'delivery_failed', webhookId: claimKey };
     }
+    const postStale = staleReason(trackKey, epoch);
+    if (postStale) return { sent: false, reason: postStale };
     await rememberSent(claimKey);
     onSent?.({ status: targetStatus, ids, agent: agentKind, webhookId: claimKey });
     return { sent: true, status: targetStatus, webhookId: claimKey };
