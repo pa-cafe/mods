@@ -115,7 +115,7 @@ describe('COFFEE TO GO page', () => {
     expect(started).not.toHaveBeenCalled();
     press(button('Open the window'));
     expect(started).toHaveBeenCalledTimes(1);
-    for (const name of ['Dripper', 'Caramel', 'Chocolate', 'Cold brew']) expect(button(name).hidden, name).toBe(true);
+    for (const name of ['Dripper', 'Caramel', 'Chocolate', 'Cold brew', 'Auto brew', 'Delegate a cup']) expect(button(name).hidden, name).toBe(true);
     for (const name of ['Hot cup', 'Iced cup', 'Espresso', 'Syrup', 'Water', 'Milk']) expect(button(name).hidden, name).toBe(false);
   });
 
@@ -345,9 +345,40 @@ describe('COFFEE TO GO page', () => {
       const chip = [...root.querySelectorAll<HTMLButtonElement>('.ctg-crew-chip')].find(node => !node.disabled)!;
       expect(chip.dataset.doing).toBe('napping');
       expect(scene.told.crew.at(-1)).toMatch(/napping/);
+      expect(chip.textContent).toContain('Wake up');
+      expect(chip.getAttribute('aria-label')).toMatch(/^(Beans|Milk) restock paused. Wake (Dots|Muse)\.$/);
+      expect($('.ctg-banner').textContent).toBe(chip.getAttribute('aria-label'));
       press(chip); frame();
+      expect($('.ctg-banner').hidden).toBe(true);
       expect(chip.disabled).toBe(true);
     } finally { Object.assign(T as Record<string, unknown>, before); }
+  });
+
+  it('points to the keeper of the missing stock and stops asking for a wake-up during replenishment', async () => {
+    game.dispose(); scene = standIn();
+    const before = { napFrom: T.napFrom, napWindow: T.napWindow };
+    Object.assign(T, { napFrom: 1, napWindow: [0, 0] });
+    try {
+      open(); await settle();
+      press(button('Open the window')); untilGuest();
+      const beans = $('.ctg-crew-0'), milk = $('.ctg-crew-1');
+      expect([beans.dataset.doing, milk.dataset.doing]).toEqual(['napping', 'napping']);
+      for (let i = 0; i < T.beans; i++) {
+        if (i % T.shots === 0) press(button('Hot cup'));
+        press(button('Espresso'));
+        if (i % T.shots === T.shots - 1) press(button('Toss'));
+      }
+      press(button('Hot cup'));
+      expect(beans.dataset.cue).toBe('bad');
+      expect($('.ctg-hint').textContent).toBe('Beans restock paused. Wake Dots.');
+      press(beans); vi.advanceTimersByTime(150);
+      expect(beans.dataset.doing).toBe('fetching');
+      expect(milk.dataset.doing).toBe('napping');
+      expect(milk.dataset.cue).toBeUndefined();
+      expect($('.ctg-hint').textContent).toBe('Waiting for beans');
+      vi.advanceTimersByTime(T.fetch * 1000 / T.hz);
+      expect(button('Espresso').dataset.cue).toBe('do');
+    } finally { Object.assign(T, before); }
   });
 
   it('opens the recipes over the game, and the clock waits', () => {
@@ -374,6 +405,7 @@ describe('COFFEE TO GO page', () => {
     press(button('Next day'));
     expect($('.ctg-card h2').textContent).toBe('Day 2');
     expect($('.ctg-card').textContent).toContain('New today: Cold brew tap');
+    expect($('.ctg-card').textContent).toContain('Sleeping crew stop restocking. Tap 😴 to wake them.');
     press(button('Open the window'));
     expect(button('Cold brew').hidden).toBe(false);
     expect(button('Caramel').hidden).toBe(true);
@@ -486,6 +518,38 @@ describe('COFFEE TO GO page', () => {
     expect(root.querySelectorAll('.ctg-shop-item')).toHaveLength(5);
   });
 
+  it('keeps the same controls on the counter and shows what auto brew fills and what is left', () => {
+    press(button('Open the window'));
+    playDay(planDay(seed, 1, 0));
+    press($('.featured .ctg-buy')); press(button('Next day'));
+    expect($('.ctg-growth').textContent).toContain('right empty cup');
+    press(button('Open the window')); untilGuest();
+    const tools = () => [...root.querySelectorAll<HTMLButtonElement>('.ctg-make button:not([hidden])')];
+    const rack = tools(), brewer = button('Auto brew');
+    expect(rack).toContain(brewer);
+    expect(brewer.disabled).toBe(true);
+    press(button('Hot cup'));
+    expect(brewer.disabled).toBe(true);
+    press(button('Toss')); press(button('Iced cup'));
+    expect(brewer.dataset.cue).toBe('do');
+    expect($('.ctg-hint').textContent).toBe('Auto brew fills to the line with Cold brew.');
+    press(button('Espresso'));
+    expect(brewer.disabled).toBe(true);
+    expect(tools()).toEqual(rack);
+    press(button('Toss')); press(button('Iced cup')); press(brewer);
+    expect(brewer.disabled).toBe(true);
+    expect($('.ctg-hint').textContent).toBe('Brewed. Put the lid on.');
+    press(button('Lid')); press($('.ctg-hand')); pay(); untilGuest();
+    press(button('Hot cup'));
+    expect($('.ctg-hint').textContent).toContain('3 shots + Water');
+    press(brewer);
+    expect($('.ctg-hint').textContent).toBe('Brewed. Add 1 pump of Syrup.');
+    expect(button('Syrup').dataset.cue).toBe('do');
+    press(button('Syrup'));
+    expect(button('Lid').dataset.cue).toBe('do');
+    expect(tools()).toEqual(rack);
+  });
+
   it('grows by earning, unlocks one station at a time and keeps working on a pour-over during delegation', async () => {
     await settle();
     for (const [day, id] of ['brewer', 'cashier', 'twin'].entries()) {
@@ -511,11 +575,13 @@ describe('COFFEE TO GO page', () => {
     game.pause(true); press(helper);
     expect($('.ctg-work').hidden).toBe(true);
     game.pause(false); press(helper); frame();
-    expect(helper.hidden).toBe(true);
+    expect(helper.hidden).toBe(false);
+    expect(helper.disabled).toBe(true);
     expect($('.ctg-says').textContent).toContain('⌛');
     expect($('.ctg-work').textContent).toContain('Muse is making a Latte');
     press(button('Hot cup'));
-    expect(button('Auto brew').hidden).toBe(true);
+    expect(button('Auto brew').hidden).toBe(false);
+    expect(button('Auto brew').disabled).toBe(true);
     press(button('Dripper'));
     hold('water', 750);
     expect(scene.told.progress.at(-1)).toBeGreaterThan(0);

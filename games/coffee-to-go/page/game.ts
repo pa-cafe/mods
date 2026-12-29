@@ -21,7 +21,7 @@ import { assistOn, chooseAssist } from './assist.ts';
 import { loadAtlas, poseBox } from './sprites.ts';
 import { installStyle } from './style.ts';
 import { ticketOf, type Step } from './ticket.ts';
-import { buildUi, cupNote, dayOf, flyCoins, hideBanner, hideScrim, markText, orderSays, paySays, setHud, setLabels, setAssist, setCue, setMeter, setNotice, setSound, setTicket, setTill, setCrew, setTurn, showBanner, showCard, showRecipes, showVerdict, syncBench, weatherGlyph, type Card, type CrewChip, type Ui } from './ui.ts';
+import { brewHint, buildUi, cupNote, dayOf, flyCoins, hideBanner, hideScrim, markText, orderSays, paySays, pumpWords, setHud, setLabels, setAssist, setCue, setMeter, setNotice, setSound, setTicket, setTill, setCrew, setTurn, showBanner, showCard, showRecipes, showVerdict, syncBench, wakeHint, weatherGlyph, type Card, type CrewChip, type Ui } from './ui.ts';
 import type { AtlasLook } from '../../barista-blast/page/art.ts';
 
 const BEST = 'coffee-to-go-best';
@@ -108,6 +108,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   /** The tool that came with this morning, to be said on the day's card. */
   let arrived: ToolId | null = null;
   let last = 0, raf = 0, disposed = false;
+  let napBanner: number | undefined;
   let verdictUntil = 0, closingAt = 0, bannerUntil = 0, overlay: (() => void) | null = null;
   /** How far through the day the picture's light was last told, in hundredths. */
   let toldLight = -1;
@@ -178,13 +179,13 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
             ...(arrived ? [`${t('New today: {tool}', { tool: tools.find(tool => tool.id === arrived)!.name[locale] })}. ${t(lessons[arrived])}`] : []),
             ...(shift.day === 1 ? [t('Follow the pointing hand to serve your first hot Americano.')] : []),
             ...(shift.day === T.multiFrom ? [t('From today a guest may ask for several cups. They wait in the carrier and go out together.')] : []),
-            ...(shift.day === T.pestFrom ? [t('Bonk only 💢 guests. Tap 😴 to wake your crew.')] : []),
+            ...(shift.day === T.pestFrom ? [t('Bonk only 💢 guests.')] : []),
+            ...(shift.day === T.napFrom ? [t('Sleeping crew stop restocking. Tap 😴 to wake them.')] : []),
             ...(nextTool ? [t('Hit the goal to unlock the {tool} for free.', { tool: nextTool.name[locale] })] : []),
           ],
           tips: [
             ...(shift.day === T.rushFrom ? [t('From today the middle of the day brings a rush: guests come close together. After it the street goes quiet for a while.')] : []),
             ...(shift.day === T.pestFrom ? [t('From today some guests are pests 💢 with half the patience. Bonk one with the squeaky hammer and they calm down, but tip nothing. Bonk a nice guest and they storm off.')] : []),
-            ...(shift.day === T.napFrom ? [t('From today the residents sometimes nod off 😴. Wake them before the beans or milk run out.')] : []),
             ...(shift.day === 1 ? [
               t('Behind you, {beans} keeps the beans and {milk} the milk. They fetch more when it runs low. Turn with the arrows to watch them.', { beans: crewName(0), milk: crewName(1) }),
               t('Americano: espresso, then hot water up to the band.'), t('Latte: espresso, then milk up to the band.'),
@@ -315,7 +316,10 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
         // A resident nods off: the window says who.
         const dozed = after.crew.findIndex((hand, at) => hand.doing === 'napping' && before.crew[at]?.doing !== 'napping');
         // Another word already across the window keeps its place: the chip still says who is napping.
-        if (dozed >= 0 && !bannerUntil) { banner(t('{name} nodded off!', { name: crewName(dozed) })); sound.play('fine'); }
+        if (dozed >= 0 && !bannerUntil) { banner(wakeHint(after.crew[dozed].job, crewName(dozed)), dozed); sound.play('fine'); }
+        if (move.action === 'nudge' && napBanner === move.who) {
+          hideBanner(ui); bannerUntil = 0;
+        }
       }
       if (after.stage === 'closing') { stopPour(); stopSwing(); closingAt = clockNow() + VERDICT_MS; }
     }
@@ -324,7 +328,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     tellLine();
   }
 
-  function banner(text: string) { showBanner(ui, text); bannerUntil = clockNow() + BANNER_MS; }
+  function banner(text: string, who?: number) { napBanner = who; showBanner(ui, text); bannerUntil = clockNow() + BANNER_MS; }
 
   /** The guest at the window takes what was made for them: one verdict for it all, the worst of the cups. */
   function handedOver(before: Extract<Shift, { stage: 'serving' }>, after: Shift) {
@@ -400,7 +404,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   }
 
   // The bench.
-  const press = (node: HTMLElement, move: () => Move | null) => node.addEventListener('click', () => { const next = move(); if (next) dispatch(next); });
+  const press = (node: HTMLButtonElement, move: () => Move | null) => node.addEventListener('click', () => { if (node.disabled) return; const next = move(); if (next) dispatch(next); });
   for (const [temp, node] of ui.cups) press(node, () => ({ action: 'cup', temp }));
   press(ui.brew, () => running() && !pouring && swing === null ? { action: 'brew' } : null);
   press(ui.delegate, () => running() ? { action: 'delegate' } : null);
@@ -436,10 +440,10 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   }
   for (const [liquid, node] of ui.pours) {
     const mine = () => { if (pouring === liquid) stopPour(); };
-    node.addEventListener('pointerdown', event => { if (event.button > 0) return; try { node.setPointerCapture(event.pointerId); } catch { /* no capture: the up still ends it */ } startPour(liquid, node); });
+    node.addEventListener('pointerdown', event => { if (node.disabled || event.button > 0) return; try { node.setPointerCapture(event.pointerId); } catch { /* no capture: the up still ends it */ } startPour(liquid, node); });
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur'] as const) node.addEventListener(type, mine);
     node.addEventListener('contextmenu', event => event.preventDefault());
-    node.addEventListener('keydown', event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); if (!event.repeat) startPour(liquid, node); } });
+    node.addEventListener('keydown', event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); if (!event.repeat && !node.disabled) startPour(liquid, node); } });
     node.addEventListener('keyup', event => { if (event.key === ' ' || event.key === 'Enter') mine(); });
   }
 
@@ -559,8 +563,9 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   function teamwork(live: ReturnType<typeof serving>, job: ReturnType<typeof machineJob>) {
     if (!live) return '';
     if (live.paying && live.book.owned.includes('cashier')) return t('{name} is away. Take payment.', { name: crewName(0) });
-    if (job?.blocked === 'busy') return t('{name} is busy. Make it by hand or wait.', { name: crewName(1) });
-    if (job?.blocked) return t(job.blocked === 'beans' ? 'Waiting for beans' : 'Waiting for milk');
+    if (job?.blocked === 'busy') return live.crew[1].doing === 'napping'
+      ? wakeHint('milk', crewName(1)) : t('{name} is busy. Make it by hand or wait.', { name: crewName(1) });
+    if (job?.blocked && (job.action === 'delegate' || !assisted)) return restock(job.blocked)[0];
     const made = live.secondBar?.made ?? live.trays[live.line[0]?.index]?.find(one => one.cup.machine === 'twin');
     if (!made || live.paying) return '';
     return t(live.secondBar ? '{name} is making a {drink}' : '{name} put a {drink} in the carrier', { name: crewName(1), drink: drinkOf(made.order.drink).name[locale] });
@@ -572,26 +577,31 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     if (cup && spilled(cup)) return [t('It spilled. Toss it and start again.'), 'bad', ui.toss];
     if (!steps) return ['', 'go', null];
     if (steps.some(step => step.state === 'wrong')) return [t('That is not what they asked for. Toss it and start again.'), 'bad', ui.toss];
-    if (job && !job.blocked) return job.action === 'brew'
-      ? [t('Brew the base in one tap, or make it by hand.'), 'do', ui.brew]
-      : [t('Let {name} start a {drink} while you work.', { name: crewName(1), drink: drinkOf(job.order.drink).name[locale] }), 'do', ui.delegate];
+    if (job?.action === 'brew') {
+      if (job.blocked === 'beans' || job.blocked === 'milk') return restock(job.blocked);
+      return [brewHint(job.order, locale), 'do', ui.brew];
+    }
+    if (job && !job.blocked) return [t('Let {name} start a {drink} while you work.', { name: crewName(1), drink: drinkOf(job.order.drink).name[locale] }), 'do', ui.delegate];
     const next = cup?.lid ? undefined : steps.find(step => step.state === 'todo');
     if (!next) return waiting ? ['', 'do', null] : [last, 'go', ui.hand];
     switch (next.kind) {
       case 'cup': return [t(next.temp === 'hot' ? 'Take a hot cup.' : 'Take an iced cup.'), 'do', ui.cups.get(next.temp) ?? null];
       case 'dripper': return [t('Put the dripper on the cup.'), 'do', ui.dripper];
-      case 'shots': return serving()?.stock.beans ? [t('Tap Espresso once for each shot.'), 'do', ui.shot] : [t('The beans are out. Wait for more, or wake whoever is napping.'), 'bad', napper()];
-      case 'pumps': return [t('Tap the bottle once for each pump.'), 'do', ui.pumps.get(next.syrup) ?? null];
-      case 'pour': if (next.liquid === 'milk' && !serving()?.stock.milk) return [t('The milk is out. Wait for more, or wake whoever is napping.'), 'bad', napper()];
+      case 'shots': return serving()?.stock.beans ? [t('Tap Espresso once for each shot.'), 'do', ui.shot] : restock('beans');
+      case 'pumps': return [t(cup?.machine === 'brewer' ? 'Brewed. Add {pumps}.' : 'Add {pumps}.', { pumps: pumpWords(next.syrup, next.want - next.have, locale) }), 'do', ui.pumps.get(next.syrup) ?? null];
+      case 'pour': if (next.liquid === 'milk' && !serving()?.stock.milk) return restock('milk');
         return [t(next.want > 1 ? 'Pour to a band, let go, and let it rest. Three times.' : 'Hold a pour button until the drink is in the pink band, then let go.'), 'do', ui.pours.get(next.liquid) ?? null];
-      case 'lid': return [t('Put the lid on.'), 'do', ui.lid];
+      case 'lid': return [t(cup?.machine === 'brewer' ? 'Brewed. Put the lid on.' : 'Put the lid on.'), 'do', ui.lid];
       case 'art': return ['', 'do', ui.art];
       default: return ['', 'do', null];
     }
   }
 
-  /** The chip of a resident who is napping, to be pressed. */
-  function napper(): HTMLButtonElement | null { const at = serving()?.crew.findIndex(hand => hand.doing === 'napping') ?? -1; return at >= 0 ? ui.crew[at] : null; }
+  function restock(job: CrewChip['job']): [string, 'bad', HTMLButtonElement | null] {
+    const who = serving()?.crew.findIndex(hand => hand.job === job && hand.doing === 'napping') ?? -1;
+    return who < 0 ? [t(job === 'beans' ? 'Waiting for beans' : 'Waiting for milk'), 'bad', null]
+      : [wakeHint(job, crewName(who)), 'bad', ui.crew[who]];
+  }
 
   let portraitLook: AtlasLook | undefined;
   async function showPortrait(look: AtlasLook | undefined) {
@@ -659,8 +669,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     const bench = `${atWindow}|${available}|${shift.stage}|${shift.book.tools}|${swing !== null}|${stock.beans > 0}|${stock.milk > 0}`;
     if (shown.cup !== cup || shown.bench !== bench) {
       shown.cup = cup; shown.bench = bench;
-      ui.brew.hidden = available !== 'brew'; ui.delegate.hidden = available !== 'delegate';
-      syncBench(ui, { cup, atWindow, active: shift.stage === 'serving', tools: shift.book.tools, swinging: swing !== null, stock });
+      syncBench(ui, { cup, atWindow, active: shift.stage === 'serving', tools: shift.book.tools, owned: shift.book.owned, available, swinging: swing !== null, stock });
       shown.look = cup ? cupLook(cup, bandOf(shift.book.owned)) : null;
       setMeter(ui, shown.look);
     }
@@ -687,8 +696,10 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     const [said, tone, cue] = (assisted || firstDay) && shift.stage === 'serving' && !paying ? nextStep(steps, cup, `${handing}!`, job, waiting) : ['', 'do' as const, null];
     setCue(ui, cue, tone);
     pointAt = !firstDay ? null : paying ? (ui.till.take.disabled ? null : ui.till.take) : cue;
-    const hint = said;
-    if (hint !== shown.hint) { shown.hint = hint; ui.hint.hidden = !hint; ui.hint.textContent = hint; ui.hint.dataset.tone = tone; }
+    if (said !== shown.hint) {
+      shown.hint = said; ui.hint.hidden = !said; ui.hint.textContent = said; ui.hint.dataset.tone = tone;
+      ui.hint.toggleAttribute('data-compact', cue === ui.brew || cup?.machine === 'brewer' || (tone === 'bad' && cue !== ui.toss));
+    }
     const more = now ? Math.max(0, now.line.length - 3) : 0;
     if (more !== shown.more) { shown.more = more; ui.more.hidden = !more; ui.more.textContent = more ? t('{count} more waiting', { count: more }) : ''; }
     // The hammer is there while someone stands at the window and has not got their cups yet.
