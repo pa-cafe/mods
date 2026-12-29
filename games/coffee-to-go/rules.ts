@@ -13,7 +13,7 @@ export const TOGO_VERSION = 6;
 export const togoTuning = {
   /** Steps a second. The clock is kept in whole steps. */
   hz: 10,
-  secondBarSteps: 24,
+  secondBarSteps: 24, twinRushGuests: 2,
   /** A cup holds 100. Pouring past it spills, and only a toss gets out of that. */
   full: 100,
   /** The most a cup can show, so a hand held on the pour does not grow a number without end. */
@@ -186,9 +186,10 @@ export function planDay(seed: number, day: number, toolCount: number, twin = fal
   // Who is a pest comes from a stream of its own, so the rest of the day is drawn as it was before there were pests.
   const temper = rolls((seed ^ Math.imul(day, 0x85EBCA6B)) | 0);
   const pick = <Item>(from: readonly Item[]) => from[Math.floor(roll() * from.length)];
-  const { guests: count, hot } = dayAt(day), menu = menuOf(toolCount), plan: Arrival[] = [];
+  const { guests: base, hot } = dayAt(day), menu = menuOf(toolCount), plan: Arrival[] = [];
+  const extra = twin && day >= T.rushFrom ? T.twinRushGuests : 0, count = base + extra;
   let at = 3, last: GuestId | null = null;
-  const rushing = (index: number) => day >= T.rushFrom && index >= Math.floor(count * T.rush[0]) && index < Math.ceil(count * T.rush[1]);
+  const rushing = (index: number) => day >= T.rushFrom && index >= Math.floor(base * T.rush[0]) && index < Math.ceil(base * T.rush[1]) + extra;
   for (let index = 0; index < count; index++) {
     const drink = index > 0 ? pick(menu) : day === 1 ? menu[0] : menu[menu.length - 1], recipe = drinkOf(drink);
     const temp = recipe.temps.length === 1 ? recipe.temps[0] : roll() < hot ? 'hot' : 'iced';
@@ -208,7 +209,8 @@ export function planDay(seed: number, day: number, toolCount: number, twin = fal
     plan.push({ guest, orders, at: at * T.hz, cash, rush: rushing(index), pest: index > 0 && day >= T.pestFrom && temper() < T.pest });
     last = guest;
     // In the rush the next guest is close behind, and after it the street is quiet for a while.
-    at += Math.round((T.gap + Math.floor(roll() * T.spread)) * (rushing(index + 1) ? T.rushGap : 1)) + (orders.length - 1) * T.extra + (rushing(index) && !rushing(index + 1) ? T.calm : 0);
+    const serialCups = orders.length - (twin && sideOrder(orders) ? 2 : 1);
+    at += Math.round((T.gap + Math.floor(roll() * T.spread)) * (rushing(index + 1) ? T.rushGap : 1)) + serialCups * T.extra + (rushing(index) && !rushing(index + 1) ? T.calm : 0);
   }
   return plan;
 }
@@ -501,6 +503,8 @@ function make(shift: Serving, move: Move): Serving {
   return { ...shift, cup, stock: used.beans || used.milk ? { beans: stock.beans - used.beans, milk: stock.milk - used.milk } : stock };
 }
 
+const sideOrder = (orders: readonly Order[]) => orders.slice(1).find(order => !drinkOf(order.drink).dripper);
+
 type Job = { action: 'brew' | 'delegate'; order: Order; blocked: 'busy' | 'beans' | 'milk' | null };
 
 export function machineJob(shift: Serving): Job | null {
@@ -513,7 +517,7 @@ export function machineJob(shift: Serving): Job | null {
     if (!order || order.temp !== cup.temp || cup.dripper || !untouched(cup) || drinkOf(order.drink).dripper) return null;
   } else {
     if (!book.owned.includes('twin') || shift.secondBar || !left.length || shift.trays[shift.line[0].index]?.length) return null;
-    order = left.slice(1).find(other => !drinkOf(other.drink).dripper);
+    order = sideOrder(left);
     if (!order) return null;
   }
   const blocked = !cup && crew[1].doing !== 'ready' ? 'busy'

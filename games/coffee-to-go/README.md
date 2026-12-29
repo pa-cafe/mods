@@ -67,7 +67,7 @@ The till carries over between days in one season. Furnishings remain optional at
 | --- | ---: | --- |
 | Auto brewer | 200 | Choose the right empty cup and tap once to pull the shots and fill to the line. Syrup, art, the lid and handover are yours. Manual brewing is always available. Pour-overs still use the dripper. |
 | Staffed till | 420 | The bean keeper handles payment and exact change when free. If they are fetching stock or asleep at handover, finish the transaction yourself. |
-| Second bar | 800 | Before taking a cup on a multi-cup order, ask the milk keeper to start another eligible drink. The first order each day includes an extra latte. The second station takes 2.4 seconds while you work on your own cup. |
+| Second bar | 800 | Before taking a cup on a multi-cup order, ask the milk keeper to start another eligible drink. The first order each day includes an extra latte. Two more guests arrive in the rush. A pair you can split takes one arrival slot. The second station takes 2.4 seconds while you work on your own cup. |
 
 Both stations draw from the same beans and milk. The second station reserves ingredients when the task starts. Its cup goes into the carrier, and the player hands over the completed order once. A departing guest cancels any unfinished second drink. The closing card counts metered cups, staff checkouts and second-bar cups separately. A new season starts with a hand-operated stand.
 

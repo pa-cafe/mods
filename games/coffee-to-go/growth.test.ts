@@ -169,6 +169,18 @@ describe('growing the takeaway window', () => {
     expect(run(noTwin, help)).toBe(noTwin);
   });
 
+  it('adds two rush guests without extending the first wait for the parallel latte', () => {
+    for (const day of [4, 5, 6]) {
+      const original = planDay(42, day, 3), twin = planDay(42, day, 3, true);
+      expect(twin).toHaveLength(original.length + 2);
+      expect(twin.filter(guest => guest.rush)).toHaveLength(original.filter(guest => guest.rush).length + 2);
+      expect(twin[0].orders[0]).toEqual(original[0].orders[0]);
+      expect(twin[0].orders[1].drink).toBe('latte');
+      expect(twin[1].at).toBe(original[1].at);
+      expect(twin.map(guest => guest.at)).toEqual([...new Set(twin.map(guest => guest.at))].sort((a, b) => a - b));
+    }
+  });
+
   it('names the equipment and shop stages in each language', () => {
     for (const id of expansionIds) for (const language of locales) {
       for (const text of [upgrades[id].stage, upgrades[id].name, upgrades[id].does]) expect(text[language].trim()).not.toBe('');

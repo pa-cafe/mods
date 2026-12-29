@@ -20,7 +20,7 @@ const expansions = {
   twin: {
     price: 800,
     name: { en: 'Second bar', 'zh-TW': '第二吧台', 'zh-CN': '第二吧台', ja: '第2カウンター', ko: '두 번째 바' },
-    does: { en: 'Let your milk keeper make a second drink while you work. Open with a pair each day.', 'zh-TW': '多杯單可請管牛奶的夥伴同步做一杯。每天首單有兩杯。', 'zh-CN': '多杯单可请管牛奶的伙伴同步做一杯。每天首单有两杯。', ja: '複数注文ではミルク担当に1杯を任せられる。毎朝最初の注文は2杯。', ko: '여러 잔 주문 시 우유 담당에게 한 잔을 맡겨요. 첫 주문은 매일 두 잔이에요.' },
+    does: { en: 'Before taking a cup, let your milk keeper make one in parallel. First order for two, plus two extra rush guests.', 'zh-TW': '拿杯前可請管牛奶的夥伴同步做一杯。每天首單兩杯，尖峰多兩位客人。', 'zh-CN': '拿杯前可请管牛奶的伙伴同步做一杯。每天首单两杯，高峰多两位客人。', ja: 'カップを取る前にミルク担当に1杯おまかせ。毎朝の初注文は2杯、ピーク時のお客は2人増える。', ko: '컵을 들기 전에 우유 담당에게 한 잔을 맡겨요. 첫 주문은 두 잔, 혼잡 시간에는 손님 두 명이 더 와요.' },
     stage: { en: 'Twin-bar café', 'zh-TW': '雙吧台咖啡店', 'zh-CN': '双吧台咖啡店', ja: 'ダブルバーカフェ', ko: '더블 바 카페' },
   },
 } as const satisfies Record<Expansion, { price: number; name: Localized; does: Localized; stage: Localized }>;
