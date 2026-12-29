@@ -94,6 +94,8 @@ export class Kiosk {
   private readonly replaced = new Map<UpgradeId, THREE.Object3D>(); private bought: readonly UpgradeId[] = [];
   private readonly brewing = new THREE.Group();
   private readonly level: THREE.Mesh;
+  private readonly till: THREE.CanvasTexture;
+  private sales = -1;
   private readonly bulbs: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>[] = [];
   /** The beans in the big jar on the left, and the milk cartons on the right: they show how much is left. */
   private readonly beans: THREE.Mesh; private readonly cartons: THREE.Object3D[] = [];
@@ -243,7 +245,11 @@ export class Kiosk {
       part(new RoundedBoxGeometry(0.215, 0.109, 0.045, 2, 0.012), gold, 0, 0.33, 0),
       part(new RoundedBoxGeometry(0.19, 0.084, 0.012, 2, 0.006), dark, 0, 0.33, 0.023),
     );
-    for (const x of [-0.045, 0, 0.045]) cashier.add(part(new RoundedBoxGeometry(0.031, 0.056, 0.005, 1, 0.002), lamp, x, 0.33, 0.031), part(new THREE.BoxGeometry(0.015, 0.04, 0.003), dark, x, 0.33, 0.035));
+    const display = document.createElement('canvas');
+    display.width = 384; display.height = 160;
+    this.till = own(new THREE.CanvasTexture(display)); this.till.colorSpace = THREE.SRGBColorSpace;
+    cashier.add(part(new THREE.PlaneGeometry(0.18, 0.075), own(new THREE.MeshBasicMaterial({ map: this.till, toneMapped: false })), 0, 0.33, 0.03));
+    this.takings(0);
     for (const [id, extra] of [['awning', awning], ['guide', guide], ['neon', lit], ['lights', lights], ['brewer', brewer], ['cashier', cashier], ['twin', twin]] as const) { extra.visible = false; this.extras.set(id, extra); group.add(extra); }
 
     // Behind the barista: a floor, two side walls and a back wall with a door, the bean corner on the left and the milk corner on the right.
@@ -337,6 +343,16 @@ export class Kiosk {
   stock(beans: number, milk: number) {
     this.beans.scale.y = Math.max(0.001, Math.min(1, beans) * 0.6);
     this.cartons.forEach((carton, at) => { carton.visible = milk > at / this.cartons.length + 0.001; });
+  }
+
+  takings(sales: number) {
+    if (sales === this.sales) return;
+    this.sales = sales;
+    const display = this.till.image as HTMLCanvasElement, ctx = display.getContext('2d')!;
+    ctx.fillStyle = '#172820'; ctx.fillRect(0, 0, display.width, display.height);
+    ctx.fillStyle = '#B5FFD7'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '900 108px monospace';
+    ctx.fillText(`$${sales}`, display.width / 2, display.height / 2 + 6, display.width - 16);
+    this.till.needsUpdate = true;
   }
 
   /** How many cups wait in the carrier. */

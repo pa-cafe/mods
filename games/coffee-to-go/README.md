@@ -1,8 +1,8 @@
 # Coffee To Go
 
-A one-player game at a takeaway window. A guest comes up the street and says what they want. Nothing on the bench is a drink's own button: you take a cup, pull the shots, pour, pump the syrup, put on a lid and hand it out of the window, then take the money and count out the change. Five short days, each with a takings goal, and each goal made brings a new tool and a new drink. From the second day a guest may ask for several cups, which wait in a carrier. Perfect cups in a row set off a fever that doubles the tips, the middle of a day brings a rush and then a quiet spell, and the window shuts on the clock. After closing, the takings buy upgrades for the kiosk. After the fifth day the window stays open, with a goal that grows, until a day misses it. People play it in the browser, as practice. It has no score for the cafe to rank and no resident play.
+Run a takeaway window for one season. Make the first hot Americano by hand, then decide which jobs to hand off. Daily sales goals unlock new drinks. After closing, spend the season’s takings on equipment and furnishings. The first five days are guaranteed. Keep meeting the daily goal to stay open longer. The leaderboard ranks completed seasons by gross takings, including tips.
 
-繁體中文：一人玩的外帶窗口遊戲。客人走過來說想喝什麼。檯面上沒有「飲料按鈕」，一杯是你的手做出來的：拿杯、萃取、倒水或牛奶、壓糖漿、蓋杯蓋、遞出窗口，再收錢找零。五個短短的營業日，每天有營業目標，達標就多一樣器具和一款飲料。第二天起客人會一次點好幾杯，先放外帶提架再一起遞出。連續完美會進入熱潮，小費加倍；每天中段有一波尖峰，尖峰過後安靜一陣子，讓人把隊伍追上來；倒數結束就打烊。打烊後可以用營收買升級。第五天之後只要達標就繼續開店，目標一天比一天高。只在瀏覽器裡練習，不計入排行，也不開放住民遊玩。
+一人經營的外帶咖啡攤。親手做好第一杯熱美式，打烊後用營收買定量咖啡機，再請住民幫忙收銀、開第二吧台。每天達標還能免費解鎖新飲品。前五天保證營業，之後每天達標就能續開。排行榜採計整季營收，包含小費，購買設備不會扣分。
 
 ## The files
 
@@ -11,6 +11,7 @@ A one-player game at a takeaway window. A guest comes up the street and says wha
 | [`rules.ts`](rules.ts) | The rules, with no screen. `planDay` draws a day's guests from the game's seed, `madeAs` names what a cup is, `judge` marks it, `stepTogo` is the one reducer over a shift (opening, serving, closing, done) |
 | [`drinks.ts`](drinks.ts) | The bench as tables: what pours, what pumps, the tools the kiosk earns, and the menu, where a drink is a row that says which of those it takes |
 | [`guests.ts`](guests.ts) | The people who come: their look, their patience, and what they say to a perfect cup |
+| [`shop.ts`](shop.ts) | Equipment prices, the order in which stations open, and the full list of purchases |
 | [`upgrades.ts`](upgrades.ts) | What the takings can buy after closing: the awning, marked cups, the neon sign and the string lights, each with its price and what it does |
 | [`days.ts`](days.ts) | The five days: weather, how many come, how many of them want it hot, and the forecast that hints at that. `dayAt` gives the days after the fifth, which repeat the last three with the last day's crowd |
 | [`types.ts`](types.ts) | The small shared words: hot and iced, and the marks a cup can miss |
@@ -58,9 +59,21 @@ It has no pictures of its own. The guests and the street are BARISTA BLAST!!'s, 
 - **The residents behind the counter.** Two residents keep the bench stocked: one the beans (12 shots), one the milk (320 hundredths of a cup). A shot takes a shot of beans and milk pours only while there is milk. When either runs low, its resident goes out of the back door and comes back 6 seconds later with it full. From the second day each resident nods off once a day (twice from the fourth) at a time drawn from the seed, and fetches nothing until woken by a tap on their chip or 30 seconds go by. The arrows on the window turn the barista to the bean corner on the left or the milk corner on the right, to watch them; the cafe can pass its own residents through the host's `crew`.
 - **The shop.** After closing, what is in the till can buy upgrades, once each: an awning (guests wait a quarter longer), marked cups (a wider band to pour to), a neon sign (tips a quarter bigger) and string lights (a fever one perfect cup sooner). The total at the end counts everything taken in, whatever was spent.
 
+## Growing the shop
+
+The till carries over between days in one season. Furnishings remain optional at every stage. The shop shows the next station, what it does and how much more you need. Equipment appears at the counter the following morning.
+
+| Purchase | Cost | What changes |
+| --- | ---: | --- |
+| Auto brewer | 200 | Choose the right empty cup and tap once to pull the shots and fill to the line. Syrup, art, the lid and handover are yours. Manual brewing is always available. Pour-overs still use the dripper. |
+| Staffed till | 420 | The bean keeper handles payment and exact change when free. If they are fetching stock or asleep at handover, finish the transaction yourself. |
+| Second bar | 800 | Before taking a cup on a multi-cup order, ask the milk keeper to start another eligible drink. The first order each day includes an extra latte. The second station takes 2.4 seconds while you work on your own cup. |
+
+Both stations draw from the same beans and milk. The second station reserves ingredients when the task starts. Its cup goes into the carrier, and the player hands over the completed order once. A departing guest cancels any unfinished second drink. The closing card counts metered cups, staff checkouts and second-bar cups separately. A new season starts with a hand-operated stand.
+
 ## Sharing a season
 
-When a season ends, `ended` carries the season as a [`Receipt`](../kit/receipt.ts): the takings, days that made the goal, cups, perfect cups and the best season, with Muse and Claude at the side. The closing card offers "Share this season" when the carrying page passes `share`, and the page draws the picture with the kit's `drawReceipt`.
+When a season ends, `ended` carries the season as a [`Receipt`](../kit/receipt.ts): the shop stage, takings, days that made the goal, cups, perfect cups and the best season, with Muse and Claude at the side. The closing card offers "Share this season" when the carrying page passes `share`, and the page draws the picture with the kit's `drawReceipt`.
 
 ## The board
 
@@ -68,7 +81,7 @@ The rules draw everything from the seed and change only through `stepTogo`, so a
 
 The cafe hands out signed tickets, each a seed, and plays a log handed in again through `rescore` with `togoPlay`: the score is the takings that come out, and only for a season that is over. `seconds` is the least time those moves can have taken, a tenth of a second for each step of the clock and a third of that in a lull, so a season handed in faster than that is turned away.
 
-Changing anything that could make a recorded game play differently means a new version: copy `rules.ts` and `log.ts` aside as frozen, add them to `versions.ts`, then raise `TOGO_VERSION`.
+Version 6 adds metered brewing (`f`), delegation (`j`) and equipment (`u4` through `u6`). Versions 3, 4 and 5 keep their original logs and rules. When changing how a recorded game plays, copy `rules.ts` and `log.ts` aside as frozen, add them to `versions.ts`, then raise `TOGO_VERSION`.
 
 ## Add a drink
 

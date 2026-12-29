@@ -15,7 +15,7 @@ export const togoCard = {
     share: true,
   },
   shelf: {
-    pitch: { 'zh-TW': '聽完點單、做好飲料，從窗口遞出去。', 'zh-CN': '听完点单、做好饮品，从窗口递出去。', ja: '注文を聞いて、ドリンクを作って、窓から手渡そう。', ko: '주문을 듣고 음료를 만들어 창문으로 건네세요.', en: 'Take the order, pour the drink, and hand it out of the window.' },
+    pitch: { 'zh-TW': '親手做第一杯，賺錢添購設備，和夥伴一起開雙吧台。', 'zh-CN': '亲手做第一杯，赚钱添购设备，和伙伴一起开双吧台。', ja: '最初の一杯は手作り。売上で設備をそろえ、仲間と二つのカウンターを切り盛りしよう。', ko: '첫 잔은 직접 만들고, 번 돈으로 장비를 사서 동료와 두 개의 바를 운영하세요.', en: 'Make your first cup by hand. Spend your takings on equipment and run two bars with your crew.' },
     cover: ['muse', 'claude'],
     tint: ['#c98b5a', '#3b2418'],
     plays: 'one',

@@ -393,6 +393,7 @@ export type Card = {
   title: string; sub?: string; glyph?: string; rows?: readonly [string, string][]; notes?: readonly string[]; flash?: string; action: string;
   /** How far the day's takings came toward its goal, 0 to 1 and beyond. */
   bar?: number;
+  tips?: readonly string[];
   growth?: { name: string; level: number; detail: string };
   /** What the till can buy tonight. */
   shop?: { purse: number; items: readonly ShopItem[]; buy(upgrade: UpgradeId): void };
@@ -419,6 +420,7 @@ export function showCard(ui: Ui, card: Card, onAction: () => void) {
     ...(card.rows ? [h('dl', { class: 'ctg-card-rows' }, ...card.rows.map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value))))] : []),
     ...(card.shop ? [shopOf(card.shop)] : []),
     ...(card.notes ?? []).map(note => h('p', { class: 'ctg-card-note' }, note)),
+    ...(card.tips?.length ? [h('details', { class: 'ctg-tips' }, h('summary', {}, t('Serving tips')), ...card.tips.map(tip => h('p', {}, tip)))] : []),
     ...(card.aside ? [ui.notice] : []));
   const panel = h('div', { class: 'ctg-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-card-title' },
     info,
@@ -500,7 +502,7 @@ export function showRecipes(ui: Ui, count: number, locale: Locale, close: () => 
   });
   const next = tools[count];
   const panel = h('div', { class: 'ctg-notebook', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-book-title' }, h('div', { class: 'ctg-notebook-head' }, heading, h('div', { class: 'ctg-notebook-tools' }, ui.assist, ui.sound, done)), ui.notice, ...rows,
-    ...(next ? [h('p', { class: 'ctg-empty' }, `🔒 ${next.name[locale]} · ${t('Make the goal and a new tool arrives tomorrow.')}`)] : []));
+    ...(next ? [h('p', { class: 'ctg-empty' }, `🔒 ${t('Hit the goal to unlock the {tool} for free.', { tool: next.name[locale] })}`)] : []));
   showPanel(ui, panel, done);
 }
 

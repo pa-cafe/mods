@@ -260,7 +260,12 @@ ${iconRules}
 .ctg-card-note { margin:0; font-size:14px; font-weight:700; }
 /* The shop on the closing card. */
 .ctg-card:has(.ctg-growth) { width:min(408px,100%); }
-.ctg-card:has(.ctg-shop) .ctg-card-glyph { display:none; }
+.ctg-card:has(.ctg-shop) :is(.ctg-card-glyph, .ctg-card-bar) { display:none; }
+.ctg-card:has(.ctg-shop) { padding-block:12px; }
+.ctg-card:has(.ctg-shop) h2 { font-size:21px; }
+.ctg-tips { padding:0 12px; border-radius:12px; background:#F0E5D2; text-align:start; }
+.ctg-tips summary { cursor:pointer; font-weight:800; padding:12px 0; }
+.ctg-tips p { margin:0 0 10px; line-height:1.4; }
 .ctg-card:has(.ctg-shop) .ctg-card-info { gap:6px; }
 .ctg-growth { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px 12px; padding:7px; background:#E3F3DF; border-radius:12px; }
 .ctg-growth b { font-size:15px; }
@@ -281,7 +286,8 @@ ${iconRules}
 .ctg-shop-item.featured small { color:var(--bean); font-size:11px; font-weight:800; }
 .ctg-shop-item.featured b { font-size:16px; }
 .ctg-shop-item.featured .ctg-icon { width:30px; height:30px; }
-.ctg-shop-item .ctg-price { text-align:center; gap:5px; }
+.ctg-shop-item .ctg-price { text-align:center; gap:5px; font-size:14px; }
+.ctg-price .ctg-buy { font-weight:900; min-height:42px; }
 .ctg-price strong { font-size:11px; color:#B82555; }
 @container counter-overlay (max-width:330px) {
   .ctg-shop-item { gap:5px; }

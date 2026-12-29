@@ -28,7 +28,6 @@ export const togoMessages = [
 
   // The goal of the day, and what making it brings.
   ['Today’s goal: {coins} coins', '今日目標：{coins} 元', '今日目标：{coins} 元', '今日の目標：{coins}コイン', '오늘의 목표: {coins}원'],
-  ['Make the goal and a new tool arrives tomorrow.', '達標的話，明天會多一樣新設備。', '达标的话，明天会多一样新设备。', '目標を達成すると、明日は新しい道具が届きます。', '목표를 채우면 내일 새 도구가 들어와요.'],
   ['Today’s takings', '今日營業額', '今日营业额', '今日の売上', '오늘 매출'],
   ['Goal', '目標', '目标', '目標', '목표'],
   ['Last call', '最後點單', '最后点单', 'ラストオーダー', '마지막 주문'],
@@ -46,6 +45,10 @@ export const togoMessages = [
   ['Counted', '已數', '已数', '数えた分', '센 금액'],
   ['Shop', '小店升級', '小店升级', 'お店の改装', '가게 업그레이드'],
   ['{coins} in the till to spend', '錢櫃裡可用 {coins} 元', '钱柜里可用 {coins} 元', '使えるお金 {coins}コイン', '쓸 수 있는 돈 {coins}원'],
+  ['Serving tips', '營業小撇步', '营业小技巧', '接客のヒント', '영업 팁'],
+  ['Follow the pointing hand to serve your first hot Americano.', '跟著手指，做出第一杯熱美式。', '跟着手指，做出第一杯热美式。', '指の案内に沿って、最初のホットアメリカーノを作ろう。', '손가락을 따라 첫 따뜻한 아메리카노를 만드세요.'],
+  ['Bonk only 💢 guests. Tap 😴 to wake your crew.', '只敲冒出 💢 的客人。夥伴打瞌睡就點 😴 叫醒。', '只敲冒出 💢 的客人。伙伴打瞌睡就点 😴 叫醒。', '💢 のお客さんだけを叩こう。居眠り中の仲間は 😴 をタップ。', '💢 손님만 두드리세요. 😴 를 눌러 직원을 깨우세요.'],
+  ['Hit the goal to unlock the {tool} for free.', '今天達標，明天免費獲得{tool}。', '达标后，明天免费获得{tool}。', '目標達成で明日は{tool}が無料で使える。', '목표를 달성하면 내일 {tool} 무료 지급!'],
   ['Handmade stand', '手作咖啡攤', '手作咖啡摊', '手作りスタンド', '수제 커피 가판대'],
   ['Save {coins} coins for an auto brewer after closing.', '存到 {coins} 元，打烊後就能買定量咖啡機。', '存到 {coins} 元，打烊后就能买定量咖啡机。', '{coins}コイン貯めたら閉店後に自動抽出機が買える。', '{coins}원을 모아 영업이 끝나면 자동 추출기를 사세요.'],
   ['{coins} more to go', '還差 {coins} 元', '还差 {coins} 元', 'あと{coins}コイン', '{coins}원 더 필요해요'],
@@ -105,7 +108,7 @@ export const togoMessages = [
   ['Take a hot cup.', '拿一個熱杯。', '拿一个热杯。', 'ホット用のカップを取ります。', '따뜻한 컵을 꺼내요.'],
   ['Take an iced cup.', '拿一個冰杯。', '拿一个冰杯。', 'アイス用のカップを取ります。', '아이스 컵을 꺼내요.'],
   ['Put the dripper on the cup.', '把濾杯放到杯子上。', '把滤杯放到杯子上。', 'ドリッパーをカップにのせます。', '드리퍼를 컵에 올려요.'],
-  ['Tap Espresso once for each shot.', '每個 shot 按一次濃縮。', '每个 shot 按一次浓缩。', 'ショットの数だけエスプレッソを押します。', '샷마다 에스프레소를 한 번씩 눌러요.'],
+  ['Tap Espresso once for each shot.', '每份濃縮按一下。', '每个 shot 按一次浓缩。', 'ショットの数だけエスプレッソを押します。', '샷마다 에스프레소를 한 번씩 눌러요.'],
   ['Tap the bottle once for each pump.', '幾下糖漿就按幾次壓瓶。', '几下糖浆就按几次压瓶。', 'ポンプの数だけボトルを押します。', '펌프 수만큼 병을 눌러요.'],
   ['Pour to a band, let go, and let it rest. Three times.', '倒到色帶就放開，等它悶一下，一共三次。', '倒到色带就放开，等它闷一下，一共三次。', '帯まで注いだら離して蒸らします。三回くり返します。', '띠까지 붓고 손을 떼어 뜸을 들여요. 세 번 해요.'],
   ['Put the lid on.', '蓋上杯蓋。', '盖上杯盖。', 'フタをします。', '뚜껑을 덮어요.'],

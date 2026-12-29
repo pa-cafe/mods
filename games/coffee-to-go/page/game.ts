@@ -79,7 +79,7 @@ const off = (): Spot => ({ x: 0, y: 0, on: false });
 /** A resident's name, from their look. */
 const crewNames: Record<AtlasLook, string> = { dots: 'Dots', muse: 'Muse', claude: 'Claude', 'grok-bot': 'Grok', gemini: 'Gemini', deepseek: 'DeepSeek', qwen: 'Qwen', doubao: 'Doubao' };
 /** The picture the game starts with, and keeps if none can be opened: it shows nothing and the game does not need it. */
-const blank: Picture = { resize() {}, start() {}, daylight() {}, line() {}, bench() {}, served() {}, kept() {}, shelf() {}, turn() {}, crew() {}, bonk() {}, calm: false, heads: { front: off(), leaving: off() }, draw() {}, dispose() {} };
+const blank: Picture = { resize() {}, start() {}, daylight() {}, line() {}, bench() {}, served() {}, kept() {}, shelf() {}, takings() {}, turn() {}, crew() {}, bonk() {}, calm: false, heads: { front: off(), leaving: off() }, draw() {}, dispose() {} };
 
 /** The three.js scene, loaded when it is wanted: a page without WebGL never downloads it. */
 async function openScene(canvas: HTMLCanvasElement, onAssetStatus?: (status: AssetStatus) => void): Promise<Picture | null> {
@@ -168,7 +168,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   function card(): Card | null {
     switch (shift.stage) {
       case 'opening': {
-        const day = dayOf(shift.day);
+        const day = dayOf(shift.day), nextTool = tools[shift.book.tools];
         return {
           title: t('Day {day}', { day: shift.day }), sub: day.name[locale], glyph: weatherGlyph[day.weather],
           flash: t('Today’s goal: {coins} coins', { coins: shift.goal }),
@@ -176,12 +176,21 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
           notes: [
             `${t('Forecast')}: ${day.forecast[locale]}`,
             ...(arrived ? [`${t('New today: {tool}', { tool: tools.find(tool => tool.id === arrived)!.name[locale] })}. ${t(lessons[arrived])}`] : []),
+            ...(shift.day === 1 ? [t('Follow the pointing hand to serve your first hot Americano.')] : []),
             ...(shift.day === T.multiFrom ? [t('From today a guest may ask for several cups. They wait in the carrier and go out together.')] : []),
+            ...(shift.day === T.pestFrom ? [t('Bonk only 💢 guests. Tap 😴 to wake your crew.')] : []),
+            ...(nextTool ? [t('Hit the goal to unlock the {tool} for free.', { tool: nextTool.name[locale] })] : []),
+          ],
+          tips: [
             ...(shift.day === T.rushFrom ? [t('From today the middle of the day brings a rush: guests come close together. After it the street goes quiet for a while.')] : []),
             ...(shift.day === T.pestFrom ? [t('From today some guests are pests 💢 with half the patience. Bonk one with the squeaky hammer and they calm down, but tip nothing. Bonk a nice guest and they storm off.')] : []),
             ...(shift.day === T.napFrom ? [t('From today the residents sometimes nod off 😴. Wake them before the beans or milk run out.')] : []),
-            ...(shift.day === 1 ? [t('Behind you, {beans} keeps the beans and {milk} the milk. They fetch more when it runs low. Turn with the arrows to watch them.', { beans: crewName(0), milk: crewName(1) }), t('Americano: espresso, then hot water up to the band.'), t('Latte: espresso, then milk up to the band.'), t('A guest who waits too long walks off.'), t('The window shuts when the clock runs out. Anyone still in line behind the window goes home.'), t('{count} perfect cups in a row start a fever: double tips for a while.', { count: feverOf(shift.book.owned) })] : []),
-            ...(shift.book.tools < tools.length ? [t('Make the goal and a new tool arrives tomorrow.')] : []),
+            ...(shift.day === 1 ? [
+              t('Behind you, {beans} keeps the beans and {milk} the milk. They fetch more when it runs low. Turn with the arrows to watch them.', { beans: crewName(0), milk: crewName(1) }),
+              t('Americano: espresso, then hot water up to the band.'), t('Latte: espresso, then milk up to the band.'),
+              t('A guest who waits too long walks off.'), t('The window shuts when the clock runs out. Anyone still in line behind the window goes home.'),
+              t('{count} perfect cups in a row start a fever: double tips for a while.', { count: feverOf(shift.book.owned) }),
+            ] : []),
           ],
           action: t('Open the window'),
         };
@@ -466,7 +475,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     if (event.key === 'Escape' && sheet) { event.preventDefault(); closeRecipes(); return; }
     if (event.key !== 'Tab' || !covered()) return;
     // Focus stays on the sheet: Tab goes round its buttons.
-    const stops = [...ui.scrim.querySelectorAll<HTMLElement>('button:not(:disabled, [hidden]), [tabindex="0"]')];
+    const stops = [...ui.scrim.querySelectorAll<HTMLElement>('button:not(:disabled, [hidden]), summary, [tabindex="0"]')];
     if (!stops.length) return;
     const first = stops[0], end = stops[stops.length - 1], at = document.activeElement;
     if (event.shiftKey && (at === first || !ui.scrim.contains(at))) { event.preventDefault(); end.focus(); }
@@ -628,6 +637,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
     if (shown.hud !== hud) {
       shown.hud = hud;
       ui.frame.dataset.stage = shift.stage;
+      if (shift.book.owned.includes('cashier')) picture.takings(sales);
       setHud(ui, { day, weather: dayOf(day).weather, sales, goal, streak: shift.book.streak, left: untilShut, span, called, fever, feverAt: feverOf(shift.book.owned) });
     }
     // The light follows the clock toward evening, and is nearly there by last call: a day that is served quickly closes soon after it.
@@ -763,7 +773,7 @@ export function playTogo(root: HTMLElement, options: TogoOptions = {}): TogoGame
   function attach(next: Picture) {
     if (disposed) { next.dispose(); return; }
     picture = next; picture.calm = motionOff(); measure();
-    shown.shelf = -1;
+    shown.shelf = -1; shown.hud = '';
     told.cup = undefined; told.line = ''; told.crew = '';
     picture.start(dayOf(shift.day).weather, shift.book.tools, shift.book.owned); toldLight = -1;
     picture.turn(view);

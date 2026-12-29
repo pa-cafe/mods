@@ -14,10 +14,10 @@ const steps = () => [...root.querySelectorAll('.ctg-step')].map(node => `${(node
 
 /** A stand-in for the scene: it remembers what it was told, and says where heads are when it is told to. There is no WebGL here. */
 function standIn() {
-  const told = { weather: [] as string[], line: [] as (readonly Queued[])[], bench: [] as { cup: Cup | null; pouring: LiquidId | null }[], served: [] as { key: string; stars: number; cup: Cup }[], kept: [] as Cup[], shelf: [] as number[], progress: [] as (number | null)[], turned: [] as string[], bonked: [] as string[], crew: [] as string[], tools: [] as number[], owned: [] as (readonly string[])[], light: [] as number[], disposed: 0, resized: 0 };
+  const told = { weather: [] as string[], line: [] as (readonly Queued[])[], bench: [] as { cup: Cup | null; pouring: LiquidId | null }[], served: [] as { key: string; stars: number; cup: Cup }[], kept: [] as Cup[], shelf: [] as number[], progress: [] as (number | null)[], sales: [] as number[], turned: [] as string[], bonked: [] as string[], crew: [] as string[], tools: [] as number[], owned: [] as (readonly string[])[], light: [] as number[], disposed: 0, resized: 0 };
   const picture: Picture = {
     resize: () => { told.resized++; }, start: (weather, tools, owned) => { told.weather.push(weather); told.tools.push(tools); told.owned.push(owned); }, daylight: share => { told.light.push(share); }, line: queued => { told.line.push(queued); }, bench: (cup, pouring) => { told.bench.push({ cup, pouring }); },
-    served: (key, stars, cup) => { told.served.push({ key, stars, cup }); }, kept: cup => { told.kept.push(cup); }, shelf: (carried, progress) => { told.shelf.push(carried); told.progress.push(progress); }, turn: view => { told.turned.push(view); }, bonk: key => { told.bonked.push(key); }, crew: workers => { told.crew.push(workers.map(worker => `${worker.look}:${worker.doing}`).join()); }, calm: false,
+    served: (key, stars, cup) => { told.served.push({ key, stars, cup }); }, kept: cup => { told.kept.push(cup); }, takings: value => { told.sales.push(value); }, shelf: (carried, progress) => { told.shelf.push(carried); told.progress.push(progress); }, turn: view => { told.turned.push(view); }, bonk: key => { told.bonked.push(key); }, crew: workers => { told.crew.push(workers.map(worker => `${worker.look}:${worker.doing}`).join()); }, calm: false,
     heads: { front: { x: 150, y: 120, on: true }, leaving: { x: 200, y: 120, on: true } },
     draw() {}, dispose: () => { told.disposed++; },
   };
@@ -101,6 +101,9 @@ afterEach(() => { game.dispose(); vi.useRealTimers(); root.remove(); });
 describe('COFFEE TO GO page', () => {
   it('opens on a card for the day with its goal, and the bench waits behind it', () => {
     expect($('.ctg-card h2').textContent).toBe('Day 1');
+    expect($('.ctg-tips').hasAttribute('open')).toBe(false);
+    expect($('.ctg-tips').textContent).toContain('Dots');
+    expect($('.ctg-card').textContent).toContain('Cold brew tap for free');
     expect($('.ctg-card-flash').textContent).toMatch(/^Today’s goal: \d+ coins$/);
     expect($('.ctg-scrim').hasAttribute('hidden')).toBe(false);
     expect(button('Hot cup').disabled).toBe(true);
@@ -537,6 +540,7 @@ describe('COFFEE TO GO page', () => {
     expect($('.ctg-work').hidden).toBe(true);
     expect(scene.told.shelf.at(-1)).toBe(0);
     expect(scene.told.served.at(-1)?.stars).toBe(3);
+    expect(scene.told.sales.at(-1)).toBe(Number(/(\d+) \//.exec($('.ctg-goal').textContent!)![1]));
   });
 
   it('sells upgrades from the till at closing, and sets off a fever every fourth perfect cup in a row', async () => {
