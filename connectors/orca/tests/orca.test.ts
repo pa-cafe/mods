@@ -1040,4 +1040,119 @@ describe('Phase 2: remote dispatch, allowlist, outcomes, follow-ups, consent-gat
     expect(resOnMissing.sent).toBe(false);
     expect(deliveries).toHaveLength(0);
   });
+
+  it('rechecks shareReplies before each terminal.read and before posting op: reply (Codex 5086378825)', async () => {
+    const deviceId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    const deviceUrl = `https://pacafe.dnplus.dev/api/orca/desktop/device/${deviceId}`;
+    const profileId = deterministicProfileId('proj-consent', undefined, 'claude');
+    const task1 = '11111111-1111-4111-8111-111111111111';
+    const task2 = '22222222-2222-4222-8222-222222222222';
+    const repliesPosted: unknown[] = [];
+    const terminalsRead: string[] = [];
+    let releaseRead!: () => void;
+    let enteredRead!: () => void;
+    const readStarted = new Promise<void>(resolve => { enteredRead = resolve; });
+
+    const fake = createFakeOrca({
+      settings: { shareReplies: true },
+      secrets: {
+        [DESKTOP_SECRET_KEY]: JSON.stringify({ url: deviceUrl, deviceId, secret: `hdd_${'s'.repeat(43)}`, house: 'home', cafe: 'Cafe' }),
+      },
+      storage: {
+        [ALLOWLIST_STORAGE_KEY]: [{ id: profileId, projectId: 'proj-consent', agent: 'claude', enabled: true }],
+        [SESSIONS_STORAGE_KEY]: [
+          {
+            task: task1, id: 'sess-consent-1', profile: profileId, projectId: 'proj-consent', agent: 'claude',
+            workspaceId: 'wt-consent-1', terminalId: 'term-consent-1', shareReplies: true, status: 'turn-finished', turn: 1, replyUploadedTurn: 0,
+          },
+          {
+            task: task2, id: 'sess-consent-2', profile: profileId, projectId: 'proj-consent', agent: 'claude',
+            workspaceId: 'wt-consent-2', terminalId: 'term-consent-2', shareReplies: true, status: 'turn-finished', turn: 1, replyUploadedTurn: 0,
+          },
+        ],
+      },
+      onTerminalRead: async ({ terminalId }: { terminalId?: unknown }) => {
+        terminalsRead.push(String(terminalId ?? ''));
+        enteredRead();
+        await new Promise<void>(resolve => { releaseRead = resolve; });
+        return { lines: ['Sensitive output that must not upload after consent withdrawal'], truncated: false };
+      },
+    });
+    const wsMock = createMockWebSocketFactory();
+
+    await activate(fake.orca, {
+      syncIntervalMs: 0,
+      doneSettleMs: 5,
+      retryDelaysMs: [],
+      createWebSocket: wsMock.createWebSocket,
+      fetcher: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body));
+        if (body.op === 'sync') return new Response(JSON.stringify({ pending: [], inputs: [] }), { status: 200 });
+        if (body.op === 'reply') {
+          repliesPosted.push(body);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        throw new Error(`Unexpected op: ${body.op}`);
+      }) as typeof fetch,
+    });
+
+    await readStarted;
+    await fake.callPanel('updateSettings', { shareReplies: false });
+    releaseRead();
+    await new Promise(resolve => setTimeout(resolve, 25));
+
+    expect(terminalsRead).toEqual(['term-consent-1']);
+    expect(repliesPosted).toHaveLength(0);
+    await deactivate();
+  });
+
+  it('rejects pending workspace.create and agent.launch after dispatcher disposal while claim is in flight (Codex 5086378839)', async () => {
+    const deviceId = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
+    const deviceUrl = `https://pacafe.dnplus.dev/api/orca/desktop/device/${deviceId}`;
+    const existingWsProfile = deterministicProfileId('proj-live', undefined, 'claude');
+    const worktreeProfile = deterministicProfileId('proj-wt', undefined, 'codex');
+    const taskId = '33333333-3333-4333-8333-333333333333';
+    let enteredClaim!: () => void;
+    let releaseClaim!: () => void;
+    const claimStarted = new Promise<void>(resolve => { enteredClaim = resolve; });
+
+    const fake = createFakeOrca({
+      secrets: {
+        [DESKTOP_SECRET_KEY]: JSON.stringify({ url: deviceUrl, deviceId, secret: `hdd_${'d'.repeat(43)}`, house: 'home', cafe: 'Cafe' }),
+      },
+      storage: {
+        [ALLOWLIST_STORAGE_KEY]: [
+          { id: existingWsProfile, projectId: 'proj-live', workspaceId: 'wt-live', agent: 'claude', enabled: true },
+          { id: worktreeProfile, projectId: 'proj-wt', agent: 'codex', enabled: true },
+        ],
+      },
+    });
+    const wsMock = createMockWebSocketFactory();
+
+    await activate(fake.orca, {
+      syncIntervalMs: 0,
+      doneSettleMs: 5,
+      retryDelaysMs: [],
+      createWebSocket: wsMock.createWebSocket,
+      fetcher: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body));
+        if (body.op === 'sync') {
+          return new Response(JSON.stringify({ pending: [{ task: taskId, profile: existingWsProfile }], inputs: [] }), { status: 200 });
+        }
+        if (body.op === 'claim') {
+          enteredClaim();
+          await new Promise<void>(resolve => { releaseClaim = resolve; });
+          return new Response(JSON.stringify({ task: taskId, profile: existingWsProfile, prompt: 'Should never launch' }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    await claimStarted;
+    await deactivate();
+    releaseClaim();
+    await new Promise(resolve => setTimeout(resolve, 25));
+
+    expect(fake.hostCalls.some(c => c.method === 'agent.launch' || c.method === 'workspace.create')).toBe(false);
+  });
 });

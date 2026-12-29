@@ -88,6 +88,7 @@ export function createDispatcher({
   let folderProjectIds = new Set();
   let started = false;
   let stopped = false;
+  let lifecycleEpoch = 0;
   let wakeTimer = null;
   let wsReconnectTimer = null;
   let ws = null;
@@ -98,6 +99,10 @@ export function createDispatcher({
   let lastError = '';
   let lastSyncAt = 0;
   const handlingInputs = new Set();
+
+  function isLive(epoch = lifecycleEpoch) {
+    return !stopped && lifecycleEpoch === epoch;
+  }
 
   function hasCapability(kind) {
     const caps = grantedCapabilities();
@@ -409,9 +414,9 @@ export function createDispatcher({
     if (dirty) await saveSessions();
   }
 
-  async function maybeUploadReplies(connection) {
-    if (!canShareReplies()) return;
+  async function maybeUploadReplies(connection, epoch = lifecycleEpoch) {
     for (const item of sessions) {
+      if (!isLive(epoch) || !canShareReplies()) return;
       if (item.status !== 'turn-finished' || !item.terminalId || item.shareReplies !== true) continue;
       const turn = item.turn ?? 1;
       if ((item.replyUploadedTurn ?? 0) >= turn) continue;
@@ -421,6 +426,9 @@ export function createDispatcher({
       } catch {
         continue;
       }
+      if (!isLive(epoch) || !canShareReplies()) return;
+      const currentConn = await getConnection();
+      if (!isLive(epoch) || !currentConn || currentConn.secret !== connection.secret || !canShareReplies()) return;
       const rawText = stripTerminalOutput(reading?.lines);
       const cleaned = sanitizeReplyText(rawText, connection.secret);
       if (!cleaned) continue;
@@ -467,8 +475,8 @@ export function createDispatcher({
     }
   }
 
-  async function processInputOffer(connection, offer) {
-    if (handlingInputs.has(offer.task)) return;
+  async function processInputOffer(connection, offer, epoch = lifecycleEpoch) {
+    if (!isLive(epoch) || handlingInputs.has(offer.task)) return;
     const item = sessions.find(entry => entry.task === offer.task && entry.id === offer.session);
     if (!item || !item.terminalId || !findAllowedEntry(item.profile)) return;
     handlingInputs.add(offer.task);
@@ -480,7 +488,7 @@ export function createDispatcher({
         id: offer.id,
         terminal: item.terminalId,
       });
-      if (taken.revoked || !taken.body || typeof taken.body.text !== 'string') return;
+      if (!isLive(epoch) || taken.revoked || !taken.body || typeof taken.body.text !== 'string') return;
 
       const check = await postDevice(connection, {
         op: 'check',
@@ -489,9 +497,10 @@ export function createDispatcher({
         id: offer.id,
         terminal: item.terminalId,
       });
-      if (check.revoked || check.body?.ok !== true) return;
+      if (!isLive(epoch) || check.revoked || check.body?.ok !== true) return;
 
       const currentConn = await getConnection();
+      if (!isLive(epoch)) return;
       if (!currentConn || currentConn.secret !== connection.secret || !findAllowedEntry(item.profile)) {
         await postDevice(connection, {
           op: 'result',
@@ -534,13 +543,14 @@ export function createDispatcher({
     }
   }
 
-  async function processPendingTask(connection, pending) {
+  async function processPendingTask(connection, pending, epoch = lifecycleEpoch) {
+    if (!isLive(epoch)) return;
     const allowed = findAllowedEntry(pending?.profile);
     if (!allowed) return;
     if (sessions.some(item => item.task === pending.task)) return;
 
     const currentConn = await getConnection();
-    if (!currentConn || currentConn.secret !== connection.secret) return;
+    if (!isLive(epoch) || !currentConn || currentConn.secret !== connection.secret) return;
 
     const sessionId = randomUUID();
     const shareReplies = canShareReplies();
@@ -567,7 +577,7 @@ export function createDispatcher({
       paneKey: null,
       orcaSessionId: null,
       shareReplies,
-      status: 'starting',
+      status: isLive(epoch) ? 'starting' : 'unavailable',
       detail: null,
       turn: 1,
       replyUploadedTurn: 0,
@@ -576,11 +586,12 @@ export function createDispatcher({
     };
     sessions = [sessionRecord, ...sessions].slice(0, MAX_SESSIONS);
     await saveSessions();
+    if (!isLive(epoch)) return;
     onStateChanged?.();
 
     try {
       const connBeforeLaunch = await getConnection();
-      if (!connBeforeLaunch || connBeforeLaunch.secret !== connection.secret || !findAllowedEntry(allowed.id)) {
+      if (!isLive(epoch) || !connBeforeLaunch || connBeforeLaunch.secret !== connection.secret || !findAllowedEntry(allowed.id)) {
         sessionRecord.status = 'unavailable';
         await saveSessions();
         return;
@@ -639,15 +650,18 @@ export function createDispatcher({
   }
 
   async function runSync() {
-    if (stopped) return null;
+    const epoch = lifecycleEpoch;
+    if (!isLive(epoch)) return null;
     const connection = await getConnection();
-    if (!connection) {
+    if (!isLive(epoch) || !connection) {
       closeWakeSocket();
       return null;
     }
 
     await ensureWakeSocket();
+    if (!isLive(epoch)) return null;
     await reconcileSessionsWithHost();
+    if (!isLive(epoch)) return null;
 
     const profiles = toDesktopProfiles();
     const reports = buildReports(connection);
@@ -657,7 +671,7 @@ export function createDispatcher({
       offlineProfiles: [],
       reports,
     });
-    if (res.revoked) return null;
+    if (!isLive(epoch) || res.revoked) return null;
     if (res.status >= 400 || !res.body) {
       lastError = `Sync failed (${res.status})`;
       onStateChanged?.();
@@ -666,24 +680,28 @@ export function createDispatcher({
     lastError = '';
     lastSyncAt = now();
 
-    await maybeUploadReplies(connection);
+    await maybeUploadReplies(connection, epoch);
+    if (!isLive(epoch)) return null;
 
     for (const offer of Array.isArray(res.body.inputs) ? res.body.inputs.slice(0, 4) : []) {
-      await processInputOffer(connection, offer);
+      if (!isLive(epoch)) return null;
+      await processInputOffer(connection, offer, epoch);
     }
+    if (!isLive(epoch)) return null;
 
     const nextPending = Array.isArray(res.body.pending)
       ? res.body.pending.find(entry => findAllowedEntry(entry.profile) && !sessions.some(item => item.task === entry.task))
       : null;
     if (nextPending) {
-      await processPendingTask(connection, nextPending);
+      await processPendingTask(connection, nextPending, epoch);
+      if (!isLive(epoch)) return null;
       const afterConn = await getConnection();
-      if (afterConn && afterConn.secret === connection.secret) {
+      if (isLive(epoch) && afterConn && afterConn.secret === connection.secret) {
         await postDevice(afterConn, { op: 'sync', profiles: toDesktopProfiles(), offlineProfiles: [], reports: buildReports(afterConn) }).catch(() => undefined);
       }
     }
 
-    onStateChanged?.();
+    if (isLive(epoch)) onStateChanged?.();
     return res.body;
   }
 
@@ -814,17 +832,21 @@ export function createDispatcher({
 
   async function start() {
     stopped = false;
+    lifecycleEpoch += 1;
     await init();
     const connection = await getConnection();
-    if (connection) {
+    if (connection && !stopped) {
       await refreshProjects();
-      await ensureWakeSocket();
-      scheduleSync(0);
+      if (!stopped) {
+        await ensureWakeSocket();
+        scheduleSync(0);
+      }
     }
   }
 
   function dispose() {
     stopped = true;
+    lifecycleEpoch += 1;
     closeWakeSocket();
     clearTimer(wakeTimer);
     wakeTimer = null;
