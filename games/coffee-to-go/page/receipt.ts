@@ -1,9 +1,26 @@
 import type { Receipt } from '../../kit/receipt.ts';
 import { togoCard } from '../card.ts';
-import type { Shift } from '../rules.ts';
+import type { Served, Shift } from '../rules.ts';
+import { expansionIds, stageOf, upgrades } from '../shop.ts';
 import { togoHost } from './host.ts';
 import { t } from './i18n.ts';
 import type { Card } from './ui.ts';
+
+export function growth(shift: Shift, served?: readonly Served[]) {
+  const stage = stageOf(shift.book.owned), locale = togoHost().locale();
+  const name = stage ? upgrades[stage].stage[locale] : t('Handmade stand');
+  const level = stage ? expansionIds.indexOf(stage) + 1 : 0;
+  if (!served) return { name, level, detail: stage ? upgrades[stage].does[locale] : t('Save {coins} coins for an auto brewer after closing.', { coins: upgrades.brewer.price }) };
+  const brews = served.filter(one => one.cup?.machine === 'brewer').length;
+  const payments = served.filter(one => one.cashier).length;
+  const twins = served.filter(one => one.cup?.machine === 'twin').length;
+  const detail = [
+    brews && t('Auto brewed ×{count}', { count: brews }),
+    payments && t('Staff checkout ×{count}', { count: payments }),
+    twins && t('Second bar ×{count}', { count: twins }),
+  ].filter(Boolean).join(' · ');
+  return { name, level, detail };
+}
 
 function daysOnTarget(shift: Shift): [string, string] {
   return [t('Days on target'), t('{made} of {days}', { made: shift.book.met, days: shift.day })];
@@ -18,7 +35,7 @@ export function togoClosingCard(shift: Shift, best: number, record: boolean): Ca
   ];
   if (book.spent) rows.push([t('Shop costs'), t('{coins} coins', { coins: book.spent })]);
   return {
-    title: t('The window is shut'), glyph: '☕', rows,
+    title: t('The window is shut'), glyph: '☕', rows, growth: growth(shift, book.log),
     ...(record ? { flash: t('New best!') } : {}),
     notes: best > book.till ? [t('Best total {coins}', { coins: best })] : [],
     action: t('Play again'),
@@ -30,8 +47,9 @@ export function togoReceipt(shift: Shift, best: number, record: boolean): Receip
   const { book } = shift, locale = togoHost().locale();
   // A guest who walked away is in the log too, with no cup.
   const handed = book.log.filter(served => served.cup);
+  const stage = stageOf(book.owned);
   return {
-    game: togoCard.id, title: `☕ ${togoCard.title[locale]}`, label: togoCard.score.label[locale], headline: t('{coins} coins', { coins: book.till.toLocaleString(locale) }),
+    game: togoCard.id, title: `☕ ${togoCard.title[locale]}`, label: [stage && upgrades[stage].stage[locale], togoCard.score.label[locale]].filter(Boolean).join(' · '), headline: t('{coins} coins', { coins: book.till.toLocaleString(locale) }),
     ...(record ? { badge: t('New best!') } : {}),
     rows: [
       daysOnTarget(shift),

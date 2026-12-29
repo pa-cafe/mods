@@ -17,6 +17,7 @@ function fakePicture(): Picture & { disposed: boolean } {
     served() {},
     kept() {},
     shelf() {},
+    takings() {},
     turn() {},
     crew() {},
     bonk() {},
