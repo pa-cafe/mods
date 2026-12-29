@@ -1429,4 +1429,216 @@ describe('Phase 2: remote dispatch, allowlist, outcomes, follow-ups, consent-gat
     expect(sessionsFinal.find(s => s.task === taskWorkingA)?.status).toBe('unavailable');
     await deactivate();
   });
+
+  it('revalidates lifecycle, connection, and allowlist permission before retrying terminal.sendText after workspace.open (Codex 5086662203)', async () => {
+    const deviceId = 'ffffffff-1111-4111-8111-111111111111';
+    const deviceUrl = `https://pacafe.dnplus.dev/api/orca/desktop/device/${deviceId}`;
+    const profId = deterministicProfileId('proj-retry', undefined, 'claude');
+    const taskId = '99999999-1111-4111-8111-111111111111';
+    const sessionId = 'sess-retry-1';
+    const inputId = 'aaaaaaaa-1111-4111-8111-111111111111';
+
+    let sendCalls1 = 0;
+    const results1: Array<Record<string, unknown>> = [];
+    let enteredOpen1!: () => void;
+    let releaseOpen1!: () => void;
+    const openStarted1 = new Promise<void>(resolve => { enteredOpen1 = resolve; });
+
+    const fake1 = createFakeOrca({
+      secrets: {
+        [DESKTOP_SECRET_KEY]: JSON.stringify({ url: deviceUrl, deviceId, secret: `hdd_${'r'.repeat(43)}`, house: 'home', cafe: 'Cafe' }),
+      },
+      agentsByWorkspace: {
+        'wt-retry': [{ terminalId: 'term-retry', agent: 'claude', state: 'working' }],
+      },
+      storage: {
+        [ALLOWLIST_STORAGE_KEY]: [{ id: profId, projectId: 'proj-retry', agent: 'claude', enabled: true }],
+        [SESSIONS_STORAGE_KEY]: [{
+          task: taskId, id: sessionId, profile: profId, projectId: 'proj-retry', agent: 'claude',
+          workspaceId: 'wt-retry', terminalId: 'term-retry', shareReplies: false, status: 'working', turn: 1, replyUploadedTurn: 0,
+        }],
+      },
+      onTerminalSendText: () => {
+        sendCalls1 += 1;
+        if (sendCalls1 === 1) throw new Error('terminal is outside the active worktree');
+        return { accepted: true };
+      },
+      onWorkspaceOpen: async () => {
+        enteredOpen1();
+        await new Promise<void>(resolve => { releaseOpen1 = resolve; });
+        return { opened: true };
+      },
+    });
+    const wsMock1 = createMockWebSocketFactory();
+
+    await activate(fake1.orca, {
+      syncIntervalMs: 0,
+      doneSettleMs: 5,
+      retryDelaysMs: [],
+      createWebSocket: wsMock1.createWebSocket,
+      fetcher: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        if (body.op === 'sync') {
+          return new Response(JSON.stringify({
+            pending: [],
+            inputs: sendCalls1 === 0 ? [{ task: taskId, session: sessionId, terminal: 'term-retry', id: inputId }] : [],
+          }), { status: 200 });
+        }
+        if (body.op === 'take') return new Response(JSON.stringify({ text: 'Continue after reopen', remaining: 5000 }), { status: 200 });
+        if (body.op === 'check') return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        if (body.op === 'result') {
+          results1.push(body);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    await openStarted1;
+    await deactivate();
+    releaseOpen1();
+    await new Promise(resolve => setTimeout(resolve, 25));
+
+    expect(sendCalls1).toBe(1);
+    expect(results1).toHaveLength(0);
+
+    // Also verify allowlist revocation while workspace.open is pending prevents retry and refuses the input
+    let sendCalls2 = 0;
+    const results2: Array<Record<string, unknown>> = [];
+    let enteredOpen2!: () => void;
+    let releaseOpen2!: () => void;
+    const openStarted2 = new Promise<void>(resolve => { enteredOpen2 = resolve; });
+
+    const fake2 = createFakeOrca({
+      secrets: {
+        [DESKTOP_SECRET_KEY]: JSON.stringify({ url: deviceUrl, deviceId, secret: `hdd_${'r'.repeat(43)}`, house: 'home', cafe: 'Cafe' }),
+      },
+      projects: [{ id: 'proj-retry', name: 'Retry Repo', kind: 'git', path: '/retry' }],
+      agentsByWorkspace: {
+        'wt-retry': [{ terminalId: 'term-retry', agent: 'claude', state: 'working' }],
+      },
+      storage: {
+        [ALLOWLIST_STORAGE_KEY]: [{ id: profId, projectId: 'proj-retry', projectName: 'Retry Repo', agent: 'claude', enabled: true }],
+        [SESSIONS_STORAGE_KEY]: [{
+          task: taskId, id: sessionId, profile: profId, projectId: 'proj-retry', agent: 'claude',
+          workspaceId: 'wt-retry', terminalId: 'term-retry', shareReplies: false, status: 'working', turn: 1, replyUploadedTurn: 0,
+        }],
+      },
+      onTerminalSendText: () => {
+        sendCalls2 += 1;
+        if (sendCalls2 === 1) throw new Error('terminal is outside the active worktree');
+        return { accepted: true };
+      },
+      onWorkspaceOpen: async () => {
+        enteredOpen2();
+        await new Promise<void>(resolve => { releaseOpen2 = resolve; });
+        return { opened: true };
+      },
+    });
+    const wsMock2 = createMockWebSocketFactory();
+
+    await activate(fake2.orca, {
+      syncIntervalMs: 0,
+      doneSettleMs: 5,
+      retryDelaysMs: [],
+      createWebSocket: wsMock2.createWebSocket,
+      fetcher: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        if (body.op === 'sync') {
+          return new Response(JSON.stringify({
+            pending: [],
+            inputs: sendCalls2 === 0 ? [{ task: taskId, session: sessionId, terminal: 'term-retry', id: inputId }] : [],
+          }), { status: 200 });
+        }
+        if (body.op === 'take') return new Response(JSON.stringify({ text: 'Continue after allowlist removal', remaining: 5000 }), { status: 200 });
+        if (body.op === 'check') return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        if (body.op === 'result') {
+          results2.push(body);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    await openStarted2;
+    await fake2.callPanel('setAllowlist', { entries: [] });
+    releaseOpen2();
+    await new Promise(resolve => setTimeout(resolve, 25));
+
+    expect(sendCalls2).toBe(1);
+    expect(results2).toEqual([expect.objectContaining({ op: 'result', outcome: 'refused' })]);
+    await deactivate();
+  });
+
+  it('rechecks that session is still turn-finished on the captured turn after terminal.read before posting op: reply (Codex 5086662213)', async () => {
+    const deviceId = 'ffffffff-2222-4222-8222-222222222222';
+    const deviceUrl = `https://pacafe.dnplus.dev/api/orca/desktop/device/${deviceId}`;
+    const profId = deterministicProfileId('proj-turn', undefined, 'claude');
+    const taskId = '99999999-2222-4222-8222-222222222222';
+    const repliesPosted: Array<Record<string, unknown>> = [];
+    let releaseRead!: () => void;
+    let enteredRead!: () => void;
+    const readStarted = new Promise<void>(resolve => { enteredRead = resolve; });
+
+    const agentRecord = { terminalId: 'term-turn', agent: 'claude', state: 'done' };
+    const fake = createFakeOrca({
+      settings: { shareReplies: true },
+      secrets: {
+        [DESKTOP_SECRET_KEY]: JSON.stringify({ url: deviceUrl, deviceId, secret: `hdd_${'t'.repeat(43)}`, house: 'home', cafe: 'Cafe' }),
+      },
+      agentsByWorkspace: {
+        'wt-turn': [agentRecord],
+      },
+      storage: {
+        [ALLOWLIST_STORAGE_KEY]: [{ id: profId, projectId: 'proj-turn', agent: 'claude', enabled: true }],
+        [SESSIONS_STORAGE_KEY]: [{
+          task: taskId, id: 'sess-turn-1', profile: profId, projectId: 'proj-turn', agent: 'claude',
+          workspaceId: 'wt-turn', terminalId: 'term-turn', shareReplies: true, status: 'turn-finished', turn: 1, replyUploadedTurn: 0,
+        }],
+      },
+      onTerminalRead: async () => {
+        enteredRead();
+        await new Promise<void>(resolve => { releaseRead = resolve; });
+        return { lines: ['Stale turn 1 output read while turn 2 started'], truncated: false };
+      },
+    });
+    const wsMock = createMockWebSocketFactory();
+
+    const worker = await activate(fake.orca, {
+      syncIntervalMs: 0,
+      doneSettleMs: 5,
+      retryDelaysMs: [],
+      createWebSocket: wsMock.createWebSocket,
+      fetcher: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        if (body.op === 'sync') return new Response(JSON.stringify({ pending: [], inputs: [] }), { status: 200 });
+        if (body.op === 'reply') {
+          repliesPosted.push(body);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    await readStarted;
+    agentRecord.state = 'working';
+    await fake.emitAgentStatus({
+      workspaceId: 'wt-turn',
+      terminalId: 'term-turn',
+      state: 'working',
+      receivedAt: 10_000,
+    });
+    releaseRead();
+    await new Promise(resolve => setTimeout(resolve, 25));
+
+    expect(repliesPosted).toHaveLength(0);
+    const sessionsAfter = (worker.getState().dispatch as { sessions: Array<{ task: string; status: string; turn: number; replyUploadedTurn: number }> }).sessions;
+    expect(sessionsAfter.find(s => s.task === taskId)).toMatchObject({
+      task: taskId,
+      status: 'working',
+      turn: 2,
+      replyUploadedTurn: 0,
+    });
+    await deactivate();
+  });
 });

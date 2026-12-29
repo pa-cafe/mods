@@ -456,37 +456,52 @@ export function createDispatcher({
     if (dirty) await saveSessions();
   }
 
+  function findLiveReplySession(task, sessionId, turn) {
+    const current = sessions.find(entry => entry.task === task && entry.id === sessionId);
+    if (!current || current.status !== 'turn-finished' || !current.terminalId || current.shareReplies !== true) {
+      return null;
+    }
+    if ((current.turn ?? 1) !== turn || (current.replyUploadedTurn ?? 0) >= turn) return null;
+    if (!findAllowedEntry(current.profile)) return null;
+    return current;
+  }
+
   async function maybeUploadReplies(connection, epoch = lifecycleEpoch) {
-    for (const item of sessions) {
+    for (const item of [...sessions]) {
       if (!isLive(epoch) || !canShareReplies()) return;
-      if (item.status !== 'turn-finished' || !item.terminalId || item.shareReplies !== true || !findAllowedEntry(item.profile)) continue;
       const turn = item.turn ?? 1;
-      if ((item.replyUploadedTurn ?? 0) >= turn) continue;
+      if (!findLiveReplySession(item.task, item.id, turn)) continue;
       let reading;
       try {
         reading = await hostCall('terminal.read', { terminalId: item.terminalId, maxLines: 120 });
       } catch {
         continue;
       }
-      if (!isLive(epoch) || !canShareReplies() || !findAllowedEntry(item.profile)) return;
+      if (!isLive(epoch) || !canShareReplies()) return;
+      if (!findLiveReplySession(item.task, item.id, turn)) continue;
       const currentConn = await getConnection();
-      if (!isLive(epoch) || !currentConn || currentConn.secret !== connection.secret || !canShareReplies() || !findAllowedEntry(item.profile)) return;
+      if (!isLive(epoch) || !currentConn || currentConn.secret !== connection.secret || !canShareReplies()) return;
+      const liveItem = findLiveReplySession(item.task, item.id, turn);
+      if (!liveItem) continue;
       const rawText = stripTerminalOutput(reading?.lines);
       const cleaned = sanitizeReplyText(rawText, connection.secret);
       if (!cleaned) continue;
       const res = await postDevice(connection, {
         op: 'reply',
-        task: item.task,
-        session: item.id,
-        terminal: item.terminalId,
+        task: liveItem.task,
+        session: liveItem.id,
+        terminal: liveItem.terminalId,
         id: randomUUID(),
         turn,
         text: cleaned,
       });
       if (!isLive(epoch) || res.revoked) return;
       if (res.body?.ok === true) {
-        item.replyUploadedTurn = turn;
-        await saveSessions();
+        const current = sessions.find(entry => entry.task === liveItem.task && entry.id === liveItem.id);
+        if (current) {
+          current.replyUploadedTurn = Math.max(current.replyUploadedTurn ?? 0, turn);
+          await saveSessions();
+        }
       }
     }
   }
@@ -498,7 +513,19 @@ export function createDispatcher({
     return cleaned.length > MAX_REPLY_CHARS ? cleaned.slice(-MAX_REPLY_CHARS).trim() : cleaned;
   }
 
-  async function sendFollowupText(item, text) {
+  async function canDispatchToSession(connection, item, epoch) {
+    if (!isLive(epoch) || !findAllowedEntry(item.profile)) return false;
+    const current = sessions.find(entry => entry.task === item.task && entry.id === item.id);
+    if (!current || isTerminalStatus(current.status) || !current.terminalId) return false;
+    const currentConn = await getConnection();
+    if (!isLive(epoch) || !currentConn || currentConn.secret !== connection.secret || !findAllowedEntry(item.profile)) {
+      return false;
+    }
+    const after = sessions.find(entry => entry.task === item.task && entry.id === item.id);
+    return Boolean(after && !isTerminalStatus(after.status) && after.terminalId);
+  }
+
+  async function sendFollowupText(connection, item, text, epoch = lifecycleEpoch) {
     try {
       const sent = await hostCall('terminal.sendText', { terminalId: item.terminalId, text, enter: true });
       return sent?.accepted === true;
@@ -506,7 +533,9 @@ export function createDispatcher({
       const msg = error instanceof Error ? error.message : String(error);
       if (item.workspaceId && /outside the active worktree|no active worktree/i.test(msg) && hasCapability('workspace:write')) {
         try {
+          if (!await canDispatchToSession(connection, item, epoch)) return false;
           await hostCall('workspace.open', { workspaceId: item.workspaceId });
+          if (!await canDispatchToSession(connection, item, epoch)) return false;
           const retried = await hostCall('terminal.sendText', { terminalId: item.terminalId, text, enter: true });
           return retried?.accepted === true;
         } catch {
@@ -555,13 +584,22 @@ export function createDispatcher({
         return;
       }
 
-      const accepted = await sendFollowupText(item, taken.body.text);
+      const accepted = await sendFollowupText(connection, item, taken.body.text, epoch);
       if (!isLive(epoch)) return;
-      const stillAllowed = Boolean(findAllowedEntry(item.profile));
-      if (accepted && stillAllowed && !isTerminalStatus(item.status)) {
-        item.status = 'working';
-        item.turn = (item.turn ?? 1) + 1;
-        item.updatedAt = now();
+      const currentConnAfter = await getConnection();
+      if (!isLive(epoch)) return;
+      const currentItem = sessions.find(entry => entry.task === item.task && entry.id === item.id);
+      const stillAllowed = Boolean(
+        currentConnAfter
+        && currentConnAfter.secret === connection.secret
+        && findAllowedEntry(item.profile)
+        && currentItem
+        && !isTerminalStatus(currentItem.status),
+      );
+      if (accepted && stillAllowed) {
+        currentItem.status = 'working';
+        currentItem.turn = (currentItem.turn ?? 1) + 1;
+        currentItem.updatedAt = now();
         await saveSessions();
       }
       await postDevice(connection, {
