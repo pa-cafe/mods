@@ -524,9 +524,10 @@ describe('COFFEE TO GO page', () => {
     press($('.featured .ctg-buy')); press(button('Next day'));
     expect($('.ctg-growth').textContent).toContain('right empty cup');
     press(button('Open the window')); untilGuest();
-    const tools = () => [...root.querySelectorAll<HTMLButtonElement>('.ctg-make button:not([hidden])')];
+    const tools = () => [...root.querySelectorAll<HTMLButtonElement>('.ctg-make button:not([hidden])')]
+      .filter(node => getComputedStyle(node).display !== 'none' && getComputedStyle(node.parentElement!).display !== 'none');
     const rack = tools(), brewer = button('Auto brew');
-    expect(rack).toContain(brewer);
+    expect(rack).toEqual(expect.arrayContaining([brewer, button('Espresso'), button('Syrup'), button('Lid'), $('.ctg-hand')]));
     expect(brewer.disabled).toBe(true);
     press(button('Hot cup'));
     expect(brewer.disabled).toBe(true);

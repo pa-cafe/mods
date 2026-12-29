@@ -387,7 +387,7 @@ ${iconRules}
   .ctg-row { grid-column:1 / -1; }
   .ctg-make:not(:has(.ctg-auto:not([hidden]), .ctg-pump-caramel:not([hidden]))) :is(.ctg-cups, .ctg-machine) { grid-column:auto; }
 }
-@container counter (max-width:520px) or (max-height:400px) {
+@container counter (max-width:520px) or (max-height:470px) {
   .ctg-foot .ctg-ticket, .ctg-foot .ctg-hint:not([data-compact]) { display:none; }
   .ctg-foot .ctg-hint { padding:4px 8px; border-width:2px; font-size:13px; animation:none; }
   .ctg-crew .ctg-crew-chip { width:88px; justify-content:center; font-size:12px; gap:3px; padding:0 4px; }
@@ -403,18 +403,28 @@ ${iconRules}
   .ctg-foot { left:60px; right:86px; }
   .ctg-foot .ctg-hint { padding-inline:5px; font-size:12px; }
 }
-@container counter (max-height:400px) {
+@container counter (min-height:401px) and (max-height:470px) and (max-width:459px) {
+  .ctg-crew { display:grid; grid-template-columns:42px 84px; max-width:none; }
+  .ctg-crew-chip { grid-column:2; }
+  .ctg-crew .ctg-bonk { grid-area:1 / 1; justify-content:center; padding:0; }
+  .ctg-bonk span { display:none; }
+  .ctg-work, .ctg-more { grid-column:1 / -1; }
+  .ctg-bubble { padding:4px 7px; font-size:12px; }
+}
+@container counter (max-height:400px) or ((max-height:470px) and (min-width:460px)) {
+  .ctg-make .ctg-row { grid-column:auto; }
   .ctg-crew { right:40px; max-width:54%; flex-flow:row wrap; justify-content:flex-end; }
   .ctg-crew .ctg-bonk { padding:0 8px; }
   .ctg-bonk span { display:none; }
   .ctg-meter { right:11px; top:52px; bottom:62px; }
+  .ctg-foot { left:8px; right:38px; }
   .ctg-bench { margin:0 48px 8px; }
   .ctg-turn { top:auto; bottom:10px; min-width:42px; padding:0 1px; font-size:12px; }
   .ctg-turn-left { left:2px; }
   .ctg-turn-right { right:2px; }
   .ctg-make { max-width:800px; }
 }
-@container counter (max-width:345px) or ((max-width:820px) and (max-height:400px)) {
+@container counter (max-width:345px) or ((max-width:820px) and (max-height:470px)) {
   .ctg-make :is(.ctg-btn,.ctg-hand) { flex-direction:column; gap:1px; padding:0 1px; font-size:11px; line-height:1.05; word-break:normal; text-wrap:wrap; }
   .ctg-make .ctg-icon { flex-shrink:1; height:16px; width:16px; }
   .ctg-make .ctg-hand { padding-inline:0; }
