@@ -39,6 +39,10 @@ export default async function activate(orca, testDeps = {}) {
     notify: null,
     desktop: null,
   };
+  const pairingEpochs = {
+    notify: 0,
+    desktop: 0,
+  };
 
   async function readJsonSecret(key) {
     try {
@@ -108,7 +112,7 @@ export default async function activate(orca, testDeps = {}) {
       parts.push(dispatchState.wakeStatus === 'connected' ? 'Dispatch' : `Dispatch (${dispatchState.wakeStatus})`);
     }
     const text = parts.length ? `PA Cafe: ${parts.join(' + ')}` : 'PA Cafe: Unpaired';
-    const tone = dispatchState.wakeStatus === 'revoked' ? 'warning' : parts.length ? 'positive' : 'neutral';
+    const tone = dispatchState.wakeStatus === 'revoked' ? 'warning' : parts.length ? 'success' : 'neutral';
     const tooltip = desktopConn || notifyConn
       ? `Connected to ${desktopConn?.cafe ?? notifyConn?.cafe ?? 'PA Cafe'}`
       : 'Click to pair with PA Cafe';
@@ -185,14 +189,20 @@ export default async function activate(orca, testDeps = {}) {
   });
 
   function cancelPairing(kind) {
+    pairingEpochs[kind] += 1;
     const current = pairings[kind];
     if (current?.timer) clearTimer(current.timer);
     pairings[kind] = null;
     broadcastState();
   }
 
+  function isActivePairing(kind, current, epoch) {
+    return !deactivated && pairings[kind] === current && pairingEpochs[kind] === epoch;
+  }
+
   async function pollPairingOnce(kind) {
     const current = pairings[kind];
+    const epoch = pairingEpochs[kind];
     if (!current || deactivated) return;
     if (Date.now() >= current.expiresAt) {
       current.status = 'expired';
@@ -207,8 +217,10 @@ export default async function activate(orca, testDeps = {}) {
         body: JSON.stringify({ deviceCode: current.deviceCode }),
         signal: AbortSignal.timeout(8_000),
       });
+      if (!isActivePairing(kind, current, epoch)) return;
       if (!response.ok) throw new Error(`Poll HTTP ${response.status}`);
       const data = await response.json();
+      if (!isActivePairing(kind, current, epoch)) return;
       if (data.status === 'pending') {
         current.timer = setTimer(() => { void pollPairingOnce(kind); }, testDeps.pairingPollMs ?? PAIRING_POLL_MS);
         return;
@@ -222,24 +234,35 @@ export default async function activate(orca, testDeps = {}) {
       }
       if (data.status === 'approved' && data.sealed) {
         const handover = await unsealHandover(current.privateKey, data.sealed);
+        if (!isActivePairing(kind, current, epoch)) return;
         if (kind === 'notify') {
           const url = validateWebhookUrl(handover.url, current.origin);
           if (typeof handover.secret !== 'string' || !handover.secret) throw new Error('Invalid signing secret');
           const next = { url, secret: handover.secret, house: handover.house ?? null, cafe: handover.cafe ?? null };
           await writeJsonSecret(NOTIFY_SECRET_KEY, next);
+          if (!isActivePairing(kind, current, epoch)) {
+            await deleteSecret(NOTIFY_SECRET_KEY);
+            return;
+          }
           notifyConn = next;
         } else {
           const checked = validateDesktopDeviceUrl(handover.url, current.origin);
           if (typeof handover.secret !== 'string' || !handover.secret) throw new Error('Invalid desktop token');
           const next = { url: checked.url, deviceId: checked.deviceId, secret: handover.secret, house: handover.house ?? null, cafe: handover.cafe ?? null };
           await writeJsonSecret(DESKTOP_SECRET_KEY, next);
+          if (!isActivePairing(kind, current, epoch)) {
+            await deleteSecret(DESKTOP_SECRET_KEY);
+            return;
+          }
           desktopConn = next;
           await dispatcher.start();
+          if (!isActivePairing(kind, current, epoch)) return;
         }
         pairings[kind] = null;
         broadcastState();
       }
     } catch (error) {
+      if (!isActivePairing(kind, current, epoch)) return;
       current.error = error instanceof Error ? error.message : String(error);
       current.timer = setTimer(() => { void pollPairingOnce(kind); }, testDeps.pairingPollMs ?? PAIRING_POLL_MS);
       broadcastState();
@@ -248,8 +271,12 @@ export default async function activate(orca, testDeps = {}) {
 
   async function startPairing(kind, label = defaultMachineLabel()) {
     cancelPairing(kind);
+    const epoch = pairingEpochs[kind];
     const origin = cafeOrigin();
     const { privateKey, publicKey } = await createDeviceKeypair();
+    if (deactivated || pairingEpochs[kind] !== epoch) {
+      throw new Error('Pairing cancelled');
+    }
     const endpoint = kind === 'desktop' ? `${origin}/api/orca/desktop/link` : `${origin}/api/orca/link`;
     const pollUrl = kind === 'desktop' ? `${origin}/api/orca/desktop/link/poll` : `${origin}/api/orca/link/poll`;
     const response = await fetcher(endpoint, {
@@ -259,8 +286,14 @@ export default async function activate(orca, testDeps = {}) {
       body: JSON.stringify({ label: String(label || defaultMachineLabel()).slice(0, 60), publicKey }),
       signal: AbortSignal.timeout(8_000),
     });
+    if (deactivated || pairingEpochs[kind] !== epoch) {
+      throw new Error('Pairing cancelled');
+    }
     if (!response.ok) throw new Error(`Pairing failed (HTTP ${response.status})`);
     const started = await response.json();
+    if (deactivated || pairingEpochs[kind] !== epoch) {
+      throw new Error('Pairing cancelled');
+    }
     pairings[kind] = {
       origin,
       pollUrl,
@@ -345,10 +378,16 @@ export default async function activate(orca, testDeps = {}) {
     if (desktopConn) await dispatcher.refreshProjects();
     return publicState();
   });
-  orca.panels.handle('startNotifyPairing', input => startPairing('notify', input?.label));
+  orca.panels.handle('startNotifyPairing', async input => {
+    await startPairing('notify', input?.label);
+    return publicState();
+  });
   orca.panels.handle('cancelNotifyPairing', () => { cancelPairing('notify'); return publicState(); });
   orca.panels.handle('disconnectNotify', () => disconnectNotify().then(() => publicState()));
-  orca.panels.handle('startDesktopPairing', input => startPairing('desktop', input?.label));
+  orca.panels.handle('startDesktopPairing', async input => {
+    await startPairing('desktop', input?.label);
+    return publicState();
+  });
   orca.panels.handle('cancelDesktopPairing', () => { cancelPairing('desktop'); return publicState(); });
   orca.panels.handle('disconnectDispatch', () => disconnectDispatch().then(() => publicState()));
   orca.panels.handle('refreshProjects', () => dispatcher.refreshProjects().then(() => publicState()));

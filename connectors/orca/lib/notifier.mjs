@@ -26,12 +26,10 @@ function resolveIds(event, match) {
 function findMatchedAgent(agents, event) {
   if (!Array.isArray(agents) || !agents.length) return null;
   if (event.terminalId) {
-    const byTerminal = agents.find(item => item.terminalId === event.terminalId);
-    if (byTerminal) return byTerminal;
+    return agents.find(item => item.terminalId === event.terminalId) ?? null;
   }
   if (event.sessionId) {
-    const bySession = agents.find(item => item.sessionId === event.sessionId);
-    if (bySession) return bySession;
+    return agents.find(item => item.sessionId === event.sessionId) ?? null;
   }
   const eventState = mapAgentStatus(event.state);
   const candidates = agents.filter(item => {
@@ -45,7 +43,7 @@ function findMatchedAgent(agents, event) {
     const byTime = candidates.find(item => Math.abs((item.stateStartedAt ?? 0) - ts) <= 2_000);
     if (byTime) return byTime;
   }
-  return candidates[0] ?? agents[0] ?? null;
+  return null;
 }
 
 export function createStatusNotifier({
@@ -116,6 +114,9 @@ export function createStatusNotifier({
 
     const agents = await readWorkspaceAgents(event);
     const matched = agents ? findMatchedAgent(agents, event) : null;
+    if (targetStatus === 'done' && (agents === null || !matched)) {
+      return { sent: false, reason: agents === null ? 'verify_failed' : 'agent_not_found' };
+    }
     if (agents !== null && agents.length > 0 && matched) {
       const currentMapped = mapAgentStatus(matched.state);
       if (currentMapped !== targetStatus) {

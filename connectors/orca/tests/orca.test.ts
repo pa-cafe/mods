@@ -59,7 +59,7 @@ function createFakeOrca(options: {
   secrets?: Record<string, string>;
   storage?: Record<string, unknown>;
   agentsByWorkspace?: Record<string, unknown[]>;
-  projects?: Array<{ id: string; name: string; path: string; hostId?: string | null }>;
+  projects?: Array<{ id: string; name: string; kind?: 'git' | 'folder'; path: string; hostId?: string | null }>;
   onWorkspaceCreate?: (params: Record<string, unknown>) => Promise<Record<string, unknown>> | Record<string, unknown>;
   onAgentLaunch?: (params: Record<string, unknown>) => Promise<Record<string, unknown>> | Record<string, unknown>;
   onTerminalSendText?: (params: Record<string, unknown>) => Promise<Record<string, unknown>> | Record<string, unknown>;
@@ -67,6 +67,8 @@ function createFakeOrca(options: {
   onWorkspaceOpen?: (params: Record<string, unknown>) => Promise<Record<string, unknown>> | Record<string, unknown>;
   grantedCapabilities?: string[];
 } = {}) {
+  const ALLOWED_STATUS_TONES = new Set(['neutral', 'accent', 'success', 'warning', 'danger']);
+  const ALLOWED_STATUS_KEYS = new Set(['id', 'text', 'icon', 'tone', 'tooltip', 'visible']);
   const storageMap = new Map<string, unknown>(Object.entries(options.storage ?? {}));
   const secretsMap = new Map<string, string>(Object.entries(options.secrets ?? {}));
   const settingsMap = new Map<string, unknown>(
@@ -78,7 +80,8 @@ function createFakeOrca(options: {
   const panelPosts: Array<{ event: string; payload: unknown }> = [];
   const hostCalls: Array<{ method: string; params: unknown }> = [];
   const notifications: unknown[] = [];
-  const statusUpdates: unknown[] = [];
+  const statusUpdates: Array<Record<string, unknown>> = [];
+  const invalidStatusUpdates: Array<{ params: Record<string, unknown>; reason: string }> = [];
   const settingsListeners = new Set<(change: { key: string }) => void>();
 
   const orca = {
@@ -136,7 +139,19 @@ function createFakeOrca(options: {
       call: async (method: string, params: Record<string, unknown> = {}) => {
         hostCalls.push({ method, params });
         switch (method) {
-          case 'statusBar.update': statusUpdates.push(params); return { ok: true };
+          case 'statusBar.update': {
+            const unknownKey = Object.keys(params).find(k => !ALLOWED_STATUS_KEYS.has(k));
+            if (unknownKey) {
+              invalidStatusUpdates.push({ params, reason: `Unknown key: ${unknownKey}` });
+              throw new Error(`Invalid statusBar.update key: ${unknownKey}`);
+            }
+            if (params.tone !== undefined && !ALLOWED_STATUS_TONES.has(String(params.tone))) {
+              invalidStatusUpdates.push({ params, reason: `Invalid tone: ${String(params.tone)}` });
+              throw new Error(`Invalid statusBar.update tone: ${String(params.tone)}`);
+            }
+            statusUpdates.push(params);
+            return { ok: true };
+          }
           case 'notifications.show': notifications.push(params); return { delivered: true };
           case 'project.list': return { projects: options.projects ?? [{ id: 'proj-1', name: 'my-repo', path: '/repo', hostId: null }] };
           case 'agents.list': {
@@ -167,6 +182,7 @@ function createFakeOrca(options: {
     settingsMap,
     hostCalls,
     statusUpdates,
+    invalidStatusUpdates,
     panelPosts,
     notifications,
     emitAgentStatus: async (payload: unknown) => {
@@ -320,6 +336,8 @@ describe('Phase 1: pairing, privacy-minimal status notifications, retry, disconn
 
     await new Promise(resolve => setTimeout(resolve, 60));
     expect(worker.getState()).toMatchObject({ notify: { connected: true, house: 'home', cafe: 'Blue Bottle' } });
+    expect(fake.invalidStatusUpdates).toEqual([]);
+    expect(fake.statusUpdates.some(u => u.tone === 'success' && String(u.text).includes('Notify'))).toBe(true);
     expect(fake.secretsMap.get(NOTIFY_SECRET_KEY)).toContain('src-orca');
 
     await fake.invokeCommand('pacafe.disconnectNotify');
@@ -667,5 +685,359 @@ describe('Phase 2: remote dispatch, allowlist, outcomes, follow-ups, consent-gat
     await new Promise(resolve => setTimeout(resolve, 25));
     expect(fake.hostCalls.some(c => c.method === 'agent.launch' && (c.params as { workspaceId: string; agent: string }).workspaceId === 'wt-existing')).toBe(true);
     await deactivate();
+  });
+
+  it('returns publicState() from startNotifyPairing and startDesktopPairing panel handlers', async () => {
+    const fake = createFakeOrca();
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === `${DEFAULT_CAFE_ORIGIN}/api/orca/link`) {
+        return new Response(JSON.stringify({
+          deviceCode: 'hd_n0', userCode: 'N000-1111', verificationUrl: `${DEFAULT_CAFE_ORIGIN}/?orca=N000-1111`, expiresAt: Date.now() + 60_000,
+        }), { status: 201 });
+      }
+      if (url === `${DEFAULT_CAFE_ORIGIN}/api/orca/desktop/link`) {
+        return new Response(JSON.stringify({
+          deviceCode: 'hd_d0', userCode: 'D000-1111', verificationUrl: `${DEFAULT_CAFE_ORIGIN}/?orcaDesktop=D000-1111`, expiresAt: Date.now() + 60_000,
+        }), { status: 201 });
+      }
+      return new Response(JSON.stringify({ status: 'pending' }), { status: 200 });
+    }) as typeof fetch;
+
+    await activate(fake.orca, { fetcher, pairingPollMs: 60_000, syncIntervalMs: 0 });
+    const notifyPanelState = await fake.callPanel('startNotifyPairing', { label: 'Mac' }) as Record<string, unknown>;
+    expect(notifyPanelState).toMatchObject({
+      cafeOrigin: DEFAULT_CAFE_ORIGIN,
+      notify: { connected: false, pairing: { userCode: 'N000-1111', status: 'pending' } },
+    });
+    const desktopPanelState = await fake.callPanel('startDesktopPairing', { label: 'Mac' }) as Record<string, unknown>;
+    expect(desktopPanelState).toMatchObject({
+      cafeOrigin: DEFAULT_CAFE_ORIGIN,
+      desktop: { connected: false, pairing: { userCode: 'D000-1111', status: 'pending' } },
+    });
+    await deactivate();
+  });
+
+  it('discards in-flight pairing poll results after cancel, disconnect, or deactivate', async () => {
+    const fake = createFakeOrca();
+    const rawSecret = Buffer.from('0123456789abcdef0123456789abcdef').toString('base64');
+    const whsec = `whsec_${rawSecret}`;
+    let notifyPollResolve: ((res: Response) => void) | null = null;
+    let desktopPollResolve: ((res: Response) => void) | null = null;
+    let notifyPubKey = '';
+    let desktopPubKey = '';
+
+    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {};
+      if (url === `${DEFAULT_CAFE_ORIGIN}/api/orca/link`) {
+        notifyPubKey = String(body.publicKey);
+        return new Response(JSON.stringify({
+          deviceCode: 'hd_n1', userCode: 'N111-2222', verificationUrl: `${DEFAULT_CAFE_ORIGIN}/?orca=N111-2222`, expiresAt: Date.now() + 60_000,
+        }), { status: 201 });
+      }
+      if (url === `${DEFAULT_CAFE_ORIGIN}/api/orca/desktop/link`) {
+        desktopPubKey = String(body.publicKey);
+        return new Response(JSON.stringify({
+          deviceCode: 'hd_d1', userCode: 'D111-2222', verificationUrl: `${DEFAULT_CAFE_ORIGIN}/?orcaDesktop=D111-2222`, expiresAt: Date.now() + 60_000,
+        }), { status: 201 });
+      }
+      if (url === `${DEFAULT_CAFE_ORIGIN}/api/orca/link/poll`) {
+        return new Promise<Response>(resolve => { notifyPollResolve = resolve; });
+      }
+      if (url === `${DEFAULT_CAFE_ORIGIN}/api/orca/desktop/link/poll`) {
+        return new Promise<Response>(resolve => { desktopPollResolve = resolve; });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    }) as typeof fetch;
+
+    const worker = await activate(fake.orca, { fetcher, pairingPollMs: 5, syncIntervalMs: 0 });
+    await fake.invokeCommand('pacafe.connectNotify', { label: 'Mac' });
+
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(notifyPollResolve).not.toBeNull();
+    // Disconnect while poll fetch is in flight, then resolve poll as approved
+    await fake.callPanel('disconnectNotify');
+    const sealedNotify = await sealTestHandover(notifyPubKey, {
+      url: `${DEFAULT_CAFE_ORIGIN}/api/inbound/home/src-race`,
+      secret: whsec,
+      house: 'home',
+      cafe: 'Cafe',
+    });
+    notifyPollResolve!(new Response(JSON.stringify({ status: 'approved', sealed: sealedNotify }), { status: 200 }));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(fake.secretsMap.has(NOTIFY_SECRET_KEY)).toBe(false);
+    expect(worker.getState()).toMatchObject({ notify: { connected: false, pairing: null } });
+
+    await fake.invokeCommand('pacafe.connectDispatch', { label: 'Mac' });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(desktopPollResolve).not.toBeNull();
+    await deactivate();
+    const sealedDesktop = await sealTestHandover(desktopPubKey, {
+      url: `${DEFAULT_CAFE_ORIGIN}/api/orca/desktop/device/11111111-1111-4111-8111-111111111111`,
+      secret: `hdd_${'r'.repeat(43)}`,
+      house: 'home',
+      cafe: 'Cafe',
+    });
+    desktopPollResolve!(new Response(JSON.stringify({ status: 'approved', sealed: sealedDesktop }), { status: 200 }));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(fake.secretsMap.has(DESKTOP_SECRET_KEY)).toBe(false);
+  });
+
+  it('ignores mismatched terminal/session events in the same workspace and avoids agent-kind fallback when stronger ids exist', async () => {
+    const deviceId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const deviceUrl = `https://pacafe.dnplus.dev/api/orca/desktop/device/${deviceId}`;
+    const profileId = deterministicProfileId('proj-shared', null, 'codex');
+    const taskWorking = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const syncBodies: Array<Record<string, unknown>> = [];
+
+    const fake = createFakeOrca({
+      secrets: {
+        [DESKTOP_SECRET_KEY]: JSON.stringify({ url: deviceUrl, deviceId, secret: `hdd_${'w'.repeat(43)}`, house: 'home', cafe: 'Cafe' }),
+      },
+      agentsByWorkspace: {
+        // term-working is absent while another codex terminal term-stranger is done -> must NOT hijack by agent kind
+        'wt-shared': [{ terminalId: 'term-stranger', sessionId: 'sess-stranger', agent: 'codex', state: 'done' }],
+      },
+      storage: {
+        [ALLOWLIST_STORAGE_KEY]: [{ id: profileId, projectId: 'proj-shared', projectName: 'Shared Repo', agent: 'codex', enabled: true }],
+        [SESSIONS_STORAGE_KEY]: [
+          {
+            task: taskWorking, id: '11111111-1111-4111-8111-111111111112', profile: profileId,
+            projectId: 'proj-shared', agent: 'codex', workspaceId: 'wt-shared',
+            terminalId: 'term-working', paneKey: null, orcaSessionId: 'sess-working',
+            shareReplies: true, status: 'working', turn: 1, replyUploadedTurn: 0,
+          },
+        ],
+      },
+    });
+
+    const worker = await activate(fake.orca, {
+      syncIntervalMs: 0,
+      doneSettleMs: 5,
+      retryDelaysMs: [],
+      createWebSocket: createMockWebSocketFactory().createWebSocket,
+      fetcher: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        if (body.op === 'sync') syncBodies.push(body);
+        return new Response(JSON.stringify({ pending: [], inputs: [] }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    await new Promise(resolve => setTimeout(resolve, 25));
+    expect((syncBodies[0].reports as Array<Record<string, unknown>>)[0]).toMatchObject({
+      task: taskWorking, status: 'working', terminal: 'term-working',
+    });
+
+    await fake.emitAgentStatus({
+      workspaceId: 'wt-shared',
+      terminalId: 'term-stranger',
+      paneKey: 'pane-stranger',
+      sessionId: 'sess-stranger',
+      state: 'done',
+      receivedAt: 6000,
+      mainAgent: { state: 'done', outcome: 'success', stateStartedAt: 6000 },
+    });
+    await fake.emitAgentStatus({
+      workspaceId: 'wt-shared',
+      paneKey: 'pane-stranger-2',
+      sessionId: 'sess-stranger',
+      state: 'done',
+      receivedAt: 6001,
+      mainAgent: { state: 'done', outcome: 'success', stateStartedAt: 6001 },
+    });
+    const sessionsAfter = (worker.getState().dispatch as { sessions: Array<Record<string, unknown>> }).sessions;
+    expect(sessionsAfter[0]).toMatchObject({ task: taskWorking, status: 'working', terminalId: 'term-working', paneKey: null });
+    await deactivate();
+  });
+
+  it('reconciles restored blocked and starting sessions to turn-finished when host reports done', async () => {
+    const deviceId = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1';
+    const deviceUrl = `https://pacafe.dnplus.dev/api/orca/desktop/device/${deviceId}`;
+    const profileId = deterministicProfileId('proj-shared', null, 'codex');
+    const taskBlocked = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const taskStarting = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const syncBodies: Array<Record<string, unknown>> = [];
+    const postedReplies: Array<Record<string, unknown>> = [];
+
+    const fake = createFakeOrca({
+      settings: { shareReplies: true },
+      secrets: {
+        [DESKTOP_SECRET_KEY]: JSON.stringify({ url: deviceUrl, deviceId, secret: `hdd_${'w'.repeat(43)}`, house: 'home', cafe: 'Cafe' }),
+      },
+      agentsByWorkspace: {
+        'wt-blocked': [{ terminalId: 'term-blocked', sessionId: 'sess-blocked', agent: 'codex', state: 'done' }],
+        'wt-starting': [{ terminalId: 'term-starting', sessionId: 'sess-starting', agent: 'codex', state: 'done' }],
+      },
+      storage: {
+        [ALLOWLIST_STORAGE_KEY]: [{ id: profileId, projectId: 'proj-shared', projectName: 'Shared Repo', agent: 'codex', enabled: true }],
+        [SESSIONS_STORAGE_KEY]: [
+          {
+            task: taskBlocked, id: '11111111-1111-4111-8111-111111111113', profile: profileId,
+            projectId: 'proj-shared', agent: 'codex', workspaceId: 'wt-blocked',
+            terminalId: 'term-blocked', paneKey: null, orcaSessionId: 'sess-blocked',
+            shareReplies: true, status: 'blocked', turn: 1, replyUploadedTurn: 0,
+          },
+          {
+            task: taskStarting, id: '11111111-1111-4111-8111-111111111114', profile: profileId,
+            projectId: 'proj-shared', agent: 'codex', workspaceId: 'wt-starting',
+            terminalId: 'term-starting', paneKey: null, orcaSessionId: 'sess-starting',
+            shareReplies: false, status: 'starting', turn: 1, replyUploadedTurn: 0,
+          },
+        ],
+      },
+      onTerminalRead: () => ({ lines: ['Recovered final output'], truncated: false }),
+    });
+
+    await activate(fake.orca, {
+      syncIntervalMs: 0,
+      retryDelaysMs: [],
+      createWebSocket: createMockWebSocketFactory().createWebSocket,
+      fetcher: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        if (body.op === 'sync') {
+          syncBodies.push(body);
+          return new Response(JSON.stringify({ pending: [], inputs: [] }), { status: 200 });
+        }
+        if (body.op === 'reply') {
+          postedReplies.push(body);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    await new Promise(resolve => setTimeout(resolve, 25));
+    const reports = syncBodies[0].reports as Array<Record<string, unknown>>;
+    expect(reports.find(r => r.task === taskBlocked)).toMatchObject({ status: 'turn-finished', canSend: true });
+    expect(reports.find(r => r.task === taskStarting)).toMatchObject({ status: 'turn-finished', canSend: true });
+    expect(postedReplies).toHaveLength(1);
+    expect(postedReplies[0]).toMatchObject({ task: taskBlocked, text: 'Recovered final output' });
+    await deactivate();
+  });
+
+  it('sends offlineProfiles in sync, filters folder projects, and reports workspace.open failures as refused', async () => {
+    const deviceId = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc2';
+    const deviceUrl = `https://pacafe.dnplus.dev/api/orca/desktop/device/${deviceId}`;
+    const profileId = deterministicProfileId('proj-shared', null, 'codex');
+    const taskBlocked = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2';
+    const syncBodies: Array<Record<string, unknown>> = [];
+    const resultOps: Array<Record<string, unknown>> = [];
+
+    const fake = createFakeOrca({
+      secrets: {
+        [DESKTOP_SECRET_KEY]: JSON.stringify({ url: deviceUrl, deviceId, secret: `hdd_${'w'.repeat(43)}`, house: 'home', cafe: 'Cafe' }),
+      },
+      projects: [
+        { id: 'proj-folder', name: 'Folder Only', kind: 'folder', path: '/folder' },
+        { id: 'proj-shared', name: 'Shared Repo', kind: 'git', path: '/shared' },
+      ],
+      storage: {
+        [ALLOWLIST_STORAGE_KEY]: [{ id: profileId, projectId: 'proj-shared', projectName: 'Shared Repo', agent: 'codex', enabled: true }],
+        [SESSIONS_STORAGE_KEY]: [
+          {
+            task: taskBlocked, id: '11111111-1111-4111-8111-111111111115', profile: profileId,
+            projectId: 'proj-shared', agent: 'codex', workspaceId: 'wt-shared',
+            terminalId: 'term-shared', paneKey: null, orcaSessionId: 'sess-shared',
+            shareReplies: false, status: 'turn-finished', turn: 1, replyUploadedTurn: 0,
+          },
+        ],
+      },
+      onTerminalSendText: () => { throw new Error('terminal is outside the active worktree'); },
+      onWorkspaceOpen: () => { throw new Error('cannot focus workspace'); },
+    });
+
+    let queuedInputs: Array<{ task: string; session: string; terminal: string; id: string }> = [
+      { task: taskBlocked, session: '11111111-1111-4111-8111-111111111115', terminal: 'term-shared', id: '99999999-9999-4999-8999-999999999991' },
+    ];
+
+    const worker = await activate(fake.orca, {
+      syncIntervalMs: 0,
+      doneSettleMs: 5,
+      retryDelaysMs: [],
+      createWebSocket: createMockWebSocketFactory().createWebSocket,
+      fetcher: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        if (body.op === 'sync') {
+          syncBodies.push(body);
+          return new Response(JSON.stringify({ pending: [], inputs: queuedInputs }), { status: 200 });
+        }
+        if (body.op === 'take') {
+          queuedInputs = [];
+          return new Response(JSON.stringify({ text: 'Follow up', remaining: 5000 }), { status: 200 });
+        }
+        if (body.op === 'check') return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        if (body.op === 'result') {
+          resultOps.push(body);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    await new Promise(resolve => setTimeout(resolve, 25));
+    expect(worker.getState().dispatch).toMatchObject({
+      projects: [{ id: 'proj-shared', name: 'Shared Repo' }],
+    });
+    expect(syncBodies[0]).toMatchObject({ op: 'sync', offlineProfiles: [] });
+    expect(resultOps[0]).toMatchObject({ op: 'result', task: taskBlocked, outcome: 'refused' });
+
+    await fake.callPanel('setAllowlist', { entries: [] });
+    await new Promise(resolve => setTimeout(resolve, 25));
+    expect(syncBodies.at(-1)).toMatchObject({ op: 'sync', profiles: [], offlineProfiles: [] });
+    await deactivate();
+  });
+
+  it('does not send done notifications when agents.list fails or the target pane is no longer listed', async () => {
+    const rawKey = Uint8Array.from(Buffer.from('fedcba9876543210fedcba9876543210'));
+    const secret = `whsec_${Buffer.from(rawKey).toString('base64')}`;
+    const deliveries: unknown[] = [];
+
+    const failNotifier = createStatusNotifier({
+      getConnection: async () => ({ url: 'https://pacafe.dnplus.dev/api/inbound/home/src-1', secret, house: 'home' }),
+      listAgents: async () => { throw new Error('agents.list unavailable'); },
+      storageGet: async () => null,
+      storageSet: async () => undefined,
+      doneSettleMs: 5,
+      retryDelaysMs: [],
+      fetcher: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        deliveries.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ ok: true }), { status: 202 });
+      }) as typeof fetch,
+    });
+
+    const resOnErr = await failNotifier.handleEvent({
+      workspaceId: 'ws-1',
+      terminalId: 'term-1',
+      paneKey: 'pane-1',
+      state: 'done',
+      receivedAt: 1000,
+    });
+    expect(resOnErr.sent).toBe(false);
+    expect(deliveries).toHaveLength(0);
+
+    const closedNotifier = createStatusNotifier({
+      getConnection: async () => ({ url: 'https://pacafe.dnplus.dev/api/inbound/home/src-1', secret, house: 'home' }),
+      listAgents: async () => ({ agents: [{ terminalId: 'term-other', title: null, agent: 'claude', state: 'done', stateStartedAt: 2000, sessionId: 'sess-other' }] }),
+      storageGet: async () => null,
+      storageSet: async () => undefined,
+      doneSettleMs: 5,
+      retryDelaysMs: [],
+      fetcher: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        deliveries.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ ok: true }), { status: 202 });
+      }) as typeof fetch,
+    });
+
+    const resOnMissing = await closedNotifier.handleEvent({
+      workspaceId: 'ws-1',
+      terminalId: 'term-closed',
+      paneKey: 'pane-closed',
+      sessionId: 'sess-closed',
+      state: 'done',
+      receivedAt: 2000,
+    });
+    expect(resOnMissing.sent).toBe(false);
+    expect(deliveries).toHaveLength(0);
   });
 });

@@ -85,6 +85,7 @@ export function createDispatcher({
   let allowlist = [];
   let sessions = [];
   let projectsCache = [];
+  let folderProjectIds = new Set();
   let started = false;
   let stopped = false;
   let wakeTimer = null;
@@ -159,7 +160,9 @@ export function createDispatcher({
   }
 
   function enabledEntries() {
-    return allowlist.filter(entry => entry.enabled !== false).slice(0, MAX_PROFILES);
+    return allowlist
+      .filter(entry => entry.enabled !== false && (entry.workspaceId || !folderProjectIds.has(entry.projectId)))
+      .slice(0, MAX_PROFILES);
   }
 
   function toDesktopProfiles() {
@@ -180,7 +183,11 @@ export function createDispatcher({
   async function refreshProjects() {
     try {
       const result = await hostCall('project.list', {});
-      projectsCache = Array.isArray(result?.projects) ? result.projects : [];
+      const rawProjects = Array.isArray(result?.projects) ? result.projects : [];
+      folderProjectIds = new Set(
+        rawProjects.filter(project => project && project.kind === 'folder' && project.id).map(project => project.id),
+      );
+      projectsCache = rawProjects.filter(project => project && project.kind !== 'folder');
       // Keep stored project labels fresh
       let changed = false;
       const byId = new Map(projectsCache.map(project => [project.id, project]));
@@ -359,10 +366,17 @@ export function createDispatcher({
         continue;
       }
       const list = Array.isArray(result?.agents) ? result.agents : [];
-      const match = list.find(agent => agent.terminalId && agent.terminalId === item.terminalId)
-        || (item.orcaSessionId ? list.find(agent => agent.sessionId === item.orcaSessionId) : null)
-        || list.find(agent => !agent.agent || agent.agent === item.agent)
-        || null;
+      const match = (item.terminalId || item.orcaSessionId)
+        ? ((item.terminalId ? list.find(agent => agent.terminalId && agent.terminalId === item.terminalId) : null)
+          || (item.orcaSessionId
+            ? list.find(agent => agent.sessionId === item.orcaSessionId && (!item.terminalId || !agent.terminalId || agent.terminalId === item.terminalId))
+            : null)
+          || null)
+        : (() => {
+            const claimedTerminals = new Set(sessions.map(s => s.terminalId).filter(Boolean));
+            return list.find(agent => (!agent.agent || agent.agent === item.agent) && (!agent.terminalId || !claimedTerminals.has(agent.terminalId)))
+              ?? null;
+          })();
       if (!match) continue;
       if (match.terminalId && !item.terminalId) {
         item.terminalId = match.terminalId;
@@ -372,11 +386,15 @@ export function createDispatcher({
         item.orcaSessionId = match.sessionId;
         dirty = true;
       }
+      const canFinish = item.status === 'starting'
+        || item.status === 'working'
+        || item.status === 'blocked'
+        || item.status === 'unreported';
       const nextState = match.state === 'working'
         ? 'working'
         : (match.state === 'blocked' || match.state === 'waiting')
           ? 'blocked'
-          : (match.state === 'done' && item.status === 'working')
+          : (match.state === 'done' && canFinish)
             ? 'turn-finished'
             : null;
       if (nextState && nextState !== item.status) {
@@ -437,9 +455,13 @@ export function createDispatcher({
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       if (item.workspaceId && /outside the active worktree|no active worktree/i.test(msg) && hasCapability('workspace:write')) {
-        await hostCall('workspace.open', { workspaceId: item.workspaceId });
-        const retried = await hostCall('terminal.sendText', { terminalId: item.terminalId, text, enter: true });
-        return retried?.accepted === true;
+        try {
+          await hostCall('workspace.open', { workspaceId: item.workspaceId });
+          const retried = await hostCall('terminal.sendText', { terminalId: item.terminalId, text, enter: true });
+          return retried?.accepted === true;
+        } catch {
+          return false;
+        }
       }
       return false;
     }
@@ -632,6 +654,7 @@ export function createDispatcher({
     const res = await postDevice(connection, {
       op: 'sync',
       profiles,
+      offlineProfiles: [],
       reports,
     });
     if (res.revoked) return null;
@@ -656,7 +679,7 @@ export function createDispatcher({
       await processPendingTask(connection, nextPending);
       const afterConn = await getConnection();
       if (afterConn && afterConn.secret === connection.secret) {
-        await postDevice(afterConn, { op: 'sync', profiles: toDesktopProfiles(), reports: buildReports(afterConn) }).catch(() => undefined);
+        await postDevice(afterConn, { op: 'sync', profiles: toDesktopProfiles(), offlineProfiles: [], reports: buildReports(afterConn) }).catch(() => undefined);
       }
     }
 
@@ -705,15 +728,34 @@ export function createDispatcher({
     const mapped = outcomeToStatus(event.state, event.mainAgent);
     if (!mapped) return false;
     const eventWorkspace = event.workspaceListId ?? event.workspaceId ?? null;
-    let matchedAny = false;
+    const candidates = [];
     for (const item of sessions) {
       if (isTerminalStatus(item.status)) continue;
+      const terminalConflict = Boolean(event.terminalId && item.terminalId && event.terminalId !== item.terminalId);
+      const sessionConflict = Boolean(event.sessionId && item.orcaSessionId && event.sessionId !== item.orcaSessionId);
+      const paneConflict = Boolean(event.paneKey && item.paneKey && event.paneKey !== item.paneKey);
+      if (terminalConflict || sessionConflict || paneConflict) continue;
+
       const matchesTerminal = Boolean(event.terminalId && item.terminalId && event.terminalId === item.terminalId);
       const matchesPane = Boolean(event.paneKey && item.paneKey && event.paneKey === item.paneKey);
       const matchesSession = Boolean(event.sessionId && item.orcaSessionId && event.sessionId === item.orcaSessionId);
       const matchesWorkspace = Boolean(eventWorkspace && item.workspaceId && eventWorkspace === item.workspaceId);
-      if (!matchesTerminal && !matchesPane && !matchesSession && !matchesWorkspace) continue;
 
+      if (matchesTerminal || matchesPane || matchesSession) {
+        candidates.push({ item, strong: true, matchesTerminal, matchesSession, matchesWorkspace });
+      } else if (matchesWorkspace) {
+        candidates.push({ item, strong: false, matchesTerminal, matchesSession, matchesWorkspace });
+      }
+    }
+
+    const strongEntries = candidates.filter(entry => entry.strong);
+    const workspaceFallback = !strongEntries.length && candidates.length === 1 && (
+      (!event.terminalId && !event.sessionId) || (!candidates[0].item.terminalId && !candidates[0].item.orcaSessionId)
+    ) ? candidates : [];
+    const matchedEntries = strongEntries.length ? strongEntries : workspaceFallback;
+
+    let matchedAny = false;
+    for (const { item, matchesTerminal, matchesSession, matchesWorkspace } of matchedEntries) {
       if (!item.paneKey && event.paneKey && (matchesTerminal || matchesWorkspace || matchesSession)) {
         item.paneKey = event.paneKey;
       }
@@ -762,6 +804,7 @@ export function createDispatcher({
         id: project.id,
         name: trimLabel(project.name ?? project.path, project.id, 80),
         hostId: project.hostId ?? null,
+        ...(project.kind ? { kind: project.kind } : {}),
       })),
       allowlist: [...allowlist],
       profiles: toDesktopProfiles(),

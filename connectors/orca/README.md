@@ -7,10 +7,11 @@ Connect [Orca](https://github.com/stablyai/orca) (v1.4.326+) to your PA Cafe for
 
 ## Install
 
-Install from a local checkout or custom catalog in Orca:
+Install from a local clone of `pa-cafe/mods` (Orca v1.4.326 installs local directories rather than GitHub monorepo `/tree/` subdirectory URLs) or a custom catalog:
 
 ```sh
-orca plugin install /path/to/mods/connectors/orca
+git clone https://github.com/pa-cafe/mods.git
+orca plugin install ./mods/connectors/orca
 ```
 
 During installation, review and approve the requested plugin capabilities:

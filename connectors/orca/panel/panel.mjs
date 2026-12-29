@@ -40,7 +40,9 @@ function renderPairing(pairing, startAction, cancelAction) {
 
 function renderAllowlist(state) {
   const dispatch = state.dispatch || {};
-  const projects = Array.isArray(dispatch.projects) ? dispatch.projects : [];
+  const projects = (Array.isArray(dispatch.projects) ? dispatch.projects : []).filter(
+    project => project && project.kind !== 'folder',
+  );
   const agents = Array.isArray(dispatch.supportedAgents) ? dispatch.supportedAgents : [];
   const enabledKeys = new Set(
     (dispatch.allowlist || [])
@@ -158,7 +160,11 @@ app?.addEventListener('click', event => {
 
   const openUrl = target.getAttribute('data-open-url');
   if (openUrl) {
-    void window.orca.shell.openExternal(openUrl);
+    if (window.orca?.shell?.openExternal) {
+      void window.orca.shell.openExternal(openUrl);
+    } else {
+      window.open?.(openUrl, '_blank', 'noopener,noreferrer');
+    }
     return;
   }
   if (target.getAttribute('data-save-url')) {
