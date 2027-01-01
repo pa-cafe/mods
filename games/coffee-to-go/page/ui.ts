@@ -4,7 +4,7 @@
 import type { Locale } from '../../../locales.ts';
 import { drinkOf, liquidIds, liquids, syrupIds, syrups, tools, type DrinkId, type LiquidId, type Order, type SyrupId } from '../drinks.ts';
 import { billOf, fillOf, hasTool, madeAs, menuOf, owed, spilled, togoTuning as T, type Cup, type Paying, type Stars } from '../rules.ts';
-import type { UpgradeId } from '../upgrades.ts';
+import { expansionIds, type UpgradeId } from '../shop.ts';
 import { dayAt, type Weather } from '../days.ts';
 import type { Mark, Temp } from '../types.ts';
 import { t, type TextKey } from './i18n.ts';
@@ -42,7 +42,7 @@ export interface Ui {
   cups: Map<Temp, HTMLButtonElement>; dripper: HTMLButtonElement; shot: HTMLButtonElement; pumps: Map<SyrupId, HTMLButtonElement>; pours: Map<LiquidId, HTMLButtonElement>;
   art: HTMLButtonElement; lid: HTMLButtonElement; toss: HTMLButtonElement; hand: HTMLButtonElement;
   /** Under the cup: the order as steps, or a line about the cup when nobody has ordered. */
-  ticket: HTMLElement; hint: HTMLElement;
+  ticket: HTMLElement; hint: HTMLElement; work: HTMLElement; brew: HTMLButtonElement; delegate: HTMLButtonElement;
   /** Beside the cup: how full it is against the bands it should stop in. */
   meter: HTMLElement; bands: HTMLElement[];
   /** Over the cup while a heart is being poured: a marker that swings, to be stopped in the middle. */
@@ -73,11 +73,14 @@ export function buildUi(root: HTMLElement): Ui {
   const notice = h('div', { class: 'ctg-notice', role: 'status', 'aria-live': 'polite', hidden: '' }, noticeText, noticeRetry);
   const ring = h('span', { class: 'ctg-ring', 'aria-hidden': 'true' }), says = h('span', { class: 'ctg-says' });
   const bubble = h('div', { class: 'ctg-bubble', hidden: '' }, ring, says), thanks = h('div', { class: 'ctg-bubble ctg-thanks', hidden: '' });
-  const verdict = h('div', { class: 'ctg-verdict', hidden: '' }), quiet = h('span', { class: 'ctg-quiet', hidden: '' }), more = h('span', { class: 'ctg-more', hidden: '' }), banner = h('div', { class: 'ctg-banner', hidden: '' });
+  const verdict = h('div', { class: 'ctg-verdict', hidden: '' }), quiet = h('span', { class: 'ctg-quiet', hidden: '' }), more = h('span', { class: 'ctg-more', hidden: '' }), banner = h('div', { class: 'ctg-banner', role: 'status', hidden: '' });
   const status = h('div', { class: 'ctg-sr', role: 'status', 'aria-live': 'polite', style: 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)' });
 
   const cups = new Map<Temp, HTMLButtonElement>((['hot', 'iced'] as const).map(temp => [temp, tool(`ctg-btn ctg-cup-${temp}`, temp)]));
   const dripper = tool('ctg-btn', 'dripper'), shot = counter('ctg-btn ctg-shot', 'shot');
+  const brew = tool('ctg-btn ctg-auto', 'brewer'), delegate = tool('ctg-btn ctg-delegate', 'twin');
+  brew.hidden = delegate.hidden = true;
+  const work = h('div', { class: 'ctg-work', role: 'status', hidden: '' });
   const pumps = new Map<SyrupId, HTMLButtonElement>(syrupIds.map(syrup => [syrup, counter(`ctg-btn ctg-pump ctg-pump-${syrup}`, syrup)]));
   const pours = new Map<LiquidId, HTMLButtonElement>(liquidIds.map(liquid => [liquid, tool(`ctg-btn ctg-pour ctg-pour-${liquid}`, liquid)]));
   const art = tool('ctg-btn ctg-art-btn', 'art'), lid = tool('ctg-btn', 'lid'), toss = tool('ctg-btn', 'toss'), hand = button('ctg-hand');
@@ -90,7 +93,7 @@ export function buildUi(root: HTMLElement): Ui {
   const bonk = button('ctg-bonk', h('i', { 'aria-hidden': 'true' }, '🔨'), h('span'));
   bonk.hidden = true;
   const crew = [0, 1].map(at => button(`ctg-crew-chip ctg-crew-${at}`));
-  const crewPanel = h('div', { class: 'ctg-crew' }, ...crew, more, bonk);
+  const crewPanel = h('div', { class: 'ctg-crew' }, ...crew, bonk, work, more);
   const turns = { left: button('ctg-turn ctg-turn-left'), right: button('ctg-turn ctg-turn-right') };
 
   const coins = new Map<number, HTMLButtonElement>(T.coins.map(value => [value, button('ctg-coin', String(value))]));
@@ -102,11 +105,10 @@ export function buildUi(root: HTMLElement): Ui {
   const group = (className: string, label: TextKey, ...kids: HTMLElement[]) => h('div', { class: `ctg-row ${className}`, role: 'group', 'data-label': label }, ...kids);
   const bench = h('section', { class: 'ctg-bench' },
     h('div', { class: 'ctg-make' },
-      group('ctg-cups', 'Cups', ...cups.values(), dripper),
+      group('ctg-cups', 'Cups', ...cups.values(), brew, delegate),
       group('ctg-machine', 'Machine', shot, ...pumps.values()),
-      group('ctg-pours', 'Pour', ...pours.values()),
-      group('ctg-finish', 'Finish', art, lid, toss),
-      hand),
+      group('ctg-pours', 'Pour', ...pours.values(), dripper),
+      group('ctg-finish', 'Finish', toss, art, lid, hand)),
     panel);
   const frame = h('div', { class: 'ctg', 'data-stage': 'opening' },
     h('section', { class: 'ctg-window' }, view, portrait, hud,
@@ -118,7 +120,7 @@ export function buildUi(root: HTMLElement): Ui {
   root.replaceChildren(frame);
   // What is said over the picture sits just above the dock, however tall it is now.
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => frame.style.setProperty('--dock', `${bench.offsetHeight}px`)).observe(bench);
-  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, portrait, notice, noticeText, noticeRetry, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim, bonk, crew, crewPanel, turns, bench, finger };
+  return { frame, hud, assist, day, goal, streak, clock, fever, fx, sound, recipes, view, portrait, notice, noticeText, noticeRetry, bubble, says, ring, thanks, verdict, quiet, more, status, banner, cups, brew, delegate, work, dripper, shot, pumps, pours, art, lid, toss, hand, ticket, hint, meter, bands, swing, till: { panel, bill, coins, clear, take }, scrim, bonk, crew, crewPanel, turns, bench, finger };
 }
 
 const weatherWord: Record<Weather, TextKey> = { sunny: 'Sunny', rain: 'Rain', dusk: 'Dusk' };
@@ -127,6 +129,7 @@ export const weatherGlyph: Record<Weather, string> = { sunny: '☀️', rain: '�
 /** Puts every word on the buttons, in the page's language. */
 export function setLabels(ui: Ui, locale: Locale) {
   const name = (node: HTMLButtonElement, text: string) => { (node.querySelector('span') ?? node).textContent = text; node.setAttribute('aria-label', text); };
+  name(ui.brew, t('Auto brew')); name(ui.delegate, t('Delegate a cup'));
   name(ui.cups.get('hot')!, t('Hot cup')); name(ui.cups.get('iced')!, t('Iced cup')); name(ui.dripper, t('Dripper')); name(ui.shot, t('Espresso'));
   for (const [syrup, node] of ui.pumps) name(node, syrups[syrup].name[locale]);
   for (const [liquid, node] of ui.pours) name(node, liquids[liquid].name[locale]);
@@ -142,16 +145,22 @@ export function setLabels(ui: Ui, locale: Locale) {
 
 /** What a resident chip shows: whose it is, what they keep and how much is left as a share of full, and what they are doing. */
 export type CrewChip = { name: string; job: 'beans' | 'milk'; left: number; doing: 'ready' | 'fetching' | 'napping' };
+export function wakeHint(job: CrewChip['job'], name: string) {
+  return t('{supply} restock paused. Wake {name}.', { supply: t(job === 'beans' ? 'Beans' : 'Milk'), name });
+}
+
 export function setCrew(ui: Ui, chips: readonly CrewChip[]) {
   chips.forEach((chip, at) => {
     const node = ui.crew[at];
     if (!node) return;
     const icon = chip.job === 'beans' ? '🫘' : '🥛', state = chip.doing === 'napping' ? '😴' : chip.doing === 'fetching' ? '📦' : '';
-    const word = chip.doing === 'napping' ? t('Napping! Tap to wake') : chip.doing === 'fetching' ? t('Fetching more') : chip.left <= 0 ? t(chip.job === 'beans' ? 'Out of beans!' : 'Out of milk!') : '';
+    const word = chip.doing === 'napping' ? t('Wake up') : chip.doing === 'fetching' ? t('Fetching more') : chip.left <= 0 ? t(chip.job === 'beans' ? 'Out of beans!' : 'Out of milk!') : '';
     node.replaceChildren(h('i', { 'aria-hidden': 'true' }, icon), h('i', { class: 'ctg-crew-bar', style: `--ratio:${Math.max(0, Math.min(1, chip.left))}`, 'aria-hidden': 'true' }), ...(state ? [h('i', { 'aria-hidden': 'true' }, state)] : []), ...(word ? [h('span', {}, word)] : []));
     node.dataset.doing = chip.doing; node.toggleAttribute('data-empty', chip.left <= 0);
     node.disabled = chip.doing !== 'napping';
-    node.setAttribute('aria-label', `${chip.name}: ${t(chip.job === 'beans' ? 'Beans' : 'Milk')} ${Math.round(chip.left * 100)}%${word ? `. ${word}` : ''}`);
+    const supply = t(chip.job === 'beans' ? 'Beans' : 'Milk');
+    node.setAttribute('aria-label', chip.doing === 'napping' ? wakeHint(chip.job, chip.name)
+      : `${chip.name}: ${supply} ${Math.round(chip.left * 100)}%${word ? `. ${word}` : ''}`);
     node.title = chip.name;
   });
 }
@@ -237,12 +246,16 @@ export function setCue(ui: Ui, next: HTMLButtonElement | null, tone: 'do' | 'bad
 }
 export function setSound(ui: Ui, on: boolean) { ui.sound.textContent = on ? '🔊' : '🔇'; ui.sound.setAttribute('aria-pressed', String(on)); }
 
-export type BenchState = { cup: Cup | null; atWindow: boolean; active: boolean; tools: number; swinging: boolean; stock: { beans: number; milk: number } };
+export type BenchState = { cup: Cup | null; atWindow: boolean; active: boolean; tools: number; owned: readonly UpgradeId[]; available: 'brew' | 'delegate' | null; swinging: boolean; stock: { beans: number; milk: number } };
 /** Which buttons can be pressed, which are pressed in and which are not there yet, for the cup on the bench. */
-export function syncBench(ui: Ui, { cup, atWindow, active, tools: count, swinging, stock }: BenchState) {
+export function syncBench(ui: Ui, { cup, atWindow, active, tools: count, owned, available, swinging, stock }: BenchState) {
   const open = cup !== null && !spilled(cup), fill = cup ? fillOf(cup) : 0, working = open && !cup.lid && !swinging;
   const tally = (node: HTMLButtonElement, pressed: number) => { const badge = node.querySelector<HTMLElement>('.ctg-count')!; badge.hidden = pressed === 0; badge.textContent = pressed ? `×${pressed}` : ''; };
   for (const [temp, node] of ui.cups) { node.disabled = !active || cup !== null; node.setAttribute('aria-pressed', String(cup?.temp === temp)); }
+  ui.brew.hidden = !owned.includes('brewer');
+  ui.delegate.hidden = !owned.includes('twin');
+  ui.brew.disabled = available !== 'brew';
+  ui.delegate.disabled = available !== 'delegate';
   ui.dripper.hidden = !hasTool(count, 'dripper');
   ui.dripper.disabled = !working || fill > 0 || syrupIds.some(syrup => cup.pumps[syrup] > 0); ui.dripper.setAttribute('aria-pressed', String(cup?.dripper ?? false));
   ui.shot.disabled = !working || cup.dripper || cup.shots >= T.shots || stock.beans < 1; tally(ui.shot, cup?.shots ?? 0);
@@ -291,7 +304,13 @@ export function setTicket(ui: Ui, steps: readonly Step[] | null, note: string, l
 
 const drinkName = (drink: DrinkId, locale: Locale) => drinkOf(drink).name[locale];
 const shotWords = (count: number) => count === 1 ? t('1 shot') : t('{count} shots', { count });
-const pumpWords = (syrup: SyrupId, count: number, locale: Locale) => count === 0 ? t('no syrup') : count === 1 ? t('1 pump of {syrup}', { syrup: syrups[syrup].name[locale] }) : t('{count} pumps of {syrup}', { count, syrup: syrups[syrup].name[locale] });
+export const pumpWords = (syrup: SyrupId, count: number, locale: Locale) => count === 0 ? t('no syrup') : count === 1 ? t('1 pump of {syrup}', { syrup: syrups[syrup].name[locale] }) : t('{count} pumps of {syrup}', { count, syrup: syrups[syrup].name[locale] });
+
+export function brewHint(order: Order, locale: Locale) {
+  const liquid = liquids[drinkOf(order.drink).liquid].name[locale];
+  const base = order.shots ? `${shotWords(order.shots)} + ${liquid}` : liquid;
+  return t('Auto brew fills to the line with {base}.', { base });
+}
 
 /** The order as the guest says it. */
 export function orderSays(order: Order, locale: Locale) {
@@ -389,12 +408,14 @@ export type Card = {
   title: string; sub?: string; glyph?: string; rows?: readonly [string, string][]; notes?: readonly string[]; flash?: string; action: string;
   /** How far the day's takings came toward its goal, 0 to 1 and beyond. */
   bar?: number;
+  tips?: readonly string[];
+  growth?: { name: string; level: number; detail: string };
   /** What the till can buy tonight. */
   shop?: { purse: number; items: readonly ShopItem[]; buy(upgrade: UpgradeId): void };
   /** A second, quieter button beside the way on. */
   aside?: { label: string; run(): void | Promise<unknown> };
 };
-export type ShopItem = { id: UpgradeId; name: string; does: string; price: number; owned: boolean };
+export type ShopItem = { id: UpgradeId; name: string; does: string; price: number; owned: boolean; featured: boolean };
 /** A card over the whole game. Its one button is the only way on, and it takes the keyboard's focus. */
 export function showCard(ui: Ui, card: Card, onAction: () => void) {
   const go = button('ctg-go', card.action);
@@ -410,9 +431,11 @@ export function showCard(ui: Ui, card: Card, onAction: () => void) {
     ...(card.aside ? [] : [ui.notice]),
     ...(card.flash ? [h('p', { class: 'ctg-card-flash' }, card.flash)] : []),
     ...(card.bar === undefined ? [] : [bar]),
+    ...(card.growth ? [growthOf(card.growth)] : []),
     ...(card.rows ? [h('dl', { class: 'ctg-card-rows' }, ...card.rows.map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value))))] : []),
     ...(card.shop ? [shopOf(card.shop)] : []),
     ...(card.notes ?? []).map(note => h('p', { class: 'ctg-card-note' }, note)),
+    ...(card.tips?.length ? [h('details', { class: 'ctg-tips' }, h('summary', {}, t('Serving tips')), ...card.tips.map(tip => h('p', {}, tip)))] : []),
     ...(card.aside ? [ui.notice] : []));
   const panel = h('div', { class: 'ctg-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-card-title' },
     info,
@@ -436,13 +459,24 @@ function asideOf(aside: NonNullable<Card['aside']>) {
   });
   return quiet;
 }
+function growthOf(growth: NonNullable<Card['growth']>) {
+  const track = h('div', { class: 'ctg-track', 'aria-hidden': 'true' },
+    ...['hot', ...expansionIds].map((id, at) => h('i', { class: `ctg-icon ctg-icon-${id}${at <= growth.level ? ' built' : ''}${at === growth.level ? ' current' : ''}` })));
+  return h('section', { class: 'ctg-growth' }, track, h('b', {}, growth.name),
+    ...(growth.detail ? [h('p', {}, growth.detail)] : []));
+}
+
 function shopOf(shop: NonNullable<Card['shop']>) {
   const items = shop.items.map(item => {
     const buy = button('ctg-buy', item.owned ? `✓ ${t('Bought')}` : t('{coins} coins', { coins: item.price }));
     buy.disabled = item.owned || item.price > shop.purse;
     buy.setAttribute('aria-label', `${item.name}: ${item.owned ? t('Bought') : t('{coins} coins', { coins: item.price })}`);
     buy.addEventListener('click', () => shop.buy(item.id));
-    return h('li', { class: `ctg-shop-item${item.owned ? ' owned' : ''}`, 'data-upgrade': item.id }, h('i', { class: `ctg-icon ctg-icon-${item.id}`, 'aria-hidden': 'true' }), h('div', {}, h('b', {}, item.name), h('span', {}, item.does)), buy);
+    const gap = item.price - shop.purse;
+    return h('li', { class: `ctg-shop-item${item.owned ? ' owned' : ''}${item.featured ? ' featured' : ''}`, 'data-upgrade': item.id },
+      h('i', { class: `ctg-icon ctg-icon-${item.id}`, 'aria-hidden': 'true' }),
+      h('div', {}, ...(item.featured ? [h('small', {}, t('Next up'))] : []), h('b', {}, item.name), h('span', {}, item.does)),
+      h('div', { class: 'ctg-price' }, buy, ...(item.featured && gap > 0 ? [h('strong', {}, t('{coins} more to go', { coins: gap }))] : [])));
   });
   return h('section', { class: 'ctg-shop', 'aria-label': t('Shop') }, h('div', { class: 'ctg-shop-head' }, h('b', {}, t('Shop')), h('span', {}, t('{coins} in the till to spend', { coins: shop.purse }))), h('ul', {}, ...items));
 }
@@ -483,7 +517,7 @@ export function showRecipes(ui: Ui, count: number, locale: Locale, close: () => 
   });
   const next = tools[count];
   const panel = h('div', { class: 'ctg-notebook', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ctg-book-title' }, h('div', { class: 'ctg-notebook-head' }, heading, h('div', { class: 'ctg-notebook-tools' }, ui.assist, ui.sound, done)), ui.notice, ...rows,
-    ...(next ? [h('p', { class: 'ctg-empty' }, `🔒 ${next.name[locale]} · ${t('Make the goal and a new tool arrives tomorrow.')}`)] : []));
+    ...(next ? [h('p', { class: 'ctg-empty' }, `🔒 ${t('Hit the goal to unlock the {tool} for free.', { tool: next.name[locale] })}`)] : []));
   showPanel(ui, panel, done);
 }
 

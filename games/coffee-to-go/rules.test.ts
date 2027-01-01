@@ -3,7 +3,7 @@ import { days } from './days.ts';
 import { drinkOf, tools, type Order } from './drinks.ts';
 import { guests } from './guests.ts';
 import { bandOf, closesAt, feverOf, fillOf, heading, judge, madeAs, matchOf, menuOf, napsOf, owed, patienceOf, planDay, purseOf, spilled, startTogo, stepTogo, togoTuning as T, wanting, type Arrival, type Cup, type Move, type Shift } from './rules.ts';
-import { upgradeIds, upgrades } from './upgrades.ts';
+import { upgradeIds, upgrades } from './shop.ts';
 
 const run = (shift: Shift, ...moves: Move[]) => moves.reduce(stepTogo, shift);
 const serving = (shift: Shift) => { if (shift.stage !== 'serving') throw new Error(`The shift is ${shift.stage}`); return shift; };
@@ -47,7 +47,7 @@ const open = (seed = 7) => serving(stepTogo(startTogo(seed), { action: 'open' })
 const cupOf = (shift: Shift) => serving(shift).cup!;
 const bench = (tools_: number, ...moves: Move[]): Cup => {
   const start = startTogo(1);
-  return cupOf(run({ stage: 'serving', day: 1, book: { ...start.book, tools: tools_ }, plan: [], goal: 0, clock: 0, arrived: 0, line: [], cup: null, trays: {}, paying: null, fever: 0, stock: { beans: T.beans, milk: T.milk }, crew: [], naps: [] }, ...moves));
+  return cupOf(run({ stage: 'serving', day: 1, book: { ...start.book, tools: tools_ }, plan: [], goal: 0, clock: 0, arrived: 0, line: [], cup: null, trays: {}, secondBar: null, paying: null, fever: 0, stock: { beans: T.beans, milk: T.milk }, crew: [], naps: [] }, ...moves));
 };
 
 describe('who comes to the window', () => {

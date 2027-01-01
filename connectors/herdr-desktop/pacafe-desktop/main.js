@@ -31,12 +31,8 @@ function permissionCheck(id, name, detail, checked, disabled, toggle) {
         .when(Boolean(detail), label => label.child(div().truncate().text_size(11).text_color(hex(t.muted)).tooltip(detail).child(detail)))));
 }
 
-// A list inside the settings page that scrolls by itself once its rows pass maxHeight.
-// The cap sits on the element that scrolls: overflow_y_scrollbar() keeps max_h on a
-// wrapper of its own, so the area inside grows to every row and has nothing to scroll.
 function scrollList(id, maxHeight, gap, scroll, rows) {
   return div().w_full().relative()
-    // The list scrolls first. The page behind it must not take the same wheel event.
     .on_scroll_wheel((_event, cx) => {
       if (scroll.content_size().height > scroll.viewport_size().height + 1) cx.stop_propagation();
     })

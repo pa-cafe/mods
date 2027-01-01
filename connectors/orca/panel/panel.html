@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PA Cafe</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: var(--orca-background, #141416);
+      --surface: var(--orca-surface, #1d1e22);
+      --border: var(--orca-border, rgba(128, 128, 140, 0.25));
+      --fg: var(--orca-foreground, #e8e8ed);
+      --muted: var(--orca-muted-foreground, #9898a3);
+      --accent: var(--orca-accent, #5b8cff);
+      --danger: #e25555;
+      --ok: #38b87c;
+      --warn: #e09f3e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 12px;
+      font-family: var(--orca-font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+      font-size: 13px;
+      line-height: 1.45;
+      background: var(--bg);
+      color: var(--fg);
+    }
+    h2 { font-size: 14px; margin: 0 0 8px; display: flex; align-items: center; justify-content: space-between; }
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .muted { color: var(--muted); font-size: 12px; margin: 4px 0; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+    input[type="url"], input[type="text"] {
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--fg);
+      font-size: 12px;
+    }
+    button {
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--fg);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: transparent;
+      color: #fff;
+      font-weight: 500;
+    }
+    button.danger {
+      color: var(--danger);
+      border-color: rgba(226, 85, 85, 0.45);
+    }
+    button:disabled { opacity: 0.55; cursor: default; }
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+    }
+    .badge.ok { color: var(--ok); border-color: rgba(56, 184, 124, 0.4); }
+    .badge.warn { color: var(--warn); border-color: rgba(224, 159, 62, 0.4); }
+    .code {
+      font-family: var(--orca-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+      font-size: 18px;
+      letter-spacing: 0.08em;
+      font-weight: 700;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px dashed var(--border);
+      display: inline-block;
+      margin: 6px 0;
+    }
+    .allowlist-project { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+    .allowlist-project strong { display: block; font-size: 12px; margin-bottom: 4px; }
+    .agent-checks { display: flex; gap: 10px; flex-wrap: wrap; }
+    label.check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer; }
+    .consent-box {
+      margin-top: 10px;
+      padding: 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(224, 159, 62, 0.4);
+      background: rgba(224, 159, 62, 0.08);
+    }
+    .error { color: var(--danger); font-size: 12px; margin-top: 6px; }
+    ul.sessions { list-style: none; padding: 0; margin: 8px 0 0; }
+    ul.sessions li { padding: 6px 0; border-top: 1px solid var(--border); font-size: 12px; display: flex; justify-content: space-between; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div id="app">Loading PA Cafe...</div>
+  <script type="module" src="./panel.mjs"></script>
+</body>
+</html>

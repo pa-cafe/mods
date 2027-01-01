@@ -6,13 +6,14 @@ import { dayAt, days, overtime } from './days.ts';
 import { drinkIds, drinkOf, liquidIds, syrupIds, tools, type DrinkId, type LiquidId, type Order, type SyrupId, type ToolId } from './drinks.ts';
 import { guestIds, guests, type GuestId } from './guests.ts';
 import type { Mark, Temp } from './types.ts';
-import { upgradeIds, upgrades, type UpgradeId } from './upgrades.ts';
+import { canBuy, upgrades, type UpgradeId } from './shop.ts';
 
-export const TOGO_VERSION = 5;
+export const TOGO_VERSION = 6;
 
 export const togoTuning = {
   /** Steps a second. The clock is kept in whole steps. */
   hz: 10,
+  secondBarSteps: 24, twinRushGuests: 2,
   /** A cup holds 100. Pouring past it spills, and only a toss gets out of that. */
   full: 100,
   /** The most a cup can show, so a hand held on the pour does not grow a number without end. */
@@ -77,7 +78,7 @@ export type Art = 0 | 1 | 2;
  * stage the pour is on, and how many of the stages before the last it came to rest in.
  */
 export type Cup = {
-  temp: Temp; dripper: boolean; shots: number;
+  temp: Temp; dripper: boolean; shots: number; machine?: 'brewer' | 'twin';
   poured: Readonly<Record<LiquidId, number>>; pumps: Readonly<Record<SyrupId, number>>;
   next: number; landed: number; art: Art | null; lid: boolean;
 };
@@ -180,14 +181,15 @@ export function napsOf(seed: number, day: number, shuts: number): readonly Nap[]
  * Who comes on `day` to a kiosk with `tools` tools, for the game of `seed`. The first guest of the first day asks for
  * the plainest cup there is; on later days the first asks for the newest thing on the menu.
  */
-export function planDay(seed: number, day: number, toolCount: number): readonly Arrival[] {
+export function planDay(seed: number, day: number, toolCount: number, twin = false): readonly Arrival[] {
   const roll = rolls((seed ^ Math.imul(day, 0x9E3779B1)) | 0);
   // Who is a pest comes from a stream of its own, so the rest of the day is drawn as it was before there were pests.
   const temper = rolls((seed ^ Math.imul(day, 0x85EBCA6B)) | 0);
   const pick = <Item>(from: readonly Item[]) => from[Math.floor(roll() * from.length)];
-  const { guests: count, hot } = dayAt(day), menu = menuOf(toolCount), plan: Arrival[] = [];
+  const { guests: base, hot } = dayAt(day), menu = menuOf(toolCount), plan: Arrival[] = [];
+  const extra = twin && day >= T.rushFrom ? T.twinRushGuests : 0, count = base + extra;
   let at = 3, last: GuestId | null = null;
-  const rushing = (index: number) => day >= T.rushFrom && index >= Math.floor(count * T.rush[0]) && index < Math.ceil(count * T.rush[1]);
+  const rushing = (index: number) => day >= T.rushFrom && index >= Math.floor(base * T.rush[0]) && index < Math.ceil(base * T.rush[1]) + extra;
   for (let index = 0; index < count; index++) {
     const drink = index > 0 ? pick(menu) : day === 1 ? menu[0] : menu[menu.length - 1], recipe = drinkOf(drink);
     const temp = recipe.temps.length === 1 ? recipe.temps[0] : roll() < hot ? 'hot' : 'iced';
@@ -201,12 +203,14 @@ export function planDay(seed: number, day: number, toolCount: number): readonly 
       const more = pick(menu), row = drinkOf(more);
       orders.push({ drink: more, temp: row.temps.length === 1 ? row.temps[0] : roll() < hot ? 'hot' : 'iced', shots: pick(row.shots), pumps: pick(row.pumps) });
     }
+    if (index === 0 && twin) orders.push({ drink: 'latte', temp: hot >= 0.5 ? 'hot' : 'iced', shots: 1, pumps: 0 });
     const price = orders.reduce((sum, order) => sum + drinkOf(order.drink).price, 0), note = Math.ceil((price + 1) / 100) * 100;
     const cash = plain || paid < 0.35 ? 0 : paid < 0.5 ? price : paid < 0.9 ? note : note + 100;
     plan.push({ guest, orders, at: at * T.hz, cash, rush: rushing(index), pest: index > 0 && day >= T.pestFrom && temper() < T.pest });
     last = guest;
     // In the rush the next guest is close behind, and after it the street is quiet for a while.
-    at += Math.round((T.gap + Math.floor(roll() * T.spread)) * (rushing(index + 1) ? T.rushGap : 1)) + (cups - 1) * T.extra + (rushing(index) && !rushing(index + 1) ? T.calm : 0);
+    const serialCups = orders.length - (twin && sideOrder(orders) ? 2 : 1);
+    at += Math.round((T.gap + Math.floor(roll() * T.spread)) * (rushing(index + 1) ? T.rushGap : 1)) + serialCups * T.extra + (rushing(index) && !rushing(index + 1) ? T.calm : 0);
   }
   return plan;
 }
@@ -223,7 +227,7 @@ export type Guest = {
   bonked: boolean;
 };
 /** One guest who has come and gone. `cup` is null for a guest who gave up waiting and left with nothing. `paid` is what went into the till. */
-export type Served = { day: number; guest: GuestId; order: Order; cup: Cup | null; waited: number; verdict: Verdict; paid: number };
+export type Served = { day: number; guest: GuestId; order: Order; cup: Cup | null; waited: number; verdict: Verdict; paid: number; cashier?: true };
 const WALKED: Verdict = { misses: ['wait'], stars: 0, tip: 0, art: false, streak: 0 };
 const BONKED: Verdict = { misses: ['bonk'], stars: 0, tip: 0, art: false, streak: 0 };
 /**
@@ -259,6 +263,7 @@ export type Shift =
     cup: Cup | null;
     /** The cups made and set aside, by which of the day's arrivals they are for. */
     trays: Readonly<Record<number, readonly Made[]>>;
+    secondBar: { made: Made; left: number } | null;
     paying: Paying | null;
     /** Steps left of a fever, 0 when there is none. */
     fever: number;
@@ -272,6 +277,19 @@ export type Shift =
   /** The window is shut for good. `day` is the last day it was open. */
   | { stage: 'done'; day: number; book: Book };
 type Serving = Extract<Shift, { stage: 'serving' }>;
+
+function trayWith(shift: Serving, made: Made): Serving {
+  const index = shift.line[0].index;
+  return { ...shift, trays: { ...shift.trays, [index]: [...(shift.trays[index] ?? []), made] } };
+}
+
+export function ordersAtBench(shift: Serving): Order[] {
+  const front = shift.line[0];
+  if (!front || front.waited < 0 || shift.paying) return [];
+  const left = wanting(shift.plan[front.index], shift.trays[front.index] ?? []);
+  const pending = shift.secondBar?.made.order;
+  return pending ? left.filter(order => order !== pending) : left;
+}
 
 /** The orders of `arrival` that have no cup yet. */
 export function wanting(arrival: Arrival, made: readonly Made[]): Order[] {
@@ -290,6 +308,8 @@ export const lull = (shift: Serving) => !shift.line.length && !shift.cup;
 
 export type Move =
   | { action: 'open' }
+  | { action: 'brew' }
+  | { action: 'delegate' }
   /** Takes a cup: paper for hot, clear with ice in it for iced. */
   | { action: 'cup'; temp: Temp }
   /** Sets the dripper on the empty cup, or takes it off. */
@@ -322,10 +342,11 @@ export type Move =
   /** Wakes resident `who` from a nap. */
   | { action: 'nudge'; who: number };
 
-const opening = (day: number, book: Book): Shift => { const plan = planDay(book.seed, day, book.tools); return { stage: 'opening', day, book, plan, goal: goalOf(plan, day) }; };
+const opening = (day: number, book: Book): Shift => { const plan = planDay(book.seed, day, book.tools, book.owned.includes('twin')); return { stage: 'opening', day, book, plan, goal: goalOf(plan, day) }; };
 /** A new game. The page draws `seed`; the same seed gives the same guests asking for the same cups. */
 export const startTogo = (seed: number): Shift => opening(1, { seed: seed | 0, till: 0, tools: 0, streak: 0, met: 0, log: [], owned: [], spent: 0 });
 
+export const continues = (shift: Extract<Shift, { stage: 'closing' }>) => shift.day < days.length || shift.sales >= shift.goal;
 export const servedOn = (book: Book, day: number) => book.log.filter(served => served.day === day);
 const closing = (day: number, book: Book, goal: number): Shift => {
   const sales = servedOn(book, day).reduce((sum, served) => sum + served.paid, 0);
@@ -385,7 +406,7 @@ function leave(shift: Serving, served: readonly Served[], clock = shift.clock, a
   const line = shift.line.slice(1), gone = shift.line[0].index, trays = Object.fromEntries(Object.entries(shift.trays).filter(([index]) => Number(index) !== gone));
   // The day is over when the last arrival has gone, and not before: a quiet spell is not a closed window.
   if (!line.length && arrived === shift.plan.length) return closing(shift.day, book, shift.goal);
-  return { ...shift, book, line, clock, arrived, trays, paying: null, fever };
+  return { ...shift, book, line, clock, arrived, trays, secondBar: null, paying: null, fever };
 }
 
 /** Closing time: everyone in `line` behind the window goes home with nothing, and what was made for them goes with the bin. */
@@ -408,6 +429,11 @@ function tick(shift: Serving, steps: number): Shift {
     if (now.fever) now = { ...now, fever: now.fever - 1 };
     // The residents behind the counter keep their own time, whatever happens at the window this step.
     now = staff({ ...now, clock });
+    if (now.secondBar) {
+      const { made, left } = now.secondBar;
+      now = left > 1 ? { ...now, secondBar: { made, left: left - 1 } }
+        : { ...trayWith(now, made), secondBar: null };
+    }
     for (; arrived < now.plan.length && now.plan[arrived].at <= clock; arrived++) line = [...line, { index: arrived, waited: -T.walk, bonked: false }];
     // A guest who is paying has their cups, and waits for nothing.
     if (line.length && !now.paying) {
@@ -466,7 +492,7 @@ function nudge(shift: Serving, who: number): Shift {
 }
 
 /** The bench's own moves, with what is left on it: a shot takes a shot of beans, and milk pours only while there is milk. */
-function make(shift: Serving, move: Move): Shift {
+function make(shift: Serving, move: Move): Serving {
   const { stock } = shift;
   if (move.action === 'shot' && stock.beans < 1) return shift;
   const pour = move.action === 'pour' && move.liquid === 'milk' ? (stock.milk < 1 ? null : { ...move, amount: Math.min(move.amount, stock.milk) }) : move;
@@ -477,7 +503,45 @@ function make(shift: Serving, move: Move): Shift {
   return { ...shift, cup, stock: used.beans || used.milk ? { beans: stock.beans - used.beans, milk: stock.milk - used.milk } : stock };
 }
 
-/** The guest at the window takes everything made for them: each cup is judged, and they pay. */
+const sideOrder = (orders: readonly Order[]) => orders.slice(1).find(order => !drinkOf(order.drink).dripper);
+
+type Job = { action: 'brew' | 'delegate'; order: Order; blocked: 'busy' | 'beans' | 'milk' | null };
+
+export function machineJob(shift: Serving): Job | null {
+  const { book, cup, crew, stock } = shift;
+  if (!book.owned.includes('brewer')) return null;
+  const left = ordersAtBench(shift);
+  let order: Order | undefined;
+  if (cup) {
+    order = left[0];
+    if (!order || order.temp !== cup.temp || cup.dripper || !untouched(cup) || drinkOf(order.drink).dripper) return null;
+  } else {
+    if (!book.owned.includes('twin') || shift.secondBar || !left.length || shift.trays[shift.line[0].index]?.length) return null;
+    order = sideOrder(left);
+    if (!order) return null;
+  }
+  const blocked = !cup && crew[1].doing !== 'ready' ? 'busy'
+    : stock.beans < order.shots ? 'beans'
+    : drinkOf(order.drink).liquid === 'milk' && stock.milk < T.line - order.shots * T.shot ? 'milk' : null;
+  return { action: cup ? 'brew' : 'delegate', order, blocked };
+}
+
+function prepare(shift: Serving, action: Job['action']): Serving {
+  const job = machineJob(shift);
+  if (!job || job.blocked || job.action !== action) return shift;
+  const { order } = job, recipe = drinkOf(order.drink);
+  let working = shift;
+  if (action === 'delegate') working = make(working, { action: 'cup', temp: order.temp });
+  for (let i = 0; i < order.shots; i++) working = make(working, { action: 'shot' });
+  working = make(working, { action: 'pour', liquid: recipe.liquid, amount: T.line - order.shots * T.shot });
+  working = make(working, { action: 'rest' });
+  if (action === 'brew') return { ...working, cup: { ...working.cup!, machine: 'brewer' } };
+  for (let i = 0; i < order.pumps; i++) working = make(working, { action: 'pump', syrup: recipe.syrup });
+  working = make(working, { action: 'lid' });
+  const cup: Cup = { ...working.cup!, machine: 'twin' };
+  return { ...shift, stock: working.stock, secondBar: { made: { order, cup }, left: T.secondBarSteps } };
+}
+
 function settle(shift: Serving): Shift {
   const front = shift.line[0], arrival = shift.plan[front.index], waited = front.waited / T.hz, { owned } = shift.book, patience = patienceOf(arrival, owned, front.bonked);
   // A fever doubles the tip, and the neon sign adds to it. A pest who had to be bonked tips nothing at all.
@@ -489,6 +553,10 @@ function settle(shift: Serving): Shift {
     return { day: shift.day, guest: arrival.guest, order, cup, waited, verdict, paid: verdict.stars > 0 ? drinkOf(order.drink).price + verdict.tip : 0 };
   });
   if (billOf(served) === 0) return leave(shift, served);
+  if (owned.includes('cashier') && shift.crew[0].doing === 'ready') {
+    served[0].cashier = true;
+    return leave(shift, served);
+  }
   return { ...shift, paying: { served, cash: arrival.cash, given: 0, short: false } };
 }
 
@@ -496,11 +564,10 @@ function settle(shift: Serving): Shift {
 function hand(shift: Serving): Shift {
   const { cup, line, paying } = shift, front = line[0];
   if (paying || !cup || fillOf(cup) === 0 || spilled(cup) || !front || front.waited < 0) return shift;
-  const index = front.index, arrival = shift.plan[index], made = shift.trays[index] ?? [], left = wanting(arrival, made);
-  if (!left.length) return shift;
-  const tray = [...made, { order: left[matchOf(left, cup)], cup }];
-  const set: Serving = { ...shift, cup: null, trays: { ...shift.trays, [index]: tray } };
-  return tray.length === arrival.orders.length ? settle(set) : set;
+  const left = ordersAtBench(shift);
+  if (!left.length || (shift.secondBar && left.length === 1)) return shift;
+  const set = trayWith({ ...shift, cup: null }, { order: left[matchOf(left, cup)], cup });
+  return left.length === 1 ? settle(set) : set;
 }
 
 function pay(shift: Serving, move: Move): Shift {
@@ -527,19 +594,19 @@ function pay(shift: Serving, move: Move): Shift {
 export function stepTogo(shift: Shift, move: Move): Shift {
   switch (shift.stage) {
     case 'opening': return move.action === 'open' ? {
-      stage: 'serving', day: shift.day, book: shift.book, plan: shift.plan, goal: shift.goal, clock: 0, arrived: 0, line: [], cup: null, trays: {}, paying: null, fever: 0,
+      stage: 'serving', day: shift.day, book: shift.book, plan: shift.plan, goal: shift.goal, clock: 0, arrived: 0, line: [], cup: null, trays: {}, secondBar: null, paying: null, fever: 0,
       stock: fullStock, crew: crewAtOpening, naps: napsOf(shift.book.seed, shift.day, closesAt(shift.plan)),
     } : shift;
     case 'closing': {
       if (move.action === 'buy') {
         const { upgrade } = move, { book } = shift;
-        if (!upgradeIds.includes(upgrade) || book.owned.includes(upgrade) || purseOf(book) < upgrades[upgrade].price) return shift;
+        if (!continues(shift) || !canBuy(book.owned, purseOf(book), upgrade)) return shift;
         return { ...shift, book: { ...book, owned: [...book.owned, upgrade], spent: book.spent + upgrades[upgrade].price } };
       }
       if (move.action !== 'next') return shift;
       const book: Book = { ...shift.book, tools: shift.book.tools + (shift.won ? 1 : 0), met: shift.book.met + (shift.sales >= shift.goal ? 1 : 0) };
       // The season is five days whatever they take. After it the window stays open only while each day makes its goal.
-      return shift.day >= days.length && shift.sales < shift.goal ? { stage: 'done', day: shift.day, book } : opening(shift.day + 1, book);
+      return continues(shift) ? opening(shift.day + 1, book) : { stage: 'done', day: shift.day, book };
     }
     case 'done': return shift;
     case 'serving':
@@ -550,6 +617,7 @@ export function stepTogo(shift: Shift, move: Move): Shift {
       if (move.action === 'coin' || move.action === 'clear' || move.action === 'change' || move.action === 'take') return pay(shift, move);
       // The hands are on the till while a guest pays.
       if (shift.paying) return shift;
+      if (move.action === 'brew' || move.action === 'delegate') return prepare(shift, move.action);
       return make(shift, move);
   }
 }
