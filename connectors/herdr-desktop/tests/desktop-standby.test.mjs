@@ -100,6 +100,53 @@ test('the studio helper runs only after a cafe signal and never overlaps itself'
   assert.equal(bridge.studioBusy, false);
 });
 
+test('an idle generic terminal waits for wake and syncs once when its turn changes', async () => {
+  const bridge = fixture();
+  const generic = { ...profile, lifecycle: 'generic' };
+  bridge.usable = () => generic;
+  bridge.ready = true;
+  bridge.refreshed = Date.now();
+  native.live = [exactTerminal('idle')];
+  let listeners = 0;
+  native.wake = () => { listeners++; return new Promise(() => {}); };
+  const reports = [];
+  bridge.post = async op => { reports.push(op.reports[0].status); return {}; };
+  const ticks = [];
+  await bridge.run({ notify() {}, timer: quietTimer, async sleep(ms) {
+    ticks.push([ms, reports.length]);
+    if (ticks.length === 3) native.live[0].turn++;
+    if (ticks.length === 5) bridge.stop();
+  } });
+  assert.deepEqual(ticks, [[1000, 1], [1000, 1], [1000, 1], [1000, 2], [1000, 2]]);
+  assert.equal(listeners, 1);
+  assert.deepEqual(reports, ['manual-start', 'manual-start']);
+});
+
+test('viewing a generic terminal and Codex sessions keep their polling intervals', async () => {
+  for (const [lifecycle, status, views, delay, wakeMode] of [
+    ['generic', 'idle', [{}], 400, 'check'],
+    ['codex', 'working', [], 2500, 'check'],
+    ['codex', 'done', [], 2500, 'older-socket'],
+  ]) {
+    const bridge = fixture();
+    const agent = { ...profile, lifecycle, firstRun: 'ready' };
+    bridge.usable = () => agent;
+    bridge.ready = true;
+    bridge.refreshed = Date.now();
+    bridge.wakeMode = wakeMode;
+    native.live = [exactTerminal(status)];
+    const reports = [];
+    bridge.post = async op => { reports.push(op.reports[0].status); return { views }; };
+    const waits = [];
+    await bridge.run({ notify() {}, timer: quietTimer, async sleep(ms) {
+      waits.push(ms);
+      if (waits.length === 2) bridge.stop();
+    } });
+    assert.deepEqual(waits, [delay, delay]);
+    assert.equal(reports.length, 2);
+  }
+});
+
 test('watches unavailable sessions and notices local snapshots and profile recovery', async () => {
   const bridge = fixture();
   bridge.taskStatus.set(session.task, 'unavailable');
@@ -329,8 +376,10 @@ test('a late Stop hook is retryable while capture is absent, but legacy sessions
   assert.equal(check(), null);
 });
 
-test('waits for Core adoption without relaunching or stealing focus and confirms by attached pane', async t => {
+async function checkPaneAdoption(t, lifecycle, expectedStatus) {
   const bridge = fixture();
+  const agent = { ...profile, lifecycle };
+  bridge.usable = () => agent;
   let now = 100_000;
   t.mock.method(Date, 'now', () => now);
   const row = bridge.sessions[0];
@@ -344,7 +393,7 @@ test('waits for Core adoption without relaunching or stealing focus and confirms
   bridge.save = async () => {};
   bridge.post = async op => {
     assert.equal(op.op, 'sync');
-    assert.equal(op.reports[0].status, 'turn-finished');
+    assert.equal(op.reports[0].status, expectedStatus);
     return {};
   };
   await bridge.sync();
@@ -361,7 +410,13 @@ test('waits for Core adoption without relaunching or stealing focus and confirms
   assert.deepEqual(native.commands, [['space.rename', { id: target, name: 'PA Cafe' }]]);
   assert.equal(row.shown, true);
   assert.equal(bridge.placementRetryDue(), false);
-});
+}
+
+test('waits for Core adoption without relaunching or stealing focus and confirms by attached pane',
+  t => checkPaneAdoption(t, 'claude', 'turn-finished'));
+
+test('generic standby retries placement until the owned Space adopts its pane',
+  t => checkPaneAdoption(t, 'generic', 'manual-start'));
 
 test('unconfirmed PA Cafe Space tab insertion has a bounded observation budget', async t => {
   const bridge = fixture();

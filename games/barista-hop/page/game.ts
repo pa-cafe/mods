@@ -27,6 +27,7 @@ export type HopOptions = {
   look?: HopLook;
   /** The shaft of the next run. A new one every run when left out. */
   seed?(): number;
+  started?(): void;
   ended?(result: HopResult): void;
   /**
    * A second canvas lying exactly under the game's, for the shaft in 3D. The game draws its flat shaft until the 3D one
@@ -138,7 +139,7 @@ export function playHop(canvas: HTMLCanvasElement, options: HopOptions = {}): Ho
 
   /** Any press: starts a run that is waiting, or leaves a finished run's card. Says whether the press was used up. */
   function press() {
-    if (phase === 'ready') { phase = 'climbing'; return true; }
+    if (phase === 'ready') { phase = 'climbing'; options.started?.(); return true; }
     if (phase === 'over') { if (performance.now() - overAt > CARD_MS) fresh(); return true; }
     return false;
   }

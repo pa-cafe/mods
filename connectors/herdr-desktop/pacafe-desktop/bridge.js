@@ -24,7 +24,7 @@ const placementDelays = [2500, 5000, 10_000];
 // A Codex task that has not pinned its conversation yet (it may wait at a
 // first-run screen) is looked up again after this long.
 const agentSessionRetry = 30_000;
-const watchesStandby = status => status === 'turn-finished' || status === 'unavailable';
+const watchesStandby = status => status === 'turn-finished' || status === 'unavailable' || status === 'manual-start';
 // Leads are the CLIs the mod starts with the task; OpenCode starts by hand,
 // so it can only be a helper.
 const leadClis = new Set(['claude', 'codex']);
@@ -252,9 +252,11 @@ export class DispatchBridge {
   }
 
   hasActiveSession() {
-    const settled = this.wakeMode === 'older-socket' ? [] : ['turn-finished'];
-    return this.sessions.some(session => this.usable(session.profile) &&
-      !['ended', 'unavailable', 'launch-failed', ...settled].includes(this.taskStatus.get(session.task)));
+    return this.sessions.some(session => {
+      const status = this.taskStatus.get(session.task);
+      return this.usable(session.profile) && !['ended', 'launch-failed'].includes(status) &&
+        (!watchesStandby(status) || status === 'turn-finished' && this.wakeMode === 'older-socket');
+    });
   }
 
   settledSignature() {
@@ -847,7 +849,7 @@ export class DispatchBridge {
 
   placementRetryDue() {
     return this.sessions.some(session => !session.shown && this.usable(session.profile) &&
-      this.taskStatus.get(session.task) === 'turn-finished' &&
+      ['turn-finished', 'manual-start'].includes(this.taskStatus.get(session.task)) &&
       (this.placementAttempts.get(session.id)?.next ?? Infinity) <= Date.now());
   }
 

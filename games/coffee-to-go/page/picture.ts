@@ -4,7 +4,7 @@
 import type { Weather } from '../days.ts';
 import type { LiquidId } from '../drinks.ts';
 import type { Cup } from '../rules.ts';
-import type { UpgradeId } from '../upgrades.ts';
+import type { UpgradeId } from '../shop.ts';
 import type { View } from './look.ts';
 import type { CrewLook, Look } from './sprites.ts';
 
@@ -33,7 +33,8 @@ export interface Picture {
   /** The cup on the bench was set aside in the carrier: it goes to the side of the bench, and not into the bin. */
   kept(cup: Cup): void;
   /** How many cups wait in the carrier at the side of the bench. */
-  shelf(carried: number): void;
+  shelf(carried: number, progress: number | null): void;
+  takings(sales: number): void;
   /** Where the barista looks: out of the window, or turned to the beans on the left or the milk on the right. */
   turn(view: View): void;
   /** The residents behind the counter, beans first, and how full what they keep is, as shares of full. */

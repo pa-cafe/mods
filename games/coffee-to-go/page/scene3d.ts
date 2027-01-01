@@ -9,7 +9,7 @@ import { createAssetLoader, type AssetLoader, type AssetStatus } from '../../kit
 import type { Weather } from '../days.ts';
 import type { LiquidId } from '../drinks.ts';
 import { spilled, type Cup } from '../rules.ts';
-import type { UpgradeId } from '../upgrades.ts';
+import type { UpgradeId } from '../shop.ts';
 import { Avenue, halo } from './avenue3d.ts';
 import { Crowd } from './crowd3d.ts';
 import { CupModel } from './cup3d.ts';
@@ -252,7 +252,8 @@ class Scene3d implements Picture {
     this.flight = { kind: 'keep', key: '', since: this.now };
   }
 
-  shelf(carried: number) { this.kiosk.shelf(carried); }
+  takings(sales: number) { this.kiosk.takings(sales); }
+  shelf(carried: number, progress: number | null) { this.kiosk.shelf(carried, progress); }
 
   served(key: string, stars: 0 | 1 | 2 | 3, cup: Cup) {
     this.crowd.served(key, stars, this.now);

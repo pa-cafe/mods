@@ -1,0 +1,34 @@
+export const DEFAULT_CAFE_ORIGIN: string;
+export const ORCA_DISCONNECT_BODY: string;
+export const WAKE_PROTOCOL: string;
+export const SUPPORTED_DISPATCH_AGENTS: readonly string[];
+export const NOTIFY_SECRET_KEY: string;
+export const DESKTOP_SECRET_KEY: string;
+export const ALLOWLIST_STORAGE_KEY: string;
+export const SESSIONS_STORAGE_KEY: string;
+export const SENT_EVENTS_STORAGE_KEY: string;
+
+export function validateCafeOrigin(input: string): string;
+export function validateWebhookUrl(input: string, expectedOrigin?: string): string;
+export function validateDesktopDeviceUrl(input: string, expectedOrigin?: string): { url: string; deviceId: string };
+export function defaultMachineLabel(): string;
+export function createDeviceKeypair(): Promise<{ privateKey: CryptoKey; publicKey: string }>;
+export function unsealHandover(privateKey: CryptoKey, sealed: { v: number; epk: string; iv: string; ct: string }): Promise<Record<string, unknown>>;
+export function signStandardWebhook(secret: string, webhookId: string, timestamp: string, body: string): string | null;
+export function stableWebhookId(parts: unknown[]): string;
+export function deliverSignedWebhook(options: {
+  url: string;
+  secret: string;
+  method?: string;
+  body: string;
+  webhookId?: string;
+  fetcher?: typeof fetch;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  retryDelaysMs?: number[];
+  timeoutMs?: number;
+  acceptNotFound?: boolean;
+}): Promise<{ ok: boolean; status: number; webhookId: string; reason?: string }>;
+export function deterministicProfileId(projectId: string, hostId: string | null | undefined, agent: string): string;
+export function redactCredentials(text: string, extraSecrets?: readonly string[]): string;
+export function parseLinkPayload(raw: unknown): Record<string, unknown> | null;
