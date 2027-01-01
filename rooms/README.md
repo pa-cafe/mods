@@ -4,7 +4,9 @@ A room mod packs a kind of work: who does it, what they know, what to ask them, 
 
 **The barista installs one from its public GitHub address**, in the mod workshop under "Open or install a room". The cafe shows what is inside before anything is installed.
 
-繁體中文：房間 Mod 把一種工作打包成一間房，裡面有工作角色、技能、書、範例句、需要的連接和布置建議。咖啡師在 Mod 工作坊的「打開或安裝房間」貼上公開的 GitHub 位址，先看內容再安裝。
+**This is a closed test for now.** Only PA Cafe admins have that button. Anyone can write a room and run the checks on it today.
+
+繁體中文：房間 Mod 把一種工作打包成一間房，裡面有工作角色、技能、書、範例句、需要的連接和布置建議。咖啡師在 Mod 工作坊的「打開或安裝房間」貼上公開的 GitHub 位址，先看內容再安裝。目前還在封測，只有 PA Cafe 管理員看得到這個按鈕；房間現在就可以先寫、先檢查。
 
 ## The folder
 
